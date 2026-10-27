@@ -17,8 +17,18 @@
 /.next/
 /out/
 
-# production
-/build
+# production（仅忽略构建产物，保留 electron-builder 需要的图标）
+/build/*
+!/build/icon.ico
+!/build/icon.icns
+
+# electron build outputs
+/dist/
+/release/
+
+# debug artifacts
+*.log
+selfcheck-dashboard.png
 
 # misc
 .DS_Store
@@ -30,8 +40,9 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# env files（仅提交脱敏模板）
 .env*
+!.env.example
 
 # vercel
 .vercel
@@ -39,3 +50,17 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# prisma generated client
+/src/generated/
+
+# 本地开发数据库（由 migrate / seed 生成，不入库）
+prisma/*.db
+prisma/*.db-journal
+prisma/*.db-wal
+prisma/*.db-shm
+
+# ai
+.claude
+.trae
+/docs/

@@ -1,0 +1,218 @@
+// 智能提醒引擎（P0-T4）— server-only，仅服务端可调用
+// 幂等扫描四类来源（会员生日 / 疫苗到期 / 寄养到期 / 库存预警），
+// 按 refKey（type:refId[:年度]）upsert PENDING；同一事项未处理不重复生成，
+// 处理后（DONE/DISMISSED）不再重新生成（生日类跨年度因 refKey 含年份可再生成）。
+// 写法参考 src/lib/points-expire.ts。
+import "server-only";
+
+import { prisma } from "@/lib/prisma";
+import type { Tx } from "@/lib/ledger";
+
+export type ScanRemindersResult = {
+  disabled: boolean;
+  created: number;
+  resolved: number;
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function startOfDay(d: Date): Date {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x;
+}
+
+// 目标日期相对基准日期相差的整天数（目标在未来为正）
+function dayDiff(base: Date, target: Date): number {
+  return Math.round(
+    (startOfDay(target).getTime() - startOfDay(base).getTime()) / DAY_MS
+  );
+}
+
+function withinDays(target: Date, base: Date, min: number, max: number): boolean {
+  const diff = dayDiff(base, target);
+  return diff >= min && diff <= max;
+}
+
+// 取年度生日（处理 2 月 29 日在平年回退到 2 月 28 日）
+function birthdayInYear(birthday: Date, year: number): Date {
+  const month = birthday.getMonth();
+  const day = birthday.getDate();
+  if (month === 1 && day === 29) {
+    const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    return new Date(year, isLeap ? 1 : 1, isLeap ? 29 : 28);
+  }
+  return new Date(year, month, day);
+}
+
+function formatMD(d: Date): string {
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+}
+
+// 幂等创建：refKey 已存在（含已处理）则跳过
+async function createIfAbsent(
+  tx: Tx,
+  data: {
+    refKey: string;
+    type:
+      | "BIRTHDAY"
+      | "VACCINE"
+      | "BOARDING_EXPIRY"
+      | "STOCK_LOW";
+    memberId?: string | null;
+    petId?: string | null;
+    productId?: string | null;
+    title: string;
+    detail?: string | null;
+    dueAt: Date;
+  }
+): Promise<boolean> {
+  const existing = await tx.reminder.findUnique({
+    where: { refKey: data.refKey },
+    select: { id: true },
+  });
+  if (existing) return false;
+  await tx.reminder.create({
+    data: {
+      refKey: data.refKey,
+      type: data.type,
+      memberId: data.memberId ?? null,
+      petId: data.petId ?? null,
+      productId: data.productId ?? null,
+      title: data.title,
+      detail: data.detail ?? null,
+      dueAt: data.dueAt,
+      status: "PENDING",
+    },
+  });
+  return true;
+}
+
+// 扫描并生成提醒。now 可注入（测试/脚本用）。
+export async function scanReminders(
+  now: Date = new Date()
+): Promise<ScanRemindersResult> {
+  return await prisma.$transaction(async (tx) => {
+    const settings = await tx.storeSettings.findUnique({ where: { id: 1 } });
+    // 总开关关闭：不生成新提醒（已有提醒保留）
+    if (settings && settings.reminderEnabled === false) {
+      return { disabled: true, created: 0, resolved: 0 };
+    }
+
+    let created = 0;
+
+    // 1. 会员生日：月日落在 [今天, 今天+7]（含跨年窗口，需检查当年与次年）
+    const members = await tx.member.findMany({
+      where: { birthday: { not: null } },
+      select: { id: true, name: true, phone: true, birthday: true },
+    });
+    for (const m of members) {
+      if (!m.birthday) continue;
+      for (const year of [now.getFullYear(), now.getFullYear() + 1]) {
+        const due = birthdayInYear(m.birthday, year);
+        if (!withinDays(due, now, 0, 7)) continue;
+        const days = dayDiff(now, due);
+        const ok = await createIfAbsent(tx, {
+          refKey: `BIRTHDAY:${m.id}:${year}`,
+          type: "BIRTHDAY",
+          memberId: m.id,
+          title: `会员生日：${m.name}（${formatMD(due)}）`,
+          detail: `${m.phone}${days === 0 ? " · 今天生日" : ` · 还有 ${days} 天生日`}`,
+          dueAt: due,
+        });
+        if (ok) created++;
+      }
+    }
+
+    // 2. 疫苗到期：nextDueDate ∈ [今天, 今天+7]
+    const vaccines = await tx.petVaccine.findMany({
+      where: { nextDueDate: { not: null } },
+      include: { pet: { select: { id: true, name: true, memberId: true } } },
+    });
+    for (const v of vaccines) {
+      if (!v.nextDueDate) continue;
+      if (!withinDays(v.nextDueDate, now, 0, 7)) continue;
+      const due = startOfDay(v.nextDueDate);
+      const ok = await createIfAbsent(tx, {
+        refKey: `VACCINE:${v.id}`,
+        type: "VACCINE",
+        memberId: v.pet.memberId,
+        petId: v.petId,
+        title: `${v.pet.name} 疫苗到期：${v.name}`,
+        detail: `应于 ${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, "0")}-${String(due.getDate()).padStart(2, "0")} 前完成接种`,
+        dueAt: due,
+      });
+      if (ok) created++;
+    }
+
+    // 3. 寄养到期：CHECKED_IN 且 expectedCheckOutAt ∈ [今天, 今天+1]（前 1 天及当天）
+    const boardings = await tx.boarding.findMany({
+      where: { status: "CHECKED_IN" },
+      include: { pet: { select: { id: true, name: true, memberId: true } } },
+    });
+    for (const b of boardings) {
+      if (!withinDays(b.expectedCheckOutAt, now, 0, 1)) continue;
+      const due = startOfDay(b.expectedCheckOutAt);
+      const days = dayDiff(now, due);
+      const ok = await createIfAbsent(tx, {
+        refKey: `BOARDING_EXPIRY:${b.id}`,
+        type: "BOARDING_EXPIRY",
+        memberId: b.memberId,
+        petId: b.petId,
+        title: `${b.pet.name} 寄养即将到期`,
+        detail: `预计离店 ${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, "0")}-${String(due.getDate()).padStart(2, "0")}${days === 0 ? "（今天）" : "（明天）"}`,
+        dueAt: due,
+      });
+      if (ok) created++;
+    }
+
+    // 4. 库存预警：在售、阈值>0、库存 ≤ 阈值
+    const products = await tx.product.findMany({
+      where: { status: "ON_SALE", warningThreshold: { gt: 0 } },
+      select: {
+        id: true,
+        name: true,
+        spec: true,
+        stock: true,
+        warningThreshold: true,
+      },
+    });
+    for (const p of products) {
+      if (p.stock > p.warningThreshold) continue;
+      const ok = await createIfAbsent(tx, {
+        refKey: `STOCK_LOW:${p.id}`,
+        type: "STOCK_LOW",
+        productId: p.id,
+        title: `库存预警：${p.name}`,
+        detail: `${p.spec ? `${p.spec} · ` : ""}剩余 ${p.stock} 件，预警阈值 ${p.warningThreshold} 件`,
+        dueAt: now,
+      });
+      if (ok) created++;
+    }
+
+    // 5. 库存恢复自动处理：PENDING 库存预警对应商品已回升（或下架/删除）→ DONE
+    let resolved = 0;
+    const pendingStock = await tx.reminder.findMany({
+      where: { type: "STOCK_LOW", status: "PENDING" },
+      select: { id: true, productId: true },
+    });
+    for (const r of pendingStock) {
+      if (!r.productId) continue;
+      const p = await tx.product.findUnique({
+        where: { id: r.productId },
+        select: { status: true, stock: true, warningThreshold: true },
+      });
+      const recovered =
+        !p || p.status === "OFF_SALE" || p.stock > p.warningThreshold;
+      if (recovered) {
+        await tx.reminder.update({
+          where: { id: r.id },
+          data: { status: "DONE", resolvedAt: now },
+        });
+        resolved++;
+      }
+    }
+
+    return { disabled: false, created, resolved };
+  });
+}

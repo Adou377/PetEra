@@ -1,26 +1,278 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: -apple-system, "SF Pro Display", "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --font-heading: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+
+  /* 设计文档扩展 token */
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-hover: var(--primary-hover);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* 设计文档圆角分级：控件 8 / 卡片 12 / 浮层 16 / 大面板 20 */
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-popover: 16px;
+  --radius-panel: 20px;
+
+  /* 设计文档阴影（暖黑投影） */
+  --shadow-card: 0 1px 3px rgba(58, 52, 46, 0.08), 0 8px 24px rgba(58, 52, 46, 0.08);
+  --shadow-popover: 0 16px 48px rgba(58, 52, 46, 0.16);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+:root {
+  /* 自绘标题栏高度：桌面客户端由 TitleBar 动态设为 2.25rem，浏览器环境为 0 */
+  --titlebar-h: 0px;
+  /* 允许 height: auto 参与 CSS 过渡（Chromium 129+）。
+     配合 transition-[height] 可让内容高度变化平滑；不支持的浏览器退化为瞬时变化。 */
+  interpolate-size: allow-keywords;
+  /* 浅色 · 暖白基底 + 珊瑚橙品牌色（UI 设计文档 §2.1） */
+  --background: #f7f5f2; /* 暖灰白，页面底色 */
+  --foreground: #3a342e; /* 暖黑主文字 */
+  --card: #ffffff; /* 表面层 */
+  --card-foreground: #3a342e;
+  --popover: #ffffff;
+  --popover-foreground: #3a342e;
+  --primary: #ff8a5b; /* 珊瑚橙，品牌强调色 */
+  --primary-foreground: #ffffff;
+  --primary-soft: #fff0e8; /* 浅珊瑚强调底 */
+  --primary-hover: #f4734a;
+  --secondary: #f1ede8; /* 暖灰填充 */
+  --secondary-foreground: #3a342e;
+  --muted: #f1ede8;
+  --muted-foreground: #8a8278; /* 暖灰棕次级文字 */
+  --accent: #fff0e8;
+  --accent-foreground: #3a342e;
+  --destructive: #e05b4b; /* 暖红，退款/报损/删除 */
+  --destructive-foreground: #ffffff;
+  --success: #4c9a6e; /* 到账/核销/空闲 */
+  --warning: #e8a13a; /* 预警/即将过期 */
+  --info: #5b7fb5; /* 暖蓝，信息/链接 */
+  --border: rgba(58, 52, 46, 0.16); /* 暖色分隔线 */
+  --input: rgba(58, 52, 46, 0.24);
+  --ring: #ff8a5b;
+  --chart-1: #ff8a5b;
+  --chart-2: #4c9a6e;
+  --chart-3: #5b7fb5;
+  --chart-4: #af7ab3;
+  --chart-5: #e8a13a;
+  --radius: 0.625rem;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #3a342e;
+  --sidebar-primary: #ff8a5b;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #fff0e8;
+  --sidebar-accent-foreground: #3a342e;
+  --sidebar-border: rgba(58, 52, 46, 0.14);
+  --sidebar-ring: #ff8a5b;
+}
+
+.dark {
+  /* 深色 · 夜间收银（UI 设计文档 §2.1） */
+  --background: #1e1b18;
+  --foreground: #f5f0e8;
+  --card: #2a2622;
+  --card-foreground: #f5f0e8;
+  --popover: #2a2622;
+  --popover-foreground: #f5f0e8;
+  --primary: #ff8a5b; /* 珊瑚橙，深底上更亮 */
+  --primary-foreground: #ffffff;
+  --primary-soft: #4a3329; /* 深珊瑚强调底 */
+  --primary-hover: #ffa07a;
+  --secondary: #332e29;
+  --secondary-foreground: #f5f0e8;
+  --muted: #332e29;
+  --muted-foreground: #b5aca0;
+  --accent: #4a3329;
+  --accent-foreground: #f5f0e8;
+  --destructive: #e87060;
+  --destructive-foreground: #ffffff;
+  --success: #6fb98c;
+  --warning: #f0b45a;
+  --info: #85a5d4;
+  --border: rgba(245, 240, 232, 0.15);
+  --input: rgba(245, 240, 232, 0.22);
+  --ring: #ff8a5b;
+  --chart-1: #ff8a5b;
+  --chart-2: #6fb98c;
+  --chart-3: #85a5d4;
+  --chart-4: #c793cb;
+  --chart-5: #f0b45a;
+  --radius: 0.625rem;
+  --sidebar: #2a2622;
+  --sidebar-foreground: #f5f0e8;
+  --sidebar-primary: #ff8a5b;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #38312b;
+  --sidebar-accent-foreground: #f5f0e8;
+  --sidebar-border: rgba(245, 240, 232, 0.12);
+  --sidebar-ring: #ff8a5b;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* ============ 排版 token（UI 设计文档 §3.2） ============ */
+@layer utilities {
+  .text-display {
+    font-size: 28px;
+    line-height: 1.15;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .text-title {
+    font-size: 20px;
+    line-height: 1.25;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+  .text-body {
+    font-size: 15px;
+    line-height: 1.5;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  .text-label {
+    font-size: 13px;
+    line-height: 1.4;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+  }
+  .text-caption {
+    font-size: 12px;
+    line-height: 1.4;
+    font-weight: 400;
+    letter-spacing: 0.03em;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
 }
+
+/* ============ 材质层（UI 设计文档 §2.2） ============ */
+.material {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+
+.dark .material {
+  background: rgba(30, 27, 24, 0.78);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .material {
+    background: var(--card);
+    backdrop-filter: none;
+  }
+}
+
+/* 减少动效偏好：所有动画降级为短促淡入淡出 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.15s !important;
+    transition-duration: 0.15s !important;
+  }
+}
+
+/* ============ 日期/时间输入重置（DateField 依赖） ============
+ * 原生 <input type="date|datetime-local|time|month"> 自带日历/时钟
+ * 指示器，无法通过 Tailwind 任意变体可靠隐藏。这里统一重置外观，
+ * 由 DateField 外层 div + 左侧 lucide 图标接管视觉。
+ */
+
+/* 隐藏原生日历/时钟指示器：脱离文档流并覆盖整个输入区，
+ * 点击任意位置均可触发 picker，但视觉不可见 */
+[data-slot="date-field"] input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+  background: transparent;
+}
+
+/* 日期文本左对齐，继承前景色 */
+[data-slot="date-field"] input::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 1.2em;
+}
+
+/* Firefox：隐藏原生日期指示器 */
+[data-slot="date-field"] input::-moz-calendar-picker-indicator {
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* ============ 登录/注册面板叠放 ============
+ * Base UI 会给未激活的 Tabs.Panel 加 hidden 属性，预检层用
+ * `display: none !important` 将其隐藏；important 声明在层叠中按层反序，
+ * 无层规则无法覆盖。这里写进 base 层并保持 important，靠更晚的顺序与
+ * 更高的选择器权重生效，使隐藏面板仍被渲染、可被测量。
+ * 仅在已水合时生效（data-panels-ready），保证首屏按当前 Tab 的自然高度渲染。
+ */
+@layer base {
+  [data-login-panels][data-panels-ready] [data-slot="tabs-content"][hidden] {
+    display: block !important;
+  }
+}
+

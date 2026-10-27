@@ -1,0 +1,568 @@
+"use client";
+
+import { useEffect, useState, useTransition } from "react";
+import { motion } from "motion/react";
+import { Wallet, Check, BadgeCheck, Coins, Ticket, X, UserRound } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { SelectField } from "@/components/ui/select-field";
+import { Collapse } from "@/components/ui/collapse";
+import { toast } from "sonner";
+import { usePosCart, useCartTotals } from "@/stores/pos-cart";
+import { settleOrder, settlePendingOrder, listPosStaff } from "@/app/(app)/pos/actions";
+import type { PosStaff } from "@/app/(app)/pos/actions";
+import { previewCoupon } from "@/app/(app)/marketing/actions";
+import type { PreviewCouponResult } from "@/app/(app)/marketing/actions";
+import { ReceiptDialog } from "@/components/orders/receipt-dialog";
+import type { OrderReceipt } from "@/lib/contract/orders";
+import { useAuth } from "@/providers/auth-provider";
+import { springSuccess } from "@/lib/design/motion";
+import { cn } from "@/lib/utils";
+
+type PayMethod = "WECHAT" | "ALIPAY" | "CASH" | "BALANCE";
+
+const METHODS: { key: PayMethod; label: string }[] = [
+  { key: "WECHAT", label: "微信" },
+  { key: "ALIPAY", label: "支付宝" },
+  { key: "CASH", label: "现金" },
+  { key: "BALANCE", label: "余额" },
+];
+
+// 金额输入清洗：仅保留数字与至多一个小数点，小数最多两位（元），
+// 避免出现 1.001 这类无法以「分」表示的金额
+function sanitizeMoneyInput(value: string): string {
+  const digits = value.replace(/[^\d.]/g, "");
+  const [rawInt = "", ...rest] = digits.split(".");
+  // 去掉多余的前导 0（保留「0.xx」形式）
+  const intPart = rawInt.replace(/^0+(?=\d)/, "");
+  if (rest.length === 0) return intPart;
+  return `${intPart}.${rest.join("").slice(0, 2)}`;
+}
+
+export function Settlement({ discountAllowed = false }: { discountAllowed?: boolean }) {
+  const { items, member, payments, editingPayment, setEditingPayment, clear, setLastOrderNo, pendingOrderId } =
+    usePosCart();
+  const { user } = useAuth();
+  const { rawTotalCents, discountTotalCents, savedCents, waiveCents } = useCartTotals();
+  const setWaiveCents = usePosCart((s) => s.setWaiveCents);
+  const [pending, startTransition] = useTransition();
+  const [showSuccess, setShowSuccess] = useState(false);
+  // P0-1：结算成功后的电子小票
+  const [receipt, setReceipt] = useState<OrderReceipt | null>(null);
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  // P0-3：销售员归属（默认当前登录人）
+  const [staff, setStaff] = useState<PosStaff[]>([]);
+  const [staffId, setStaffId] = useState("");
+  // P1-D：优惠券
+  const [couponText, setCouponText] = useState("");
+  const [coupon, setCoupon] = useState<PreviewCouponResult | null>(null);
+
+  useEffect(() => {
+    listPosStaff()
+      .then((list) => {
+        setStaff(list);
+        setStaffId((prev) => prev || user?.id || list[0]?.id || "");
+      })
+      .catch(() => setStaff([]));
+  }, [user?.id]);
+
+
+  // 待结算订单（预约签到生成）不支持手动折扣/抹零；抹零仅在权限允许时作用于普通收银
+  const canWaive = discountAllowed && !pendingOrderId;
+
+  // P1-D：券后应收（券与等级折扣互斥取更优，与 ledger 口径一致：
+  // 先取 min(等级折扣价, 仅用券价)，再减抹零）
+  const base = coupon?.ok ? Math.min(discountTotalCents, coupon.couponOnlyCents) : discountTotalCents;
+  const settled = canWaive ? base - waiveCents : base;
+
+  const paid = payments.reduce((s, p) => s + p.cents, 0);
+  const balanceCents = member?.balance ? Math.round(member.balance * 100) : 0;
+  const canSettle =
+    items.length > 0 &&
+    !editingPayment &&
+    paid === settled &&
+    items.every((i) => {
+      // 套餐核销与套餐购买必须绑定会员
+      if (i.kind === "PACKAGE_REDEMPTION" || i.kind === "PACKAGE") return !!member;
+      return true;
+    });
+
+  // P1-D：使用优惠券（预校验，不落库）
+  const applyCoupon = async () => {
+    const code = couponText.trim();
+    if (!code) return;
+    const r = await previewCoupon({
+      code,
+      memberId: member?.id ?? null,
+      orderAmountCents: rawTotalCents,
+    });
+    if (r.ok) {
+      setCoupon(r);
+      toast.success(`券「${r.name}」可用，抵扣 ¥${(r.benefitCents / 100).toFixed(2)}`);
+    } else {
+      setCoupon(null);
+      toast.error(r.error);
+    }
+  };
+
+  const clearCoupon = () => {
+    setCouponText("");
+    setCoupon(null);
+  };
+
+  const handleSettle = () => {
+    if (!canSettle) return;
+    startTransition(async () => {
+      const result = pendingOrderId
+        ? await settlePendingOrder({
+            orderId: pendingOrderId,
+            payments,
+            ...(staffId ? { staffId } : {}),
+          })
+        : await settleOrder({
+            memberId: member?.id ?? null,
+            lines: items.map((i) => ({
+              kind: i.kind,
+              refId: i.refId,
+              name: i.name,
+              unitPriceCents: i.unitPriceCents,
+              quantity: i.quantity,
+              discount: i.discount,
+              ...(i.redeemKind ? { redeemKind: i.redeemKind } : {}),
+              ...(i.manualDiscount != null ? { manualDiscount: i.manualDiscount } : {}),
+              ...(i.skuId ? { skuId: i.skuId } : {}),
+            })),
+            ...(staffId ? { staffId } : {}),
+            ...(canWaive && waiveCents > 0 ? { waiveCents } : {}),
+            ...(coupon?.ok ? { couponCode: coupon.code } : {}),
+            payments,
+          });
+      if (result.ok) {
+        setShowSuccess(true);
+        setLastOrderNo(result.data.orderNo);
+        // P0-1：弹出电子小票，关闭后再清空购物车
+        setReceipt(result.data.receipt);
+        setReceiptOpen(true);
+        toast.success(pendingOrderId ? `待结算订单 ${result.data.orderNo} 已结清` : `订单 ${result.data.orderNo} 已入账`);
+      } else {
+        toast.error(result.error);
+      }
+    });
+  };
+
+  return (
+    <>
+      <div className="material flex h-full flex-col rounded-2xl border border-border/60 px-5 py-4 shadow-popover">
+        <div className="flex items-center justify-between">
+          <h2 className="text-title">结算</h2>
+        {member && (
+          <Badge variant="secondary" className="rounded-md">
+            已选会员
+          </Badge>
+        )}
+      </div>
+
+      {/* 内容区：金额明细/优惠券/支付方式在同一栏内滚动，避免展开时撑高整页 */}
+      <div className="mt-4 min-h-0 flex-1 overflow-y-auto pb-1 pr-1 [scrollbar-gutter:stable]">
+      {/* P0-3：销售员归属（用于提成统计） */}
+      <div>
+        <div className="mb-1 flex items-center gap-1 text-label text-muted-foreground">
+          <UserRound className="h-3.5 w-3.5" />
+          销售员
+        </div>
+        <SelectField
+          size="sm"
+          value={staffId}
+          onValueChange={setStaffId}
+          placeholder={staff.length === 0 ? "当前登录人" : "选择销售员"}
+          options={staff.map((s) => ({
+            value: s.id,
+            label: `${s.name}${s.role === "BOSS" ? "（老板）" : ""}`,
+          }))}
+        />
+      </div>
+
+      {/* 金额明细 */}
+      <div className="mt-4 space-y-2">
+        <Row label="原价" value={rawTotalCents} />
+        {savedCents > 0 && (
+          <Row label="优惠" value={-savedCents} accent="text-success" />
+        )}
+        {coupon?.ok && (
+          <Row label={`券「${coupon.name}」`} value={-coupon.benefitCents} accent="text-success" />
+        )}
+        {canWaive && (
+          <WaiveEditor
+            discountTotalCents={discountTotalCents}
+            waiveCents={waiveCents}
+            onSet={setWaiveCents}
+          />
+        )}
+        <div className="my-2 border-t border-border/60" />
+        <div className="flex items-center justify-between">
+          <span className="text-body font-medium">应收</span>
+          <motion.span
+            key={settled}
+            initial={{ scale: 1 }}
+            animate={{ scale: showSuccess ? 1.08 : 1 }}
+            transition={springSuccess}
+            className="tabular text-title font-semibold text-primary"
+          >
+            ¥{(settled / 100).toFixed(2)}
+          </motion.span>
+        </div>
+      </div>
+
+      {/* P1-D：优惠券输入 */}
+      {!pendingOrderId && (
+        <div className="mt-3">
+          {coupon?.ok ? (
+            <div className="flex items-center justify-between rounded-lg bg-primary-soft px-3 py-2">
+              <span className="flex items-center gap-1.5 text-caption font-medium text-primary">
+                <Ticket className="h-3.5 w-3.5" />
+                {coupon.name} − {coupon.type === "FIXED_AMOUNT" ? "满减" : "折扣"}券
+              </span>
+              <button
+                type="button"
+                onClick={clearCoupon}
+                className="rounded p-1 text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                title="移除券"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={couponText}
+                onChange={(e) => {
+                  setCouponText(e.target.value);
+                  if (coupon) setCoupon(null);
+                }}
+                placeholder="输入优惠券码"
+                className="h-8 min-w-0 flex-1 rounded-lg border border-input bg-card px-2.5 text-sm outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/30"
+              />
+              <Button variant="outline" size="sm" onClick={() => void applyCoupon()}>
+                <Check className="h-4 w-4" />
+                使用
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 支付方式 */}
+      <div className="mt-4">
+        <button
+          onClick={() => setEditingPayment(!editingPayment)}
+          className="flex w-full items-center justify-between rounded-xl border border-border/60 bg-card px-3 py-2.5 hover:border-primary/40"
+        >
+          <div className="flex items-center gap-2 text-body">
+            <Wallet className="h-4 w-4 text-muted-foreground" />
+            支付方式
+          </div>
+          <span className="tabular text-caption text-muted-foreground">
+            {payments.length > 0
+              ? payments
+                  .map(
+                    (p) =>
+                      `${METHODS.find((m) => m.key === p.method)?.label ?? ""} ¥${(
+                        p.cents / 100
+                      ).toFixed(2)}`
+                  )
+                  .join(" + ")
+              : "未分配"}
+          </span>
+        </button>
+
+        <Collapse open={editingPayment}>
+          <div className="mt-2 space-y-2">
+            <PaymentMethodPicker
+              settled={settled}
+              balanceCents={balanceCents}
+            />
+            <div className="flex items-center justify-between text-caption">
+              <span className="text-muted-foreground">已分配</span>
+              <span className={cn("tabular", paid === settled ? "text-success" : "text-muted-foreground")}>
+                ¥{(paid / 100).toFixed(2)} / ¥{(settled / 100).toFixed(2)}
+              </span>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="w-full"
+              onClick={() => setEditingPayment(false)}
+            >
+              <Check className="h-4 w-4" />
+              完成分配
+            </Button>
+          </div>
+        </Collapse>
+      </div>
+      </div>
+
+      {/* 结算按钮 */}
+      <div className="shrink-0 pt-4">
+        <motion.button
+          whileTap={{ scale: 0.97 }}
+          disabled={!canSettle || pending}
+          onClick={handleSettle}
+          className={cn(
+            "relative flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-primary text-[15px] font-semibold text-primary-foreground transition-colors",
+            !canSettle || pending ? "opacity-50" : "hover:bg-primary-hover"
+          )}
+        >
+          {showSuccess ? (
+            <motion.span
+              initial={{ scale: 0, rotate: -30 }}
+              animate={{ scale: 1, rotate: 0 }}
+              transition={springSuccess}
+              className="flex items-center gap-1.5"
+            >
+              <BadgeCheck className="h-5 w-5" />
+              已入账
+            </motion.span>
+          ) : pending ? (
+            "结算中…"
+          ) : (
+            <>
+              <Check className="h-4 w-4" />
+              结算收银 ¥{(settled / 100).toFixed(2)}
+            </>
+          )}
+        </motion.button>
+        <p className="mt-2 text-center text-caption text-muted-foreground">
+          散客也可结算，结算后可转会员
+        </p>
+      </div>
+      </div>
+
+      <ReceiptDialog
+        open={receiptOpen}
+        receipt={receipt}
+        onOpenChange={setReceiptOpen}
+        onClosed={() => {
+          setReceipt(null);
+          setShowSuccess(false);
+          clear();
+          clearCoupon();
+        }}
+      />
+    </>
+  );
+}
+
+function Row({ label, value, accent }: { label: string; value: number; accent?: string }) {
+  return (
+    <div className="flex items-center justify-between text-caption">
+      <span className="text-muted-foreground">{label}</span>
+      <span className={cn("tabular", accent)}>
+        {value >= 0 ? "¥" : "-¥"}
+        {Math.abs(value / 100).toFixed(2)}
+      </span>
+    </div>
+  );
+}
+
+// 整单抹零（T1）：快捷抹角/抹元 + 手动输入金额；改动后 store 会清空已分配支付
+function WaiveEditor({
+  discountTotalCents,
+  waiveCents,
+  onSet,
+}: {
+  discountTotalCents: number;
+  waiveCents: number;
+  onSet: (cents: number) => void;
+}) {
+  const [text, setText] = useState("");
+  const [prevWaive, setPrevWaive] = useState(waiveCents);
+  const [focused, setFocused] = useState(false);
+
+  // 外部值变化（快捷按钮/取单载入）时同步本地文本；
+  // 输入框聚焦时以用户输入为准，不回写格式化文本，避免打断正在进行的输入
+  if (prevWaive !== waiveCents) {
+    setPrevWaive(waiveCents);
+    if (!focused) {
+      setText(waiveCents > 0 ? (waiveCents / 100).toFixed(2) : "");
+    }
+  }
+
+  const commit = (value: string) => {
+    const cleaned = sanitizeMoneyInput(value);
+    setText(cleaned);
+    const yuan = parseFloat(cleaned);
+    if (Number.isNaN(yuan)) {
+      onSet(0);
+      return;
+    }
+    const cents = Math.min(discountTotalCents, Math.round(yuan * 100));
+    onSet(Math.max(0, cents));
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-caption">
+        <span className="flex items-center gap-1 text-muted-foreground">
+          <Coins className="h-3 w-3" />
+          抹零
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onSet(discountTotalCents % 10)}
+            className="rounded-md border border-border/70 px-1.5 py-0.5 text-[11px] hover:border-primary/50 hover:bg-primary-soft"
+            title="舍去分位尾数"
+          >
+            抹角
+          </button>
+          <button
+            type="button"
+            onClick={() => onSet(discountTotalCents % 100)}
+            className="rounded-md border border-border/70 px-1.5 py-0.5 text-[11px] hover:border-primary/50 hover:bg-primary-soft"
+            title="舍去元以下尾数"
+          >
+            抹元
+          </button>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={text}
+            placeholder="0.00"
+            onChange={(e) => commit(e.target.value)}
+            onFocus={() => {
+              setFocused(true);
+            }}
+            onBlur={() => {
+              setFocused(false);
+              setText(waiveCents > 0 ? (waiveCents / 100).toFixed(2) : "");
+            }}
+            className="tabular h-7 w-20 rounded-md border border-border/60 bg-card px-2 text-right text-caption outline-none focus:border-primary/50"
+          />
+          {waiveCents > 0 && (
+            <button
+              type="button"
+              onClick={() => onSet(0)}
+              className="text-[11px] text-muted-foreground hover:text-destructive"
+            >
+              清除
+            </button>
+          )}
+        </div>
+      </div>
+      {waiveCents > 0 && <Row label="已抹零" value={-waiveCents} accent="text-success" />}
+    </div>
+  );
+}
+
+function PaymentMethodPicker({
+  settled,
+  balanceCents,
+}: {
+  settled: number;
+  balanceCents: number;
+}) {
+  const payments = usePosCart((s) => s.payments);
+  const setPayments = usePosCart((s) => s.setPayments);
+
+  const setAmount = (method: PayMethod, cents: number) => {
+    const rest = payments.filter((p) => p.method !== method);
+    setPayments(
+      cents > 0 ? [...rest, { method, cents }] : rest
+    );
+  };
+
+  const current = (method: PayMethod) =>
+    payments.find((p) => p.method === method)?.cents ?? 0;
+  const settledRemaining = settled - payments.reduce((s, p) => s + p.cents, 0);
+
+  return (
+    <div className="space-y-2">
+      {METHODS.map((m) => {
+        const val = current(m.key);
+        return (
+          <div
+            key={m.key}
+            className="flex items-center gap-2 rounded-lg bg-secondary/60 px-3 py-2"
+          >
+            <span className="w-12 text-body">{m.label}</span>
+            <PaymentInput
+              cents={val}
+              onCentsChange={(c) => setAmount(m.key, c)}
+            />
+            <button
+              onClick={() => setAmount(m.key, 0)}
+              className="text-caption text-muted-foreground hover:text-destructive"
+            >
+              清空
+            </button>
+            {m.key === "BALANCE" && (
+              <button
+                onClick={() =>
+                  setAmount(
+                    "BALANCE",
+                    Math.min(balanceCents, settledRemaining + val)
+                  )
+                }
+                className="text-caption text-info hover:underline"
+              >
+                全额
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function PaymentInput({
+  cents,
+  onCentsChange,
+}: {
+  cents: number;
+  onCentsChange: (cents: number) => void;
+}) {
+  const [text, setText] = useState(cents > 0 ? (cents / 100).toFixed(2) : "");
+  const [prevCents, setPrevCents] = useState(cents);
+  const [focused, setFocused] = useState(false);
+
+  // 外部值变化（如点击「全额」「清空」）时同步本地文本。
+  // 采用 React 官方「渲染期间调整状态」模式（adjusting state during render）。
+  // 关键：输入框聚焦期间以用户输入为准，不回写格式化文本，
+  // 否则「输入 1」会被立刻改写成 1.00，后续数字被两位小数截断而无法继续输入。
+  if (prevCents !== cents) {
+    setPrevCents(cents);
+    if (!focused) {
+      setText(cents > 0 ? (cents / 100).toFixed(2) : "");
+    }
+  }
+
+  const commit = (value: string) => {
+    const cleaned = sanitizeMoneyInput(value);
+    setText(cleaned);
+    const yuan = parseFloat(cleaned);
+    const c = Number.isNaN(yuan) ? 0 : Math.round(yuan * 100);
+    onCentsChange(c);
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      value={text}
+      placeholder="0.00"
+      onChange={(e) => commit(e.target.value)}
+      onFocus={() => {
+        setFocused(true);
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const yuan = parseFloat(text);
+        const c = Number.isNaN(yuan) ? 0 : Math.round(yuan * 100);
+        setText(c > 0 ? (c / 100).toFixed(2) : "");
+      }}
+      className="tabular h-8 w-full flex-1 rounded-md border border-border/60 bg-card px-2 text-right text-body outline-none focus:border-primary/50"
+    />
+  );
+}
