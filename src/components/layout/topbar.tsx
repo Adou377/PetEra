@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Search, Plus, LogOut, Bell, Clock, X } from "lucide-react";
+import { Search, Plus, LogOut, Bell, Clock, X, HeartHandshake } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
@@ -19,6 +19,7 @@ import { SearchPalette } from "@/components/layout/search-palette";
 import { listReminders } from "@/app/(app)/reminders/actions";
 import { currentShift } from "@/app/(app)/shifts/actions";
 import { ShiftDialog } from "@/components/shift/shift-dialog";
+import { SponsorDialog } from "@/components/help/sponsor-dialog";
 
 export function Topbar() {
   const router = useRouter();
@@ -26,8 +27,10 @@ export function Topbar() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [shiftOpen, setShiftOpen] = useState(false);
+  const [sponsorOpen, setSponsorOpen] = useState(false);
 
   const name = user?.name || "员工";
+  const isBoss = user?.role === "BOSS";
 
   const handleSignOut = async () => {
     await signOut();
@@ -61,6 +64,19 @@ export function Topbar() {
 
         <ReminderBell />
 
+        {/* 支持宠纪：仅老板可见，低调入口，不打扰日常操作 */}
+        {isBoss && (
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setSponsorOpen(true)}
+            title="支持宠纪"
+            className="text-muted-foreground hover:text-primary"
+          >
+            <HeartHandshake className="h-4 w-4" />
+          </Button>
+        )}
+
         <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-card px-2.5 py-1.5">
           <Avatar className="h-7 w-7">
             <AvatarFallback className="bg-primary-soft text-[12px] font-semibold text-primary">
@@ -82,6 +98,8 @@ export function Topbar() {
       </div>
 
       <ShiftDialog open={shiftOpen} onOpenChange={setShiftOpen} />
+
+      {isBoss && <SponsorDialog open={sponsorOpen} onOpenChange={setSponsorOpen} />}
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent className="max-w-sm">

@@ -20,6 +20,8 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
+  // 桌面端界面紧凑，Next 开发角标会压住侧边栏底部入口，开发模式下隐藏
+  devIndicators: false,
   ...(devOrigins.length > 0 ? { allowedDevOrigins: devOrigins } : {}),
 };
 

@@ -21,6 +21,7 @@ import {
   ChevronDown,
   Wallet,
   Megaphone,
+  BookOpen,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -224,6 +225,11 @@ export function Sidebar() {
         ))}
         <NavLink item={{ href: "/settings", label: "系统设置", icon: Settings }} />
       </nav>
+
+      {/* 帮助中心：与业务模块分开，固定侧边栏底部，全员可见 */}
+      <div className="border-t border-border/60 px-3 pt-2 pb-4">
+        <NavLink item={{ href: "/help", label: "帮助中心", icon: BookOpen }} />
+      </div>
     </aside>
   );
 }

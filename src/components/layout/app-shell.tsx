@@ -1,6 +1,7 @@
 import { PageTransition } from "@/components/layout/page-transition";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
+import { BossLetterOnboarding } from "@/components/help/letter-dialog";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
@@ -12,6 +13,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <PageTransition>{children}</PageTransition>
         </main>
       </div>
+      {/* 老板首次登录展示致用户的一封信（员工不弹） */}
+      <BossLetterOnboarding />
     </div>
   );
 }
