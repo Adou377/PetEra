@@ -28,6 +28,20 @@ function normalizeUser(u: unknown): SessionUser | null {
   };
 }
 
+/** 会话用户附带权限点：老板全量，店员查 UserPermission（查询失败按无权限处理） */
+async function withPermissions(user: SessionUser): Promise<SessionUser> {
+  if (user.role === "BOSS") return { ...user, permissions: ["*"] };
+  try {
+    const rows = await prisma.userPermission.findMany({
+      where: { userId: user.id },
+      select: { permissionKey: true },
+    });
+    return { ...user, permissions: rows.map((row) => row.permissionKey) };
+  } catch {
+    return { ...user, permissions: [] };
+  }
+}
+
 export async function signIn(args: { username?: string; password?: string }): Promise<SignInResult> {
   const username = args?.username?.trim() ?? "";
   const password = args?.password ?? "";
@@ -38,17 +52,17 @@ export async function signIn(args: { username?: string; password?: string }): Pr
       body: { username, password },
     });
     const token = (data as { token?: string })?.token;
-    const user = normalizeUser((data as { user?: unknown })?.user);
-    if (!token || !user) return { ok: false, error: "登录失败" };
+    const baseUser = normalizeUser((data as { user?: unknown })?.user);
+    if (!token || !baseUser) return { ok: false, error: "登录失败" };
     // better-auth 登录不校验 User.active，需在此拦截停用账号，并撤销刚签发的会话
     const dbUser = await prisma.user
-      .findUnique({ where: { id: user.id }, select: { active: true } })
+      .findUnique({ where: { id: baseUser.id }, select: { active: true } })
       .catch(() => null);
     if (dbUser && dbUser.active === false) {
       await prisma.session.deleteMany({ where: { token } }).catch(() => {});
       return { ok: false, error: "账号已停用，请联系老板启用" };
     }
-    return { ok: true, token, user };
+    return { ok: true, token, user: await withPermissions(baseUser) };
   } catch {
     // 区分"未注册"与"密码错误"，提示更明确
     const existing = await prisma.user
@@ -119,7 +133,7 @@ export async function register(args: RegisterInput): Promise<RegisterResult> {
     const token = await issueSession(account, password);
     const u = normalizeUser(user);
     if (!u) throw new Error("注册用户构造失败");
-    return { ok: true, token, user: u };
+    return { ok: true, token, user: await withPermissions(u) };
   } catch (e) {
     // 本地写入失败（多为账号重复）
     if ((e as { code?: string }).code === "P2002") {
@@ -147,7 +161,9 @@ export async function verifyToken(token: string): Promise<SessionUser | null> {
     const user = await prisma.user.findUnique({ where: { id: session.userId } });
     if (!user) return null;
     if ("active" in user && (user as { active?: boolean }).active === false) return null;
-    return normalizeUser(user);
+    const normalized = normalizeUser(user);
+    if (!normalized) return null;
+    return withPermissions(normalized);
   } catch {
     return null;
   }

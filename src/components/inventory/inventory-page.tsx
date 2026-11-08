@@ -9,6 +9,14 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
+  DataTableBody,
+  DataTableShell,
+  DataTableState,
+  ListPageHeader,
+  ListPageShell,
+  ListPageToolbar,
+} from "@/components/layout/list-page";
+import {
   listProducts,
   listProductCategories,
   createProductCategory,
@@ -64,7 +72,15 @@ export function InventoryPage() {
   }, [load]);
 
   if (data === null) {
-    return <div className="text-caption text-muted-foreground">加载中…</div>;
+    return (
+      <ListPageShell>
+        <DataTableShell>
+          <DataTableBody>
+            <DataTableState>加载中…</DataTableState>
+          </DataTableBody>
+        </DataTableShell>
+      </ListPageShell>
+    );
   }
 
   const q = query.trim().toLowerCase();
@@ -83,27 +99,28 @@ export function InventoryPage() {
   const warningCount = data.filter((p) => p.stock <= p.warningThreshold && p.warningThreshold > 0).length;
 
   return (
-    <div className="space-y-6">
-      <Tabs value={category} onValueChange={(v) => setCategory(v)}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <TabsList>
-            <TabsTrigger value="ALL">全部</TabsTrigger>
-            {categories.map((c) => (
-              <TabsTrigger key={c.id} value={c.id}>
-                {c.name}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索名称 / 条码 / 品牌…"
-                className="h-8 w-52 rounded-lg border border-input bg-card px-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/30"
-              />
-            </div>
+    <ListPageShell>
+      <Tabs value={category} onValueChange={(v) => setCategory(v)} className="min-h-0 flex-1">
+        <ListPageHeader>
+          <ListPageToolbar>
+            <TabsList>
+              <TabsTrigger value="ALL">全部</TabsTrigger>
+              {categories.map((c) => (
+                <TabsTrigger key={c.id} value={c.id}>
+                  {c.name}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="搜索名称 / 条码 / 品牌…"
+                  className="h-8 w-52 rounded-lg border border-input bg-card px-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/30"
+                />
+              </div>
             <Button variant="outline" size="sm" onClick={() => setStocktakeOpen(true)}>
               <ClipboardList className="h-3.5 w-3.5" />
               盘点
@@ -144,12 +161,13 @@ export function InventoryPage() {
               <Plus className="h-3.5 w-3.5" />
               新建商品
             </Button>
-          </div>
-        </div>
+            </div>
+          </ListPageToolbar>
+        </ListPageHeader>
 
-        <TabsContent value={category} className="mt-4">
+        <TabsContent value={category} className="mt-4 flex min-h-0 flex-1 flex-col gap-3">
           {warningCount > 0 && (
-            <div className="mb-3 flex items-center gap-2 rounded-xl bg-destructive/10 px-3 py-2 text-caption text-destructive">
+            <div className="flex shrink-0 items-center gap-2 rounded-xl bg-destructive/10 px-3 py-2 text-caption text-destructive">
               <AlertTriangle className="h-3.5 w-3.5" />
               {warningCount} 件商品低于预警阈值
             </div>
@@ -158,28 +176,29 @@ export function InventoryPage() {
           {(() => {
             const expiryCount = data.filter((p) => p.expiryStatus === "warning" || p.expiryStatus === "expired").length;
             return expiryCount > 0 ? (
-              <div className="mb-3 flex items-center gap-2 rounded-xl bg-warning/10 px-3 py-2 text-caption text-warning">
+              <div className="flex shrink-0 items-center gap-2 rounded-xl bg-warning/10 px-3 py-2 text-caption text-warning">
                 <Layers className="h-3.5 w-3.5" />
                 {expiryCount} 件商品存在临期/过期批次，请及时处理
               </div>
             ) : null;
           })()}
 
+          <DataTableShell>
+            <DataTableBody>
           {filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border py-16">
+            <DataTableState>
               <div className="text-4xl">📦</div>
-              <p className="mt-3 text-body text-muted-foreground">
+              <p>
                 {data.length === 0 ? "还没有商品，去添加第一个吧" : "没有匹配的商品"}
               </p>
               {data.length === 0 && (
-                <Button size="sm" className="mt-4" onClick={() => setNewOpen(true)}>
+                <Button size="sm" onClick={() => setNewOpen(true)}>
                   <Plus className="h-3.5 w-3.5" />
                   新建商品
                 </Button>
               )}
-            </div>
+            </DataTableState>
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-border/60 bg-card">
               <table className="w-full text-left">
                 <thead>
                   <tr className="border-b border-border/60">
@@ -188,7 +207,6 @@ export function InventoryPage() {
                     <Th className="text-right">零售价</Th>
                     <Th className="text-right">库存</Th>
                     <Th>预警</Th>
-                    <Th>积分兑换</Th>
                     <Th>状态</Th>
                     <Th className="text-right">操作</Th>
                   </tr>
@@ -242,15 +260,6 @@ export function InventoryPage() {
                           {p.warningThreshold > 0 ? p.warningThreshold : "—"}
                         </Td>
                         <Td>
-                          {p.allowPointsRedeem ? (
-                            <Badge className="rounded-md bg-primary-soft text-primary">
-                              {p.pointsCost} 积分
-                            </Badge>
-                          ) : (
-                            <span className="text-caption text-muted-foreground">—</span>
-                          )}
-                        </Td>
-                        <Td>
                           <Badge
                             className={cn(
                               "rounded-md",
@@ -270,8 +279,9 @@ export function InventoryPage() {
                   })}
                 </tbody>
               </table>
-            </div>
           )}
+            </DataTableBody>
+          </DataTableShell>
         </TabsContent>
       </Tabs>
 
@@ -315,7 +325,7 @@ export function InventoryPage() {
           return r;
         }}
       />
-    </div>
+    </ListPageShell>
   );
 }
 
@@ -397,7 +407,6 @@ function ProductActions({
                       结余 {l.balanceAfter}
                       {l.skuName ? ` · ${l.skuName}` : ""}
                       {l.orderNo ? ` · 订单 ${l.orderNo}` : ""}
-                      {l.redemptionNo ? ` · ${l.redemptionNo}` : ""}
                       {l.batchNo ? ` · 批次 ${l.batchNo}` : ""}
                       {l.remark ? ` · ${l.remark}` : ""}
                     </div>
@@ -446,7 +455,6 @@ function logTypeLabel(type: string): string {
     PURCHASE_IN: "采购入库",
     SALE_OUT: "销售出库",
     WASTAGE: "报损",
-    REDEMPTION_OUT: "积分兑换出库",
     ADJUST: "盘点调整",
     RETURN_IN: "退货回库",
   };

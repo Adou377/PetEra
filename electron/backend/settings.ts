@@ -2,19 +2,19 @@
 // requireRole("BOSS") 由 dispatcher 的 role 选项拦截替代（channel 注册时 role: BOSS）。
 import { z } from "zod";
 import bcrypt from "bcryptjs";
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { expireOverduePoints } from "@/lib/points-expire";
 import type { Ctx } from "../src/ipc";
 import type {
   SettingsData,
   StoreInfoInput,
   UpdateBillingInput,
   UpdatePrefsInput,
+  UpdateMemberRulesInput,
   StaffView,
   CreateStaffInput,
   ToggleStaffInput,
   ActionResult,
-  ExpirePointsResult,
   StaffPermissionsView,
   SetStaffPermissionsInput,
   AuditLogView,
@@ -22,6 +22,11 @@ import type {
   AuditLogListResult,
 } from "@/lib/contract/settings";
 import { PERMISSION_DEFS } from "@/lib/contract/settings";
+import {
+  getLevelByKey,
+  resolveLevels,
+  toLevelConfigs,
+} from "@/lib/member-level";
 import { isValidAccount, placeholderEmail } from "@/lib/account";
 
 // ============ 门店信息 / 计费规则 ============
@@ -35,13 +40,22 @@ export async function getSettings(_args: unknown, _ctx: Ctx): Promise<SettingsDa
       businessHours: s?.businessHours ?? null,
     },
     billing: {
-      pointsPerYuan: s?.pointsPerYuan ?? 1,
-      pointsValidMonths: s?.pointsValidMonths ?? 12,
       boardingDefaultDeposit: Number(s?.boardingDefaultDeposit ?? 0),
     },
     prefs: {
       reminderEnabled: s?.reminderEnabled ?? true,
       allowManualDiscount: s?.allowManualDiscount ?? false,
+    },
+    member: {
+      memberValidMonths: s?.memberValidMonths ?? 12,
+      suspendBenefitOnZeroBalance: s?.suspendBenefitOnZeroBalance ?? true,
+      requireFullBalancePay: s?.requireFullBalancePay ?? false,
+      renewRequireLevelThreshold: s?.renewRequireLevelThreshold ?? false,
+      memberExpiryReminderDays: s?.memberExpiryReminderDays ?? 30,
+      refundPrincipalOnly: s?.refundPrincipalOnly ?? true,
+      refundDeductUsedDiscount: s?.refundDeductUsedDiscount ?? false,
+      refundFeeRate: Number(s?.refundFeeRate ?? 0),
+      levels: toLevelConfigs(resolveLevels(s?.memberLevelConfig)),
     },
   };
 }
@@ -75,8 +89,6 @@ export async function updateStoreInfo(args: StoreInfoInput, _ctx: Ctx): Promise<
 }
 
 const billingSchema = z.object({
-  pointsPerYuan: z.number().int().min(1).max(100),
-  pointsValidMonths: z.number().int().min(1).max(60),
   boardingDefaultDeposit: z.number().min(0).max(100000),
 });
 
@@ -88,15 +100,11 @@ export async function updateBillingRules(args: UpdateBillingInput, _ctx: Ctx): P
   await prisma.storeSettings.upsert({
     where: { id: 1 },
     update: {
-      pointsPerYuan: parsed.data.pointsPerYuan,
-      pointsValidMonths: parsed.data.pointsValidMonths,
       boardingDefaultDeposit: parsed.data.boardingDefaultDeposit,
     },
     create: {
       id: 1,
       storeName: "宠物店",
-      pointsPerYuan: parsed.data.pointsPerYuan,
-      pointsValidMonths: parsed.data.pointsValidMonths,
       boardingDefaultDeposit: parsed.data.boardingDefaultDeposit,
     },
   });
@@ -133,6 +141,148 @@ export async function updatePrefs(
       storeName: "宠物店",
       ...data,
     },
+  });
+  return { ok: true };
+}
+
+// ============ 会员体系规则（储值即会员） ============
+
+const levelConfigSchema = z.object({
+  // key 由前端创建时生成，创建后不可修改；兼容历史 NORMAL/SILVER/GOLD/DIAMOND
+  key: z
+    .string()
+    .trim()
+    .min(1, "等级标识必填")
+    .max(40, "等级标识最长 40 字符")
+    .regex(/^[A-Za-z0-9_-]+$/, "等级标识只能包含字母、数字、下划线或短横线"),
+  label: z.string().trim().min(1, "等级名称必填").max(20, "等级名称最长 20 字"),
+  // 金额统一为分（整数）
+  rechargeThreshold: z.number().int("充值门槛需为整数（分）").min(0).max(1000000000),
+  renewThreshold: z.number().int("保级门槛需为整数（分）").min(0).max(1000000000),
+  serviceDiscount: z.number().gt(0, "服务折扣率需大于 0").max(1, "折扣率不能大于 1"),
+  productDiscount: z.number().gt(0, "商品折扣率需大于 0").max(1, "折扣率不能大于 1"),
+  boardingDiscount: z.number().gt(0, "寄养折扣率需大于 0").max(1, "折扣率不能大于 1"),
+});
+
+// 等级数量不限（至少 1 个），按充值门槛升序严格递增；key / 名称不可重复
+const levelsSchema = z
+  .array(levelConfigSchema)
+  .min(1, "至少保留 1 个会员等级")
+  .max(50, "会员等级最多 50 个")
+  .superRefine((arr, ctx) => {
+    const keys = arr.map((level) => level.key);
+    if (new Set(keys).size !== keys.length) {
+      ctx.addIssue({ code: "custom", message: "等级标识不能重复" });
+    }
+    const labels = arr.map((level) => level.label.trim());
+    if (new Set(labels).size !== labels.length) {
+      ctx.addIssue({ code: "custom", message: "会员等级名称不能重复" });
+    }
+
+    const ordered = [...arr].sort(
+      (a, b) => a.rechargeThreshold - b.rechargeThreshold
+    );
+    for (let i = 0; i < ordered.length; i++) {
+      const current = ordered[i]!;
+      if (i === 0 && current.rechargeThreshold !== 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: [arr.indexOf(current), "rechargeThreshold"],
+          message: "基础等级的充值门槛必须为 0",
+        });
+      }
+      if (i > 0) {
+        const prev = ordered[i - 1]!;
+        if (current.rechargeThreshold <= prev.rechargeThreshold) {
+          ctx.addIssue({
+            code: "custom",
+            path: [arr.indexOf(current), "rechargeThreshold"],
+            message: `${current.label} 的充值门槛必须高于 ${prev.label}`,
+          });
+        }
+      }
+    }
+  });
+
+const memberRulesSchema = z.object({
+  memberValidMonths: z.number().int().min(1).max(60).optional(),
+  suspendBenefitOnZeroBalance: z.boolean().optional(),
+  requireFullBalancePay: z.boolean().optional(),
+  renewRequireLevelThreshold: z.boolean().optional(),
+  memberExpiryReminderDays: z.number().int().min(1).max(180).optional(),
+  refundPrincipalOnly: z.boolean().optional(),
+  refundDeductUsedDiscount: z.boolean().optional(),
+  refundFeeRate: z.number().min(0).max(0.2).optional(),
+  levels: levelsSchema.optional(),
+});
+
+export async function updateMemberRules(
+  args: UpdateMemberRulesInput,
+  _ctx: Ctx
+): Promise<ActionResult> {
+  const parsed = memberRulesSchema.safeParse(args);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
+  }
+  const { levels, ...rules } = parsed.data;
+  const data: Prisma.StoreSettingsUpdateInput = {};
+  if (rules.memberValidMonths !== undefined) data.memberValidMonths = rules.memberValidMonths;
+  if (rules.suspendBenefitOnZeroBalance !== undefined)
+    data.suspendBenefitOnZeroBalance = rules.suspendBenefitOnZeroBalance;
+  if (rules.requireFullBalancePay !== undefined)
+    data.requireFullBalancePay = rules.requireFullBalancePay;
+  if (rules.renewRequireLevelThreshold !== undefined)
+    data.renewRequireLevelThreshold = rules.renewRequireLevelThreshold;
+  if (rules.memberExpiryReminderDays !== undefined)
+    data.memberExpiryReminderDays = rules.memberExpiryReminderDays;
+  if (rules.refundPrincipalOnly !== undefined)
+    data.refundPrincipalOnly = rules.refundPrincipalOnly;
+  if (rules.refundDeductUsedDiscount !== undefined)
+    data.refundDeductUsedDiscount = rules.refundDeductUsedDiscount;
+  if (rules.refundFeeRate !== undefined) data.refundFeeRate = rules.refundFeeRate;
+  if (levels) {
+    // 删除仍被会员占用的等级：阻止保存并提示占用人数，避免产生悬空等级
+    const existing = await prisma.storeSettings.findUnique({ where: { id: 1 } });
+    const existingLevels = resolveLevels(existing?.memberLevelConfig);
+    const removed = existingLevels.filter(
+      (level) => !levels.some((next) => next.key === level.key)
+    );
+    if (removed.length > 0) {
+      const counts = await prisma.member.groupBy({
+        by: ["memberLevel"],
+        where: { memberLevel: { in: removed.map((level) => level.key) } },
+        _count: { _all: true },
+      });
+      const occupied = counts.filter((row) => row._count._all > 0);
+      if (occupied.length > 0) {
+        const detail = occupied
+          .map(
+            (row) =>
+              `${getLevelByKey(row.memberLevel, existingLevels).label} ${row._count._all} 人`
+          )
+          .join("、");
+        return {
+          ok: false,
+          error: `以下等级仍有会员占用，无法删除：${detail}。请先将这些会员迁移到其他等级后再删除`,
+        };
+      }
+    }
+    // 按充值门槛升序落库，读取端 resolveLevels 会再次排序与兜底
+    data.memberLevelConfig = [...levels].sort(
+      (a, b) => a.rechargeThreshold - b.rechargeThreshold
+    );
+  }
+  if (Object.keys(data).length === 0) {
+    return { ok: false, error: "没有需要更新的会员规则" };
+  }
+  await prisma.storeSettings.upsert({
+    where: { id: 1 },
+    update: data,
+    create: {
+      id: 1,
+      storeName: "宠物店",
+      ...data,
+    } as Prisma.StoreSettingsCreateInput,
   });
   return { ok: true };
 }
@@ -219,17 +369,6 @@ export async function toggleStaffActive(args: ToggleStaffInput, _ctx: Ctx): Prom
   }
 }
 
-// ============ 积分过期清理 ============
-
-export async function runExpirePoints(_args: unknown, _ctx: Ctx): Promise<ExpirePointsResult> {
-  try {
-    const result = await expireOverduePoints();
-    return { ok: true, batches: result.batches, points: result.points };
-  } catch {
-    return { ok: false, error: "积分过期清理失败" };
-  }
-}
-
 // ============ P1-E：员工细粒度权限 ============
 
 export async function getStaffPermissions(args: { userId?: string }, _ctx: Ctx): Promise<StaffPermissionsView[]> {
@@ -284,6 +423,7 @@ const ACTION_LABELS: Record<string, string> = {
   "member:create": "新建会员",
   "member:update": "编辑会员",
   "member:addBalance": "会员储值",
+  "member:refundCard": "会员退卡",
   "member:createPet": "新建宠物",
   "member:addVaccine": "新增疫苗记录",
   "member:updateVaccine": "编辑疫苗记录",
@@ -314,7 +454,6 @@ const ACTION_LABELS: Record<string, string> = {
   "package:create": "销售套餐",
   "package:toggleStatus": "停用/启用套餐",
   "order:refund": "订单退款",
-  "redemption:redeem": "积分兑换",
   "appointment:create": "新建预约",
   "appointment:update": "编辑预约",
   "appointment:checkIn": "预约签到",
@@ -326,8 +465,8 @@ const ACTION_LABELS: Record<string, string> = {
   "settings:updateBilling": "修改计费规则",
   "settings:staffCreate": "新建员工",
   "settings:staffToggle": "启用/停用员工",
-  "settings:expirePoints": "手动执行积分过期",
   "settings:updatePrefs": "修改系统偏好",
+  "settings:updateMemberRules": "修改会员规则",
   "settings:staffPermissionsSet": "设置员工权限",
   "reminder:markDone": "标记提醒完成",
   "reminder:dismiss": "忽略提醒",
@@ -342,6 +481,8 @@ const ACTION_LABELS: Record<string, string> = {
   "marketing:claimCoupon": "会员领券",
   "storage:backup": "数据备份",
   "storage:restore": "数据恢复",
+  "storage:chooseBackupDir": "修改备份目录",
+  "storage:resetBackupDir": "恢复默认备份目录",
 };
 
 // targetType 字段名 → 中文标签

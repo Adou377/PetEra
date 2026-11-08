@@ -73,7 +73,6 @@ const WRITE_CHANNELS = new Set<string>([
   "package:create",
   "package:toggleStatus",
   "order:refund",
-  "redemption:redeem",
   "appointment:create",
   "appointment:update",
   "appointment:checkIn",
@@ -85,8 +84,8 @@ const WRITE_CHANNELS = new Set<string>([
   "settings:updateBilling",
   "settings:staffCreate",
   "settings:staffToggle",
-  "settings:expirePoints",
   "settings:updatePrefs",
+  "settings:updateMemberRules",
   "settings:staffPermissionsSet",
   "reminder:markDone",
   "reminder:dismiss",
@@ -99,9 +98,11 @@ const WRITE_CHANNELS = new Set<string>([
   "marketing:toggleCouponTemplate",
   "marketing:issueCoupon",
   "marketing:claimCoupon",
-  // 数据存储：备份/恢复
+  // 数据存储：备份/恢复/备份目录设置
   "storage:backup",
   "storage:restore",
+  "storage:chooseBackupDir",
+  "storage:resetBackupDir",
 ]);
 
 // 从入参中提取常见业务 id 作为审计 targetId（脱敏，不含手机号明文）
@@ -129,7 +130,8 @@ const SUMMARY_KEY_LABELS: Record<string, string> = {
   method: "方式", status: "状态", note: "备注", remark: "备注", name: "名称",
   phone: "手机号", date: "日期", startAt: "开始", endAt: "结束",
   reason: "原因", type: "类型", code: "编号", threshold: "阈值",
-  points: "积分", balance: "余额", discount: "优惠", actualAmount: "实付",
+  currentDir: "当前目录",
+  balance: "余额", discount: "优惠", actualAmount: "实付",
   totalAmount: "总额", deposit: "押金", size: "规格", brand: "品牌",
   spec: "规格", barcode: "条码", content: "内容", title: "标题",
 };
@@ -140,7 +142,7 @@ function formatSummaryValue(key: string, v: unknown): string {
   if (typeof v === "boolean") return v ? "是" : "否";
   if (typeof v === "number") {
     if (/amount|price|cost|balance|deposit|total/i.test(key)) return `${v} 元`;
-    if (/qty|quantity|count|threshold|points/i.test(key)) return `${v}`;
+    if (/qty|quantity|count|threshold/i.test(key)) return `${v}`;
     return String(v);
   }
   let s = String(v);

@@ -7,10 +7,10 @@ import type {
   StoreInfoInput,
   UpdateBillingInput,
   UpdatePrefsInput,
+  UpdateMemberRulesInput,
   StaffView,
   CreateStaffInput,
   ActionResult,
-  ExpirePointsResult,
   StaffPermissionsView,
   SetStaffPermissionsInput,
   AuditLogFilter,
@@ -21,15 +21,16 @@ export type {
   StoreInfo,
   BillingRules,
   PosPrefs,
+  MemberRules,
   SettingsData,
   StoreInfoInput,
   UpdateBillingInput,
   UpdatePrefsInput,
+  UpdateMemberRulesInput,
   StaffView,
   CreateStaffInput,
   ToggleStaffInput,
   ActionResult,
-  ExpirePointsResult,
   StaffPermissionsView,
   SetStaffPermissionsInput,
   AuditLogView,
@@ -54,6 +55,10 @@ export async function updatePrefs(input: UpdatePrefsInput): Promise<ActionResult
   return invoke<ActionResult>(Channel.settingsUpdatePrefs, input);
 }
 
+export async function updateMemberRules(input: UpdateMemberRulesInput): Promise<ActionResult> {
+  return invoke<ActionResult>(Channel.settingsUpdateMemberRules, input);
+}
+
 export async function listStaff(): Promise<StaffView[]> {
   return invoke<StaffView[]>(Channel.settingsStaffList);
 }
@@ -64,10 +69,6 @@ export async function createStaff(input: CreateStaffInput): Promise<ActionResult
 
 export async function toggleStaffActive(id: string, active: boolean): Promise<ActionResult> {
   return invoke<ActionResult>(Channel.settingsStaffToggle, { id, active });
-}
-
-export async function runExpirePoints(): Promise<ExpirePointsResult> {
-  return invoke<ExpirePointsResult>(Channel.settingsExpirePoints);
 }
 
 // ============ P1-E：员工细粒度权限 + 审计日志 ============

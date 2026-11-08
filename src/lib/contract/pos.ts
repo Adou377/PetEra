@@ -1,5 +1,6 @@
 // 收银台模块契约：渲染进程 wrapper 与主进程 handler 共享的纯类型（仅类型，编译期擦除）
 import type { OrderReceipt } from "./orders";
+import type { MemberBenefitStatus } from "./members";
 
 export type PosCatalogServiceItem = {
   id: string;
@@ -28,7 +29,6 @@ export type PosCatalogProductItem = {
   spec: string | null;
   retailPrice: number;
   stock: number;
-  allowPointsRedeem: boolean;
   // P0-4：多规格（为空表示无规格商品）
   skus: PosProductSku[];
 };
@@ -65,12 +65,18 @@ export type PosMember = {
   id: string;
   name: string;
   phone: string;
-  growthValue: number;
+  // 已获得等级（落库）
+  memberLevel: string;
+  levelLabel: string;
+  memberExpiresAt: string | null;
+  // 权益状态由服务端判定，前端据此提示“可享折扣 / 去充值”
+  benefitStatus: MemberBenefitStatus;
+  benefitReason: string | null;
   balance: number;
+  giftBalance: number;
   serviceDiscount: number;
   productDiscount: number;
-  levelLabel: string;
-  availablePoints: number;
+  boardingDiscount: number;
 };
 
 export type PosPackage = {

@@ -2,8 +2,16 @@ import "server-only";
 
 import { Prisma, PaymentMethod, ProductBatch } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { deriveLevel } from "@/lib/member-level";
-import { batchExpiryDate } from "@/lib/points";
+import {
+  addMonths,
+  baseLevelKey,
+  getLevelByKey,
+  levelForRecharge,
+  maxLevelKey,
+  resolveBenefit,
+  resolveLevels,
+  type BenefitStatus,
+} from "@/lib/member-level";
 import type { OrderReceipt } from "@/lib/contract/orders";
 
 // 记账核心（设计文档 §2.3–2.7）
@@ -45,9 +53,8 @@ export async function deductStockFEFO(
   productId: string,
   quantity: number,
   extra: {
-    type: "SALE_OUT" | "WASTAGE" | "REDEMPTION_OUT";
+    type: "SALE_OUT" | "WASTAGE";
     orderId?: string;
-    redemptionId?: string;
     remark?: string;
     // P0-4：按规格扣减（先扣 SKU 库存，再扣商品总库存）
     skuId?: string;
@@ -114,7 +121,6 @@ export async function deductStockFEFO(
         batchId: batch.id,
         skuId: extra.skuId,
         orderId: extra.orderId,
-        redemptionId: extra.redemptionId,
         remark: extra.remark,
       },
     });
@@ -131,7 +137,6 @@ export async function deductStockFEFO(
         balanceAfter,
         skuId: extra.skuId,
         orderId: extra.orderId,
-        redemptionId: extra.redemptionId,
         remark: extra.remark,
       },
     });
@@ -235,71 +240,40 @@ export async function restockToBatch(
 
 export type Tx = Prisma.TransactionClient;
 
-// 从积分批次中扣减（FIFO，到期日升序；优先扣 preferredBatchIds 中的批次）
-// 返回实际扣减总数，并记录 SPEND 日志
-// 导出供积分兑换复用（§3.3 积分兑换出库）；extra 可携带 redemptionId 等额外字段
-export async function consumePointsFIFO(
-  tx: Tx,
-  memberId: string,
-  memberBalanceAfter: number,
-  amount: number,
-  reason: string,
-  preferredBatchIds: string[] = [],
-  extra: { redemptionId?: string } = {}
-): Promise<number> {
-  const batches = await tx.pointsBatch.findMany({
-    where: {
-      memberId,
-      remainingPoints: { gt: 0 },
-      expiresAt: { gt: new Date() },
+// ============ 会员权益（储值即会员） ============
+
+// 结算 / 展示统一入口：折扣率由服务端按会员权益状态判定，前端不再自行推导
+export function resolveMemberBenefit(
+  member: {
+    memberLevel: string;
+    memberExpiresAt: Date | null;
+    balance: unknown;
+  },
+  settings:
+    | {
+        suspendBenefitOnZeroBalance: boolean;
+        requireFullBalancePay: boolean;
+        memberLevelConfig?: unknown;
+      }
+    | null
+    | undefined,
+  orderTotalCents?: number
+) {
+  return resolveBenefit(
+    {
+      memberLevel: member.memberLevel,
+      memberExpiresAt: member.memberExpiresAt,
+      balanceCents: toCents(Number(member.balance)),
     },
-    orderBy: { expiresAt: "asc" },
-  });
-
-  // 优先顺序：指定批次 → 其余按到期日升序
-  const ordered = [
-    ...batches.filter((b) => preferredBatchIds.includes(b.id)),
-    ...batches.filter((b) => !preferredBatchIds.includes(b.id)),
-  ];
-
-  let remaining = amount;
-  let totalDeducted = 0;
-  let lastBatchId: string | null = null;
-
-  for (const batch of ordered) {
-    if (remaining <= 0) break;
-    const deduct = Math.min(batch.remainingPoints, remaining);
-    await tx.pointsBatch.update({
-      where: { id: batch.id },
-      data: { remainingPoints: batch.remainingPoints - deduct },
-    });
-    totalDeducted += deduct;
-    remaining -= deduct;
-    lastBatchId = batch.id;
-  }
-
-  if (totalDeducted > 0) {
-    await tx.pointsLog.create({
-      data: {
-        memberId,
-        type: "SPEND",
-        amount: -totalDeducted,
-        balanceAfter: memberBalanceAfter,
-        batchId: lastBatchId ?? undefined,
-        redemptionId: extra.redemptionId,
-        remark: reason,
+    {
+      rules: {
+        suspendBenefitOnZeroBalance: settings?.suspendBenefitOnZeroBalance ?? true,
+        requireFullBalancePay: settings?.requireFullBalancePay ?? false,
       },
-    });
-  }
-  return totalDeducted;
-}
-
-// ============ 会员等级折扣 ============
-
-// 设计文档 §2.2：服务/商品分别打折；套餐与寄养按原价计，不打折
-export function discountRates(growthValue: number) {
-  const level = deriveLevel(growthValue);
-  return { service: level.serviceDiscount, product: level.productDiscount };
+      levels: resolveLevels(settings?.memberLevelConfig),
+      ...(orderTotalCents != null ? { orderTotalCents } : {}),
+    }
+  );
 }
 
 export type CartLineInput = {
@@ -346,7 +320,7 @@ const ITEM_KIND_LABEL: Record<string, string> = {
   PACKAGE: "套餐购买",
 };
 
-// 依据订单当前数据构建小票快照（结算事务内调用，余额/积分为扣增后的最新值）
+// 依据订单当前数据构建小票快照（结算事务内调用，余额为扣增后的最新值）
 export async function buildReceiptSnapshot(
   tx: Tx,
   orderId: string
@@ -369,26 +343,6 @@ export async function buildReceiptSnapshot(
   if (!order) throw new Error("订单不存在");
 
   const store = await tx.storeSettings.findUnique({ where: { id: 1 } });
-
-  // 本单返积分（结算后查询 PointsLog）
-  const earned = await tx.pointsLog.aggregate({
-    where: { orderId: order.id, type: "EARN" },
-    _sum: { amount: true },
-  });
-  const pointsEarned = earned._sum.amount ?? 0;
-
-  let pointsBalanceAfter: number | null = null;
-  if (order.member) {
-    const agg = await tx.pointsBatch.aggregate({
-      where: {
-        memberId: order.member.id,
-        remainingPoints: { gt: 0 },
-        expiresAt: { gt: new Date() },
-      },
-      _sum: { remainingPoints: true },
-    });
-    pointsBalanceAfter = agg._sum.remainingPoints ?? 0;
-  }
 
   const coupon = order.couponId
     ? await tx.coupon.findUnique({
@@ -426,8 +380,6 @@ export async function buildReceiptSnapshot(
       method: p.method,
       cents: toCents(Number(p.amount)),
     })),
-    pointsEarned,
-    pointsBalanceAfter,
     balanceAfterCents: order.member ? toCents(Number(order.member.balance)) : null,
     couponName: coupon?.template.name ?? null,
   };
@@ -449,28 +401,56 @@ export async function settleOrderTx(
   if (input.lines.length === 0) throw new Error("订单为空");
 
   let member:
-    | { id: string; growthValue: number; balance: number; name: string }
+    | {
+        id: string;
+        name: string;
+        balance: number;
+        giftBalance: number;
+        memberLevel: string;
+        memberExpiresAt: Date | null;
+      }
     | null = null;
   let balanceCents = 0;
+  let giftBalanceCents = 0;
   if (input.memberId) {
     const m = await tx.member.findUnique({ where: { id: input.memberId } });
     if (!m) throw new Error("会员不存在");
-    member = { id: m.id, growthValue: m.growthValue, balance: Number(m.balance), name: m.name };
+    member = {
+      id: m.id,
+      name: m.name,
+      balance: Number(m.balance),
+      giftBalance: Number(m.giftBalance),
+      memberLevel: m.memberLevel,
+      memberExpiresAt: m.memberExpiresAt,
+    };
     balanceCents = toCents(Number(m.balance));
+    giftBalanceCents = toCents(Number(m.giftBalance));
   }
 
   const settings = await tx.storeSettings.findUnique({ where: { id: 1 } });
 
-  // 1. 逐条算折后金额（manualDiscount 存在时覆盖会员折扣，P0-T1）
+  // 1. 逐条算折后金额（会员折扣由服务端按权益状态判定；manualDiscount 覆盖，P0-T1）
   const preDiscountTotal = input.lines.reduce(
     (s, l) => s + l.unitPriceCents * l.quantity,
     0
   );
+  const benefit = member
+    ? resolveMemberBenefit(member, settings, preDiscountTotal)
+    : null;
   const lineAmounts = input.lines.map((l) => {
     if (l.manualDiscount != null && !(l.manualDiscount > 0 && l.manualDiscount <= 1)) {
       throw new Error(`折扣率无效：${l.name}`);
     }
-    const rate = l.manualDiscount ?? l.discount;
+    const memberRate = !benefit
+      ? 1
+      : l.kind === "SERVICE"
+        ? benefit.serviceDiscount
+        : l.kind === "PRODUCT"
+          ? benefit.productDiscount
+          : l.kind === "BOARDING_FEE"
+            ? benefit.boardingDiscount
+            : 1;
+    const rate = l.manualDiscount ?? memberRate;
     const unit = Math.round(l.unitPriceCents * rate);
     return { ...l, unitCents: unit, subtotalCents: unit * l.quantity };
   });
@@ -530,27 +510,24 @@ export async function settleOrderTx(
 
   const balancePaidCents =
     input.payments.find((p) => p.method === "BALANCE")?.cents ?? 0;
-  const cashPaidCents = paidCents - balancePaidCents;
 
-  // 3. 计成长值与积分（§2.5：现金/扫码两项都算，余额支付只算积分）
-  //    基数 = 实付（税后、扣除折扣），见 §2.4
-  let growthEarn = 0;
-  let pointsEarn = 0;
-  if (member) {
-    if (cashPaidCents > 0) {
-      growthEarn = Math.floor(cashPaidCents / 100);
-      pointsEarn += Math.floor(
-        (cashPaidCents / 100) * (settings?.pointsPerYuan ?? 1)
-      );
-    }
-    if (balancePaidCents > 0) {
-      pointsEarn += Math.floor(
-        (balancePaidCents / 100) * (settings?.pointsPerYuan ?? 1)
-      );
-    }
+  // 3. 累计已享会员等级折扣（仅会员折扣，不含手动折扣 / 券 / 抹零）
+  const memberDiscountCents = lineAmounts.reduce((s, l) => {
+    if (!benefit || benefit.status !== "ACTIVE") return s;
+    if (l.manualDiscount != null) return s;
+    if (l.kind !== "SERVICE" && l.kind !== "PRODUCT" && l.kind !== "BOARDING_FEE")
+      return s;
+    return s + (l.unitPriceCents - l.unitCents) * l.quantity;
+  }, 0);
+
+  // 4. 校验余额支付（等级抵扣上限 / 余额充足）
+  const maxDeductCents =
+    benefit?.status === "ACTIVE" ? benefit.level.maxDeductPerOrder : null;
+  if (maxDeductCents != null && balancePaidCents > maxDeductCents) {
+    throw new Error(
+      `本单最多可用余额 ¥${toYuan(maxDeductCents).toFixed(2)}，请改用其他支付方式`
+    );
   }
-
-  // 4. 校验余额支付
   if (balancePaidCents > balanceCents) throw new Error("储值余额不足");
 
   // 5. 校验商品库存（用条件查询确保并发安全，扣减时再用条件 update 二次校验）
@@ -784,12 +761,38 @@ export async function settleOrderTx(
     });
   }
 
-  // 11. 余额支付扣储值
-  if (balancePaidCents > 0 && member) {
+  // 11. 余额支付扣储值（赠送金优先）+ 累计会员折扣
+  if (member) {
+    const giftUsedCents = Math.min(giftBalanceCents, balancePaidCents);
+    const newBalanceCents = balanceCents - balancePaidCents;
     await tx.member.update({
       where: { id: member.id },
-      data: { balance: toYuan(balanceCents - balancePaidCents) },
+      data: {
+        ...(balancePaidCents > 0
+          ? {
+              balance: toYuan(newBalanceCents),
+              giftBalance: toYuan(giftBalanceCents - giftUsedCents),
+            }
+          : {}),
+        ...(memberDiscountCents > 0
+          ? { accumulatedDiscount: { increment: toYuan(memberDiscountCents) } }
+          : {}),
+      },
     });
+    if (balancePaidCents > 0) {
+      await tx.balanceLog.create({
+        data: {
+          memberId: member.id,
+          type: "CONSUME",
+          amount: -balancePaidCents,
+          giftAmount: -giftUsedCents,
+          balanceAfter: newBalanceCents,
+          orderId: order.id,
+          staffId: input.staffId,
+          remark: `订单消费 ${toYuan(balancePaidCents).toFixed(2)} 元`,
+        },
+      });
+    }
   }
 
   // 12. 商品出库（FEFO 批次扣减，条件 update 防超卖，见 deductStockFEFO）
@@ -815,61 +818,6 @@ export async function settleOrderTx(
     });
   }
 
-  // 13. 成长值
-  if (member && growthEarn > 0) {
-    const newGrowth = member.growthValue + growthEarn;
-    await tx.member.update({
-      where: { id: member.id },
-      data: { growthValue: newGrowth },
-    });
-    await tx.growthLog.create({
-      data: {
-        memberId: member.id,
-        type: "EARN",
-        amount: growthEarn,
-        balanceAfter: newGrowth,
-        source: "ORDER",
-        orderId: order.id,
-        remark: `订单消费 ${toYuan(cashPaidCents).toFixed(2)} 元`,
-      },
-    });
-  }
-
-  // 14. 积分赠送（独立成批，12 个月滚动到期）
-  if (member && pointsEarn > 0) {
-    const now = new Date();
-    const batch = await tx.pointsBatch.create({
-      data: {
-        memberId: member.id,
-        totalPoints: pointsEarn,
-        remainingPoints: pointsEarn,
-        expiresAt: batchExpiryDate(now, settings?.pointsValidMonths ?? 12),
-        sourceOrderId: order.id,
-        sourceRef: "消费返积分",
-      },
-    });
-    const currentPoints =
-      (await tx.pointsBatch.aggregate({
-        where: {
-          memberId: member.id,
-          remainingPoints: { gt: 0 },
-          expiresAt: { gt: now },
-        },
-        _sum: { remainingPoints: true },
-      }))._sum.remainingPoints ?? 0;
-    await tx.pointsLog.create({
-      data: {
-        memberId: member.id,
-        type: "EARN",
-        amount: pointsEarn,
-        balanceAfter: currentPoints,
-        orderId: order.id,
-        batchId: batch.id,
-        remark: `订单消费返积分`,
-      },
-    });
-  }
-
   // 15. 生成电子小票快照（P0-1）
   const receipt = await buildReceiptSnapshot(tx, order.id);
 
@@ -886,47 +834,139 @@ export async function settleOrder(input: SettleOrderInput): Promise<SettleResult
   return await prisma.$transaction((tx) => settleOrderTx(tx, input));
 }
 
-// ============ 储值 ============
+// ============ 储值（储值即会员） ============
 
-// 储值（§2.3 路径A / §2.5）：按储值额 1:1 计成长值，不给积分
+export type AddBalanceResult = {
+  // 变动后总余额（分）
+  newBalance: number;
+  // 变动后赠送金余额（分）
+  giftBalance: number;
+  memberLevel: string;
+  levelLabel: string;
+  memberExpiresAt: string | null;
+  benefitStatus: BenefitStatus;
+  levelChanged: boolean;
+  previousLevel: string;
+  previousLevelLabel: string;
+};
+
+// 充值：本金 P + 赠送金 G 计入余额；按本次本金匹配等级，有效期内只升不降并顺延，
+// 已过期按本次金额重新评级；未达银卡门槛仅加余额，不改等级 / 到期日。
 export async function addBalance(input: {
   memberId: string;
   staffId: string;
+  // 充值本金（分）
   amountCents: number;
+  // 本次赠送金（分）
+  giftCents?: number;
   remark?: string;
-}) {
+}): Promise<AddBalanceResult> {
   if (input.amountCents <= 0) throw new Error("储值金额必须大于 0");
+  const giftCents = input.giftCents ?? 0;
+  if (giftCents < 0) throw new Error("赠送金不能为负数");
+  if (giftCents > input.amountCents) throw new Error("赠送金不能超过充值本金");
+
   return await prisma.$transaction(async (tx) => {
     const member = await tx.member.findUnique({ where: { id: input.memberId } });
     if (!member) throw new Error("会员不存在");
 
-    const grow = Math.floor(input.amountCents / 100);
-    const newBalance = toCents(Number(member.balance)) + input.amountCents;
-    const newGrowth = member.growthValue + grow;
+    const settings = await tx.storeSettings.findUnique({ where: { id: 1 } });
+    const levels = resolveLevels(settings?.memberLevelConfig);
+    const globalValidMonths = settings?.memberValidMonths ?? 12;
+    const renewRequireLevelThreshold =
+      settings?.renewRequireLevelThreshold ?? false;
+
+    const now = new Date();
+    const previousLevel = member.memberLevel;
+    const expiresAt = member.memberExpiresAt;
+    const inPeriod = expiresAt != null && now.getTime() <= expiresAt.getTime();
+
+    // 1. 本次本金可开通的最高等级
+    const target = levelForRecharge(input.amountCents, levels);
+    let newLevelKey = previousLevel;
+    let newExpiresAt = expiresAt;
+    let lastRechargeAt = member.lastRechargeAt;
+
+    if (target.key !== baseLevelKey(levels)) {
+      if (inPeriod) {
+        // 有效期内：只升不降；开启保级门槛时须达当前等级配置的保级门槛，否则按本次金额降级
+        let candidate = maxLevelKey(previousLevel, target.key, levels);
+        if (
+          renewRequireLevelThreshold &&
+          input.amountCents < getLevelByKey(previousLevel, levels).renewThreshold
+        ) {
+          candidate = target.key;
+        }
+        newLevelKey = candidate;
+        newExpiresAt = addMonths(
+          expiresAt!,
+          getLevelByKey(candidate, levels).validMonths ?? globalValidMonths
+        );
+      } else {
+        // 已过期：按本次金额重新评级（可升可降）
+        newLevelKey = target.key;
+        newExpiresAt = addMonths(
+          now,
+          target.validMonths ?? globalValidMonths
+        );
+      }
+      lastRechargeAt = now;
+    }
+
+    const newBalanceCents = toCents(Number(member.balance)) + input.amountCents + giftCents;
+    const newGiftCents = toCents(Number(member.giftBalance)) + giftCents;
 
     await tx.member.update({
       where: { id: member.id },
-      data: { balance: toYuan(newBalance), growthValue: newGrowth },
-    });
-    await tx.growthLog.create({
       data: {
-        memberId: member.id,
-        type: "EARN",
-        amount: grow,
-        balanceAfter: newGrowth,
-        source: "STORAGE",
-        sourceId: generateNo("ST"),
-        remark: input.remark ?? `储值 ${toYuan(input.amountCents).toFixed(2)} 元`,
+        balance: toYuan(newBalanceCents),
+        giftBalance: toYuan(newGiftCents),
+        ...(newLevelKey !== previousLevel ? { memberLevel: newLevelKey } : {}),
+        ...(newExpiresAt !== expiresAt ? { memberExpiresAt: newExpiresAt } : {}),
+        ...(lastRechargeAt !== member.lastRechargeAt ? { lastRechargeAt } : {}),
       },
     });
 
-    return { newBalance, newGrowth };
+    await tx.balanceLog.create({
+      data: {
+        memberId: member.id,
+        type: "RECHARGE",
+        amount: input.amountCents,
+        giftAmount: giftCents,
+        balanceAfter: newBalanceCents,
+        staffId: input.staffId,
+        remark:
+          input.remark ??
+          `储值 ${toYuan(input.amountCents).toFixed(2)} 元${giftCents > 0 ? `（赠送 ${toYuan(giftCents).toFixed(2)} 元）` : ""}`,
+      },
+    });
+
+    const benefit = resolveMemberBenefit(
+      {
+        memberLevel: newLevelKey,
+        memberExpiresAt: newExpiresAt,
+        balance: toYuan(newBalanceCents),
+      },
+      settings
+    );
+
+    return {
+      newBalance: newBalanceCents,
+      giftBalance: newGiftCents,
+      memberLevel: newLevelKey,
+      levelLabel: getLevelByKey(newLevelKey, levels).label,
+      memberExpiresAt: newExpiresAt ? newExpiresAt.toISOString() : null,
+      benefitStatus: benefit.status,
+      levelChanged: newLevelKey !== previousLevel,
+      previousLevel,
+      previousLevelLabel: getLevelByKey(previousLevel, levels).label,
+    };
   });
 }
 
 // ============ 退款 ============
 
-// 退款/退货（§2.7）：成长值按比例扣回（等级不降）、积分按比例扣回（优先该订单批次）
+// 退款/退货（§2.7）：按比例回补余额与库存；等级与成长值不再联动
 // 累计已退金额记录在 Order.refundedAmount，部分退款时校验「已退 + 本次 ≤ 实付」，
 // 避免多次部分退款叠加超过实付。
 export async function refundOrder(input: {
@@ -940,7 +980,6 @@ export async function refundOrder(input: {
       include: {
         items: true,
         paymentRecords: true,
-        growthLogs: true,
       },
     });
     if (!order) throw new Error("订单不存在");
@@ -1049,73 +1088,24 @@ export async function refundOrder(input: {
     if (balanceRefundCents > 0 && order.memberId) {
       const m = await tx.member.findUnique({ where: { id: order.memberId } });
       if (m) {
+        const newBalanceCents = toCents(Number(m.balance)) + balanceRefundCents;
         await tx.member.update({
           where: { id: order.memberId },
+          data: { balance: toYuan(newBalanceCents) },
+        });
+        await tx.balanceLog.create({
           data: {
-            balance: toYuan(toCents(Number(m.balance)) + balanceRefundCents),
+            memberId: order.memberId,
+            type: "ORDER_REFUND",
+            amount: balanceRefundCents,
+            giftAmount: 0,
+            balanceAfter: newBalanceCents,
+            orderId: order.id,
+            staffId: input.staffId,
+            remark: `订单退款回补余额 ${toYuan(balanceRefundCents).toFixed(2)} 元`,
           },
         });
       }
-    }
-
-    if (!order.memberId) return { refunded: true };
-
-    const member = await tx.member.findUnique({ where: { id: order.memberId } });
-    if (!member) return { refunded: true };
-
-    // 成长值扣回（§2.7-1）：按退款比例 × 该订单实际赠送的成长值
-    const growthEarned = order.growthLogs
-      .filter((l) => l.type === "EARN")
-      .reduce((s, l) => s + l.amount, 0);
-    const growthDeduct = Math.floor(growthEarned * ratio);
-    if (growthDeduct > 0) {
-      const newGrowth = Math.max(0, member.growthValue - growthDeduct);
-      await tx.member.update({
-        where: { id: member.id },
-        data: { growthValue: newGrowth },
-      });
-      await tx.growthLog.create({
-        data: {
-          memberId: member.id,
-          type: "REFUND",
-          amount: -growthDeduct,
-          balanceAfter: newGrowth,
-          source: "REFUND",
-          orderId: order.id,
-          remark: `退款 ${toYuan(input.refundCents).toFixed(2)} 元扣回成长值`,
-        },
-      });
-    }
-
-    // 积分扣回（§2.7-2）：优先该订单对应批次（sourceOrderId = order.id），不足部分按 FIFO
-    const orderBatches = await tx.pointsBatch.findMany({
-      where: {
-        memberId: member.id,
-        sourceOrderId: order.id,
-        remainingPoints: { gt: 0 },
-      },
-      orderBy: { expiresAt: "asc" },
-    });
-    const pointsEarned = orderBatches.reduce((s, b) => s + b.totalPoints, 0);
-    const pointsDeduct = Math.floor(pointsEarned * ratio);
-    if (pointsDeduct > 0) {
-      const currentPoints =
-        (await tx.pointsBatch.aggregate({
-          where: {
-            memberId: member.id,
-            remainingPoints: { gt: 0 },
-            expiresAt: { gt: new Date() },
-          },
-          _sum: { remainingPoints: true },
-        }))._sum.remainingPoints ?? 0;
-      await consumePointsFIFO(
-        tx,
-        member.id,
-        Math.max(0, currentPoints - pointsDeduct),
-        pointsDeduct,
-        `退款扣回（订单 ${order.orderNo}）`,
-        orderBatches.map((b) => b.id)
-      );
     }
 
     return { refunded: true };
@@ -1125,7 +1115,7 @@ export async function refundOrder(input: {
 // ============ 待结算订单（PENDING）结算 ============
 
 // 预约签到生成的 PENDING 订单在收银台继续结算（§3.6）：
-// 按当前会员等级折扣逐条重算金额，补收支付、扣库存、赠成长值/积分。
+// 按当前会员等级折扣逐条重算金额，补收支付、扣库存。
 // 不重复创建 items / 套餐核销记录（orderItem 在签到生成时已建好）。
 export async function settlePendingOrder(input: {
   orderId: string;
@@ -1139,7 +1129,16 @@ export async function settlePendingOrder(input: {
       where: { id: input.orderId },
       include: {
         items: true,
-        member: { select: { id: true, growthValue: true, balance: true, name: true } },
+        member: {
+          select: {
+            id: true,
+            name: true,
+            balance: true,
+            giftBalance: true,
+            memberLevel: true,
+            memberExpiresAt: true,
+          },
+        },
       },
     });
     if (!order) throw new Error("订单不存在");
@@ -1147,20 +1146,31 @@ export async function settlePendingOrder(input: {
 
     const member = order.member;
     let balanceCents = 0;
-    if (member) balanceCents = toCents(Number(member.balance));
+    let giftBalanceCents = 0;
+    if (member) {
+      balanceCents = toCents(Number(member.balance));
+      giftBalanceCents = toCents(Number(member.giftBalance));
+    }
 
     const settings = await tx.storeSettings.findUnique({ where: { id: 1 } });
-    const pointsPerYuan = settings?.pointsPerYuan ?? 1;
 
-    // 1. 按当前会员等级重算折后金额
-    const rates = discountRates(member?.growthValue ?? 0);
+    // 1. 按当前会员权益重算折后金额（权益状态由服务端判定）
+    const preDiscountTotal = order.items.reduce(
+      (s, i) => s + toCents(Number(i.unitPrice)) * i.quantity,
+      0
+    );
+    const benefit = member
+      ? resolveMemberBenefit(member, settings, preDiscountTotal)
+      : null;
     const lineAmounts = order.items.map((item) => {
       const discount =
         item.kind === "SERVICE"
-          ? rates.service
+          ? benefit?.serviceDiscount ?? 1
           : item.kind === "PRODUCT"
-            ? rates.product
-            : 1;
+            ? benefit?.productDiscount ?? 1
+            : item.kind === "BOARDING_FEE"
+              ? benefit?.boardingDiscount ?? 1
+              : 1;
       const unitCents = Math.round(toCents(Number(item.unitPrice)) * discount);
       return { ...item, unitCents, subtotalCents: unitCents * item.quantity };
     });
@@ -1174,29 +1184,26 @@ export async function settlePendingOrder(input: {
 
     const balancePaidCents =
       input.payments.find((p) => p.method === "BALANCE")?.cents ?? 0;
-    const cashPaidCents = paidCents - balancePaidCents;
 
-    // 3. 计成长值与积分（同 settleOrder：现金部分计成长值+积分，余额只计积分）
-    let growthEarn = 0;
-    let pointsEarn = 0;
-    if (member) {
-      if (cashPaidCents > 0) {
-        growthEarn = Math.floor(cashPaidCents / 100);
-        pointsEarn += Math.floor((cashPaidCents / 100) * pointsPerYuan);
-      }
-      if (balancePaidCents > 0) {
-        pointsEarn += Math.floor((balancePaidCents / 100) * pointsPerYuan);
-      }
+    // 3. 累计已享会员等级折扣
+    const memberDiscountCents = lineAmounts.reduce((s, l) => {
+      if (!benefit || benefit.status !== "ACTIVE") return s;
+      if (l.kind !== "SERVICE" && l.kind !== "PRODUCT" && l.kind !== "BOARDING_FEE")
+        return s;
+      return s + (toCents(Number(l.unitPrice)) - l.unitCents) * l.quantity;
+    }, 0);
+
+    // 4. 校验余额支付（等级抵扣上限 / 余额充足）
+    const maxDeductCents =
+      benefit?.status === "ACTIVE" ? benefit.level.maxDeductPerOrder : null;
+    if (maxDeductCents != null && balancePaidCents > maxDeductCents) {
+      throw new Error(
+        `本单最多可用余额 ¥${toYuan(maxDeductCents).toFixed(2)}，请改用其他支付方式`
+      );
     }
-
-    // 4. 校验余额支付
     if (balancePaidCents > balanceCents) throw new Error("储值余额不足");
 
     // 5. 更新订单与条目
-    const preDiscountTotal = order.items.reduce(
-      (s, i) => s + toCents(Number(i.unitPrice)) * i.quantity,
-      0
-    );
     await tx.order.update({
       where: { id: order.id },
       data: {
@@ -1241,12 +1248,38 @@ export async function settlePendingOrder(input: {
       });
     }
 
-    // 7. 余额扣减
-    if (balancePaidCents > 0 && member) {
+    // 7. 余额扣减（赠送金优先）+ 累计会员折扣
+    if (member) {
+      const giftUsedCents = Math.min(giftBalanceCents, balancePaidCents);
+      const newBalanceCents = balanceCents - balancePaidCents;
       await tx.member.update({
         where: { id: member.id },
-        data: { balance: toYuan(balanceCents - balancePaidCents) },
+        data: {
+          ...(balancePaidCents > 0
+            ? {
+                balance: toYuan(newBalanceCents),
+                giftBalance: toYuan(giftBalanceCents - giftUsedCents),
+              }
+            : {}),
+          ...(memberDiscountCents > 0
+            ? { accumulatedDiscount: { increment: toYuan(memberDiscountCents) } }
+            : {}),
+        },
       });
+      if (balancePaidCents > 0) {
+        await tx.balanceLog.create({
+          data: {
+            memberId: member.id,
+            type: "CONSUME",
+            amount: -balancePaidCents,
+            giftAmount: -giftUsedCents,
+            balanceAfter: newBalanceCents,
+            orderId: order.id,
+            staffId: input.staffId,
+            remark: `订单结算 ${toYuan(balancePaidCents).toFixed(2)} 元`,
+          },
+        });
+      }
     }
 
     // 8. 商品出库（直接购买商品 + 套餐内商品核销，FEFO 批次扣减防超卖）
@@ -1278,62 +1311,187 @@ export async function settlePendingOrder(input: {
       });
     }
 
-    // 9. 成长值与积分赠送
-    if (member && growthEarn > 0) {
-      const newGrowth = member.growthValue + growthEarn;
-      await tx.member.update({
-        where: { id: member.id },
-        data: { growthValue: newGrowth },
-      });
-      await tx.growthLog.create({
-        data: {
-          memberId: member.id,
-          type: "EARN",
-          amount: growthEarn,
-          balanceAfter: newGrowth,
-          source: "ORDER",
-          orderId: order.id,
-          remark: `订单结算 ${toYuan(cashPaidCents).toFixed(2)} 元`,
-        },
-      });
-    }
-    if (member && pointsEarn > 0) {
-      const now = new Date();
-      const batch = await tx.pointsBatch.create({
-        data: {
-          memberId: member.id,
-          totalPoints: pointsEarn,
-          remainingPoints: pointsEarn,
-          expiresAt: batchExpiryDate(now, settings?.pointsValidMonths ?? 12),
-          sourceOrderId: order.id,
-          sourceRef: "消费返积分",
-        },
-      });
-      const currentPoints =
-        (await tx.pointsBatch.aggregate({
-          where: {
-            memberId: member.id,
-            remainingPoints: { gt: 0 },
-            expiresAt: { gt: now },
-          },
-          _sum: { remainingPoints: true },
-        }))._sum.remainingPoints ?? 0;
-      await tx.pointsLog.create({
-        data: {
-          memberId: member.id,
-          type: "EARN",
-          amount: pointsEarn,
-          balanceAfter: currentPoints,
-          orderId: order.id,
-          batchId: batch.id,
-          remark: `订单结算返积分`,
-        },
-      });
-    }
-
     // 10. 电子小票快照（P0-1）
     const receipt = await buildReceiptSnapshot(tx, order.id);
 
     return { orderId: order.id, orderNo: order.orderNo, totalCents, receipt };
+  });
+}
+
+// ============ 退卡（余额退还 + 会员注销） ============
+
+export type CardRefundBreakdown = {
+  // 退卡前总余额
+  balanceCents: number;
+  // 退卡前赠送金
+  giftBalanceCents: number;
+  // 本金余额 = 总余额 - 赠送金
+  principalCents: number;
+  // 可退基数（仅退本金时为本金，否则为总余额）
+  baseCents: number;
+  // 扣除的未消费赠送金
+  giftDeductedCents: number;
+  // 扣除的已享会员优惠
+  discountDeductedCents: number;
+  // 扣除的违约金
+  feeDeductedCents: number;
+  // 实际退还金额
+  refundCents: number;
+};
+
+export type CardRefundPreview = CardRefundBreakdown & {
+  memberId: string;
+  memberName: string;
+  memberLevel: string;
+  levelLabel: string;
+  accumulatedDiscountCents: number;
+  memberExpiresAt: string | null;
+  // 当前配置（供预览页逐项说明）
+  refundPrincipalOnly: boolean;
+  refundDeductUsedDiscount: boolean;
+  refundFeeRate: number;
+};
+
+type RefundSettings = {
+  refundPrincipalOnly: boolean | null;
+  refundDeductUsedDiscount: boolean | null;
+  refundFeeRate: unknown;
+};
+
+function computeCardRefund(
+  member: {
+    balance: unknown;
+    giftBalance: unknown;
+    accumulatedDiscount: unknown;
+  },
+  settings: RefundSettings | null | undefined
+): CardRefundBreakdown {
+  const balanceCents = toCents(Number(member.balance));
+  const giftBalanceCents = toCents(Number(member.giftBalance));
+  const principalCents = Math.max(0, balanceCents - giftBalanceCents);
+  const principalOnly = settings?.refundPrincipalOnly ?? true;
+  const deductUsedDiscount = settings?.refundDeductUsedDiscount ?? false;
+  const feeRate = Number(settings?.refundFeeRate ?? 0);
+
+  const baseCents = principalOnly ? principalCents : balanceCents;
+  const giftDeductedCents = principalOnly
+    ? Math.min(giftBalanceCents, balanceCents)
+    : 0;
+  const discountDeductedCents = deductUsedDiscount
+    ? Math.min(toCents(Number(member.accumulatedDiscount)), baseCents)
+    : 0;
+  const feeDeductedCents = Math.round(baseCents * Math.max(0, feeRate));
+  const refundCents = Math.max(
+    0,
+    baseCents - discountDeductedCents - feeDeductedCents
+  );
+
+  return {
+    balanceCents,
+    giftBalanceCents,
+    principalCents,
+    baseCents,
+    giftDeductedCents,
+    discountDeductedCents,
+    feeDeductedCents,
+    refundCents,
+  };
+}
+
+// 退卡预览：返回扣减明细，必须在提交前展示给店员 / 会员
+export async function previewRefundMemberCard(
+  memberId: string
+): Promise<CardRefundPreview> {
+  const [member, settings] = await Promise.all([
+    prisma.member.findUnique({ where: { id: memberId } }),
+    prisma.storeSettings.findUnique({ where: { id: 1 } }),
+  ]);
+  if (!member) throw new Error("会员不存在");
+
+  const breakdown = computeCardRefund(member, settings);
+  return {
+    ...breakdown,
+    memberId: member.id,
+    memberName: member.name,
+    memberLevel: member.memberLevel,
+    levelLabel: getLevelByKey(
+      member.memberLevel,
+      resolveLevels(settings?.memberLevelConfig)
+    ).label,
+    accumulatedDiscountCents: toCents(Number(member.accumulatedDiscount)),
+    memberExpiresAt: member.memberExpiresAt
+      ? member.memberExpiresAt.toISOString()
+      : null,
+    refundPrincipalOnly: settings?.refundPrincipalOnly ?? true,
+    refundDeductUsedDiscount: settings?.refundDeductUsedDiscount ?? false,
+    refundFeeRate: Number(settings?.refundFeeRate ?? 0),
+  };
+}
+
+// 退卡：清户（余额清零、等级注销）并写入退卡流水 + 余额流水 + 审计
+export async function refundMemberCard(input: {
+  memberId: string;
+  refundMethod: "CASH" | "WECHAT" | "ALIPAY";
+  staffId: string;
+  remark?: string;
+}): Promise<{ refundCents: number; breakdown: CardRefundBreakdown }> {
+  return await prisma.$transaction(async (tx) => {
+    const member = await tx.member.findUnique({ where: { id: input.memberId } });
+    if (!member) throw new Error("会员不存在");
+
+    const settings = await tx.storeSettings.findUnique({ where: { id: 1 } });
+    const levels = resolveLevels(settings?.memberLevelConfig);
+    const breakdown = computeCardRefund(member, settings);
+    if (breakdown.balanceCents <= 0) throw new Error("该会员余额为 0，无需退卡");
+
+    await tx.member.update({
+      where: { id: member.id },
+      data: {
+        balance: 0,
+        giftBalance: 0,
+        memberLevel: baseLevelKey(levels),
+        memberExpiresAt: null,
+      },
+    });
+
+    await tx.cardRefundLog.create({
+      data: {
+        memberId: member.id,
+        refundAmount: toYuan(breakdown.refundCents),
+        refundMethod: input.refundMethod,
+        balanceBefore: toYuan(breakdown.balanceCents),
+        balanceAfter: 0,
+        giftDeducted: toYuan(breakdown.giftDeductedCents),
+        discountDeducted: toYuan(breakdown.discountDeductedCents),
+        feeDeducted: toYuan(breakdown.feeDeductedCents),
+        levelBefore: member.memberLevel,
+        remark: input.remark,
+        staffId: input.staffId,
+      },
+    });
+
+    await tx.balanceLog.create({
+      data: {
+        memberId: member.id,
+        type: "REFUND_CARD",
+        amount: -breakdown.principalCents,
+        giftAmount: -breakdown.giftBalanceCents,
+        balanceAfter: 0,
+        staffId: input.staffId,
+        remark: `退卡退还会员 ${toYuan(breakdown.refundCents).toFixed(2)} 元`,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        userId: input.staffId,
+        action: "member:refundCard",
+        targetType: "Member",
+        targetId: member.id,
+        summary: `退卡退款 ${toYuan(breakdown.refundCents).toFixed(2)} 元（余额 ${toYuan(breakdown.balanceCents).toFixed(2)}，等级 ${member.memberLevel}）`,
+      },
+    });
+
+    return { refundCents: breakdown.refundCents, breakdown };
   });
 }

@@ -14,6 +14,9 @@ export const Channel = {
   memberCreate: "member:create",
   memberUpdate: "member:update",
   memberAddBalance: "member:addBalance",
+  // 退卡（余额退还 + 会员注销）
+  memberRefundPreview: "member:refundPreview",
+  memberRefundCard: "member:refundCard",
   memberCreatePet: "member:createPet",
   // P1-A：疫苗 / 驱虫记录
   memberAddVaccine: "member:addVaccine",
@@ -89,11 +92,6 @@ export const Channel = {
   // P0-1：电子小票
   orderReceipt: "order:receipt",
 
-  // 积分兑换
-  redemptionList: "redemption:list",
-  redemptionRedeem: "redemption:redeem",
-  redemptionSearchMembers: "redemption:searchMembers",
-
   // 预约
   appointmentList: "appointment:list",
   appointmentCreate: "appointment:create",
@@ -146,8 +144,9 @@ export const Channel = {
   settingsStaffList: "settings:staffList",
   settingsStaffCreate: "settings:staffCreate",
   settingsStaffToggle: "settings:staffToggle",
-  settingsExpirePoints: "settings:expirePoints",
   settingsUpdatePrefs: "settings:updatePrefs",
+  // 会员体系规则（储值即会员）
+  settingsUpdateMemberRules: "settings:updateMemberRules",
   // P1-E：员工细粒度权限 + 审计日志
   settingsStaffPermissionsGet: "settings:staffPermissionsGet",
   settingsStaffPermissionsSet: "settings:staffPermissionsSet",
@@ -175,6 +174,9 @@ export const Channel = {
   storageListBackups: "storage:listBackups",
   storageRestore: "storage:restore",
   storageOpenDir: "storage:openDir",
+  storageOpenBackupDir: "storage:openBackupDir",
+  storageChooseBackupDir: "storage:chooseBackupDir",
+  storageResetBackupDir: "storage:resetBackupDir",
 } as const;
 
 export type ChannelName = keyof typeof Channel;

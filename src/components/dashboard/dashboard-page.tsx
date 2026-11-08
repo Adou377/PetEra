@@ -232,7 +232,7 @@ export function DashboardPage() {
         </Section>
       </div>
 
-      {/* 储值 Top + 套餐核销率 + 积分报表 */}
+      {/* 储值 Top + 套餐核销率 */}
       <div className="grid gap-4 lg:grid-cols-3">
         <Section title="储值金额 Top10" icon={TrendingUp}>
           <RankList
@@ -263,29 +263,6 @@ export function DashboardPage() {
                 </div>
               ))
             )}
-          </div>
-        </Section>
-
-        <Section title="积分兑换报表" icon={PackageCheck}>
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-body text-muted-foreground">兑换单数</span>
-              <span className="tabular text-body font-semibold">
-                {data.pointsReport.totalRedemptions}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-body text-muted-foreground">累计消耗积分</span>
-              <span className="tabular text-body font-semibold">
-                {data.pointsReport.totalPointsSpent.toLocaleString("zh-CN")}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-body text-muted-foreground">30 天内即将过期</span>
-              <span className="tabular text-body font-semibold text-warning">
-                {data.pointsReport.expiringSoon.toLocaleString("zh-CN")}
-              </span>
-            </div>
           </div>
         </Section>
       </div>

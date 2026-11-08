@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMemberDetailStore } from "@/stores/member-detail";
 import { getMemberDetail } from "@/app/(app)/members/actions";
+import type { MemberBenefitStatus, MemberLevelView } from "@/lib/contract/members";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MemberTabs } from "./member-tabs";
@@ -16,13 +17,21 @@ export type MemberDetail = {
   birthday: string | null;
   gender: string | null;
   remark: string | null;
-  growthValue: number;
+  memberLevel: string;
+  levelLabel: string;
+  level: MemberLevelView;
+  nextLevel: MemberLevelView | null;
+  renewRequireLevelThreshold: boolean;
+  memberExpiresAt: string | null;
+  lastRechargeAt: string | null;
+  benefitStatus: MemberBenefitStatus;
+  benefitReason: string | null;
   balance: number;
+  giftBalance: number;
+  accumulatedDiscount: number;
   createdAt: string;
   pets: PetDetail[];
-  pointsBatches: PointsBatchDetail[];
-  growthLogs: GrowthLogDetail[];
-  pointsLogs: PointsLogDetail[];
+  balanceLogs: BalanceLogDetail[];
 };
 
 export type PetDetail = {
@@ -57,29 +66,13 @@ export type DewormDetail = {
   notes: string | null;
 };
 
-export type PointsBatchDetail = {
-  id: string;
-  totalPoints: number;
-  remainingPoints: number;
-  expiresAt: string;
-  createdAt: string;
-};
-
-export type GrowthLogDetail = {
+export type BalanceLogDetail = {
   id: string;
   type: string;
   amount: number;
+  giftAmount: number;
   balanceAfter: number;
-  source: string;
-  remark: string | null;
-  createdAt: string;
-};
-
-export type PointsLogDetail = {
-  id: string;
-  type: string;
-  amount: number;
-  balanceAfter: number;
+  orderId: string | null;
   remark: string | null;
   createdAt: string;
 };
@@ -111,7 +104,11 @@ export function MemberDetailSheet() {
           ...data,
           birthday: data.birthday?.toISOString() ?? null,
           createdAt: data.createdAt.toISOString(),
+          memberExpiresAt: data.memberExpiresAt?.toISOString() ?? null,
+          lastRechargeAt: data.lastRechargeAt?.toISOString() ?? null,
           balance: Number(data.balance),
+          giftBalance: Number(data.giftBalance),
+          accumulatedDiscount: Number(data.accumulatedDiscount),
           pets: data.pets.map((p) => ({
             ...p,
             birthday: p.birthday?.toISOString() ?? null,
@@ -127,16 +124,7 @@ export function MemberDetailSheet() {
               nextDueDate: d.nextDueDate?.toISOString() ?? null,
             })),
           })),
-          pointsBatches: data.pointsBatches.map((b) => ({
-            ...b,
-            expiresAt: b.expiresAt.toISOString(),
-            createdAt: b.createdAt.toISOString(),
-          })),
-          growthLogs: data.growthLogs.map((l) => ({
-            ...l,
-            createdAt: l.createdAt.toISOString(),
-          })),
-          pointsLogs: data.pointsLogs.map((l) => ({
+          balanceLogs: data.balanceLogs.map((l) => ({
             ...l,
             createdAt: l.createdAt.toISOString(),
           })),

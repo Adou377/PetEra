@@ -69,8 +69,6 @@ function ProductForm({
   const [retailPrice, setRetailPrice] = useState("");
   const [stock, setStock] = useState("0");
   const [threshold, setThreshold] = useState("0");
-  const [allowRedeem, setAllowRedeem] = useState(false);
-  const [pointsCost, setPointsCost] = useState("");
   // P0-4：多规格
   const [skus, setSkus] = useState<SkuRow[]>([]);
   // 快捷新建品牌 / 供应商
@@ -151,8 +149,6 @@ function ProductForm({
           retailPrice: Math.min(...parsedSkus.map((s) => s.retailPrice)),
           stock: parsedSkus.reduce((n, s) => n + s.stock, 0),
           warningThreshold: th,
-          allowPointsRedeem: allowRedeem,
-          pointsCost: allowRedeem ? parseInt(pointsCost) || 0 : null,
           skus: parsedSkus,
         });
         if (r.ok) {
@@ -187,8 +183,6 @@ function ProductForm({
         retailPrice: retail,
         stock: st,
         warningThreshold: th,
-        allowPointsRedeem: allowRedeem,
-        pointsCost: allowRedeem ? parseInt(pointsCost) || 0 : null,
       });
       if (r.ok) {
         toast.success("商品已创建");
@@ -398,35 +392,6 @@ function ProductForm({
             onChange={(e) => setThreshold(e.target.value)}
             className="tabular"
           />
-        </div>
-
-        <div className="rounded-lg border border-border/60 bg-secondary/40 p-3">
-          <div className="flex items-center justify-between">
-            <span className="text-body">允许积分兑换</span>
-            <button
-              type="button"
-              onClick={() => setAllowRedeem((v) => !v)}
-              className={
-                allowRedeem
-                  ? "flex h-6 w-11 items-center justify-end rounded-full bg-primary px-0.5 transition-colors"
-                  : "flex h-6 w-11 items-center justify-start rounded-full bg-secondary px-0.5 transition-colors"
-              }
-            >
-              <span className="h-5 w-5 rounded-full bg-white shadow" />
-            </button>
-          </div>
-          {allowRedeem && (
-            <div className="mt-3">
-              <Label>兑换所需积分（/件）</Label>
-              <Input
-                type="number"
-                min={1}
-                value={pointsCost}
-                onChange={(e) => setPointsCost(e.target.value)}
-                className="tabular"
-              />
-            </div>
-          )}
         </div>
 
         <div className="flex justify-end gap-2 pt-1">

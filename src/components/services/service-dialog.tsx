@@ -196,9 +196,11 @@ function ServiceForm({
                   value={commValue}
                   onChange={(e) => setCommValue(e.target.value)}
                   placeholder="如：30"
-                  className="tabular"
+                  className="tabular min-w-0 flex-1"
                 />
-                <span className="text-caption text-muted-foreground">% 按实收比例</span>
+                <span className="shrink-0 whitespace-nowrap text-caption text-muted-foreground">
+                  % 按实收比例
+                </span>
               </>
             ) : (
               <>
@@ -210,9 +212,11 @@ function ServiceForm({
                   value={commValue}
                   onChange={(e) => setCommValue(e.target.value)}
                   placeholder="如：5"
-                  className="tabular"
+                  className="tabular min-w-0 flex-1"
                 />
-                <span className="text-caption text-muted-foreground">元 / 单</span>
+                <span className="shrink-0 whitespace-nowrap text-caption text-muted-foreground">
+                  元 / 单
+                </span>
               </>
             )}
           </div>

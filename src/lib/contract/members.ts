@@ -1,17 +1,28 @@
 // 会员模块契约：渲染进程 wrapper 与主进程 handler 共享的纯类型
 
+// 权益状态（储值即会员）：由服务端按到期日 / 余额实时判定
+export type MemberBenefitStatus = "NOT_MEMBER" | "EXPIRED" | "SUSPENDED" | "ACTIVE";
+
 export type MemberListItem = {
   id: string;
   name: string;
   phone: string;
   wechat: string | null;
   remark: string | null;
-  growthValue: number;
-  balance: number;
-  level: string;
+  // 已获得等级（落库）
+  memberLevel: string;
   levelLabel: string;
+  // 权益到期时间（ISO）；null = 未开通 / 已注销
+  memberExpiresAt: string | null;
+  benefitStatus: MemberBenefitStatus;
+  benefitReason: string | null;
+  // 总余额（元）
+  balance: number;
+  // 赠送金（元）
+  giftBalance: number;
+  // 累计已享会员折扣（元）
+  accumulatedDiscount: number;
   petCount: number;
-  availablePoints: number;
   createdAt: string;
 };
 
@@ -48,33 +59,28 @@ export type PetDetail = {
   dewormRecords: DewormDetail[];
 };
 
-export type PointsBatchDetail = {
-  id: string;
-  totalPoints: number;
-  remainingPoints: number;
-  expiresAt: Date;
-  createdAt: Date;
-};
-
-export type GrowthLogDetail = {
+export type BalanceLogDetail = {
   id: string;
   type: string;
   amount: number;
+  giftAmount: number;
   balanceAfter: number;
-  source: string;
-  sourceId: string | null;
+  orderId: string | null;
   remark: string | null;
   createdAt: Date;
 };
 
-export type PointsLogDetail = {
-  id: string;
-  type: string;
-  amount: number;
-  balanceAfter: number;
-  batchId: string | null;
-  remark: string | null;
-  createdAt: Date;
+// 会员等级展示信息（读取门店等级配置后返回，前端不再硬编码）
+export type MemberLevelView = {
+  key: string;
+  label: string;
+  // 充值门槛（分）
+  rechargeThreshold: number;
+  // 保级门槛（分）
+  renewThreshold: number;
+  serviceDiscount: number;
+  productDiscount: number;
+  boardingDiscount: number;
 };
 
 export type MemberDetail = {
@@ -85,13 +91,22 @@ export type MemberDetail = {
   birthday: Date | null;
   gender: string | null;
   remark: string | null;
-  growthValue: number;
+  memberLevel: string;
+  levelLabel: string;
+  // 当前等级配置 + 下一等级（用于资产页展示升级/保级提示）
+  level: MemberLevelView;
+  nextLevel: MemberLevelView | null;
+  renewRequireLevelThreshold: boolean;
+  memberExpiresAt: Date | null;
+  lastRechargeAt: Date | null;
+  benefitStatus: MemberBenefitStatus;
+  benefitReason: string | null;
   balance: number;
+  giftBalance: number;
+  accumulatedDiscount: number;
   createdAt: Date;
   pets: PetDetail[];
-  pointsBatches: PointsBatchDetail[];
-  growthLogs: GrowthLogDetail[];
-  pointsLogs: PointsLogDetail[];
+  balanceLogs: BalanceLogDetail[];
 };
 
 export type CreateMemberInput = {
@@ -126,13 +141,68 @@ export type CreatePetInput = {
 export type CreatePetResult = { error?: string; petId?: string };
 
 export type AddBalanceInput = {
+  // 充值本金（分）
   memberId: string;
   amountCents: number;
+  // 本次赠送金（分）
+  giftCents?: number;
   remark?: string;
 };
 
 export type AddBalanceResult =
-  | { ok: true; newBalance: number; newGrowth: number }
+  | {
+      ok: true;
+      // 变动后总余额（分）
+      newBalance: number;
+      // 变动后赠送金（分）
+      giftBalance: number;
+      memberLevel: string;
+      levelLabel: string;
+      memberExpiresAt: string | null;
+      benefitStatus: MemberBenefitStatus;
+      levelChanged: boolean;
+      previousLevel: string;
+      previousLevelLabel: string;
+    }
+  | { ok: false; error: string };
+
+// ============ 退卡 ============
+
+export type CardRefundBreakdown = {
+  balanceCents: number;
+  giftBalanceCents: number;
+  principalCents: number;
+  baseCents: number;
+  giftDeductedCents: number;
+  discountDeductedCents: number;
+  feeDeductedCents: number;
+  refundCents: number;
+};
+
+export type CardRefundPreview = CardRefundBreakdown & {
+  memberId: string;
+  memberName: string;
+  memberLevel: string;
+  levelLabel: string;
+  accumulatedDiscountCents: number;
+  memberExpiresAt: string | null;
+  refundPrincipalOnly: boolean;
+  refundDeductUsedDiscount: boolean;
+  refundFeeRate: number;
+};
+
+export type CardRefundPreviewResult =
+  | { ok: true; data: CardRefundPreview }
+  | { ok: false; error: string };
+
+export type RefundCardInput = {
+  memberId: string;
+  refundMethod: "CASH" | "WECHAT" | "ALIPAY";
+  remark?: string;
+};
+
+export type RefundCardResult =
+  | { ok: true; refundCents: number; breakdown: CardRefundBreakdown }
   | { ok: false; error: string };
 
 // ============ P1-A：疫苗 / 驱虫记录 ============

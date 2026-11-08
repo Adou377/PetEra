@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { SelectField } from "@/components/ui/select-field";
 import { Collapse } from "@/components/ui/collapse";
 import { toast } from "sonner";
-import { usePosCart, useCartTotals } from "@/stores/pos-cart";
+import { usePosCart, useCartTotals, waiveAmountFor } from "@/stores/pos-cart";
 import { settleOrder, settlePendingOrder, listPosStaff } from "@/app/(app)/pos/actions";
 import type { PosStaff } from "@/app/(app)/pos/actions";
 import { previewCoupon } from "@/app/(app)/marketing/actions";
@@ -72,8 +72,13 @@ export function Settlement({ discountAllowed = false }: { discountAllowed?: bool
 
   // P1-D：券后应收（券与等级折扣互斥取更优，与 ledger 口径一致：
   // 先取 min(等级折扣价, 仅用券价)，再减抹零）
-  const base = coupon?.ok ? Math.min(discountTotalCents, coupon.couponOnlyCents) : discountTotalCents;
-  const settled = canWaive ? base - waiveCents : base;
+  // 抹零基数统一取「券后、抹零前」的应收，保证抹零后不为负、也不超过该基数
+  const preWaiveCents = Math.max(
+    0,
+    coupon?.ok ? Math.min(discountTotalCents, coupon.couponOnlyCents) : discountTotalCents
+  );
+  const appliedWaiveCents = canWaive ? Math.min(waiveCents, preWaiveCents) : 0;
+  const settled = preWaiveCents - appliedWaiveCents;
 
   const paid = payments.reduce((s, p) => s + p.cents, 0);
   const balanceCents = member?.balance ? Math.round(member.balance * 100) : 0;
@@ -133,7 +138,7 @@ export function Settlement({ discountAllowed = false }: { discountAllowed?: bool
               ...(i.skuId ? { skuId: i.skuId } : {}),
             })),
             ...(staffId ? { staffId } : {}),
-            ...(canWaive && waiveCents > 0 ? { waiveCents } : {}),
+            ...(canWaive && appliedWaiveCents > 0 ? { waiveCents: appliedWaiveCents } : {}),
             ...(coupon?.ok ? { couponCode: coupon.code } : {}),
             payments,
           });
@@ -193,8 +198,8 @@ export function Settlement({ discountAllowed = false }: { discountAllowed?: bool
         )}
         {canWaive && (
           <WaiveEditor
-            discountTotalCents={discountTotalCents}
-            waiveCents={waiveCents}
+            baseCents={preWaiveCents}
+            waiveCents={appliedWaiveCents}
             onSet={setWaiveCents}
           />
         )}
@@ -365,13 +370,16 @@ function Row({ label, value, accent }: { label: string; value: number; accent?: 
   );
 }
 
-// 整单抹零（T1）：快捷抹角/抹元 + 手动输入金额；改动后 store 会清空已分配支付
+// 整单抹零：两种方式都基于同一条「券后、抹零前应收」向下取整
+// 抹到角 = 舍去分位，保留到 0.1 元（12.34 → 12.30）
+// 抹到元 = 舍去角、分，保留到整元（12.34 → 12.00）
+// 改动后 store 会清空已分配支付
 function WaiveEditor({
-  discountTotalCents,
+  baseCents,
   waiveCents,
   onSet,
 }: {
-  discountTotalCents: number;
+  baseCents: number;
   waiveCents: number;
   onSet: (cents: number) => void;
 }) {
@@ -379,7 +387,7 @@ function WaiveEditor({
   const [prevWaive, setPrevWaive] = useState(waiveCents);
   const [focused, setFocused] = useState(false);
 
-  // 外部值变化（快捷按钮/取单载入）时同步本地文本；
+  // 外部值变化（快捷按钮/取单载入/券变化）时同步本地文本；
   // 输入框聚焦时以用户输入为准，不回写格式化文本，避免打断正在进行的输入
   if (prevWaive !== waiveCents) {
     setPrevWaive(waiveCents);
@@ -396,8 +404,8 @@ function WaiveEditor({
       onSet(0);
       return;
     }
-    const cents = Math.min(discountTotalCents, Math.round(yuan * 100));
-    onSet(Math.max(0, cents));
+    // 手动输入同样受应收上限约束，避免抹零超过应收或出现负数
+    onSet(Math.min(baseCents, Math.max(0, Math.round(yuan * 100))));
   };
 
   return (
@@ -410,19 +418,19 @@ function WaiveEditor({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => onSet(discountTotalCents % 10)}
+            onClick={() => onSet(waiveAmountFor(baseCents, "JIAO"))}
             className="rounded-md border border-border/70 px-1.5 py-0.5 text-[11px] hover:border-primary/50 hover:bg-primary-soft"
-            title="舍去分位尾数"
+            title="舍去分位，应收保留到 0.1 元（如 12.34 → 12.30）"
           >
-            抹角
+            抹到角
           </button>
           <button
             type="button"
-            onClick={() => onSet(discountTotalCents % 100)}
+            onClick={() => onSet(waiveAmountFor(baseCents, "YUAN"))}
             className="rounded-md border border-border/70 px-1.5 py-0.5 text-[11px] hover:border-primary/50 hover:bg-primary-soft"
-            title="舍去元以下尾数"
+            title="舍去角、分，应收保留到整元（如 12.34 → 12.00）"
           >
-            抹元
+            抹到元
           </button>
           <input
             type="text"

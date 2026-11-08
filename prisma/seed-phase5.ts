@@ -2,7 +2,6 @@ import { prisma } from "../scripts/db-client";
 // 第五阶段增量 seed：为经营看板补充历史数据（幂等，不重置数据库）
 // - 近 30 天分布的历史 PAID 订单（服务/商品/寄养）
 // - 覆盖各等级的新会员
-// - 积分兑换记录
 // - 寄养离店结算记录（含订单）
 
 
@@ -19,11 +18,12 @@ async function main() {
   if (!memberGold) throw new Error("缺少张女士，请先运行主 seed");
 
   // 1. 覆盖各等级的新会员（幂等 by phone）
+  // 等级由「单笔充值本金」决定：DIAMOND ≥ ¥5000、GOLD ≥ ¥2000、SILVER ≥ ¥500
   const newMembers = [
-    { name: "陈女士", phone: "13700000001", growthValue: 5200, balance: 300, prefix: "SEED5DM" },
-    { name: "刘先生", phone: "13700000002", growthValue: 2300, balance: 100, prefix: "SEED5GD" },
-    { name: "赵小姐", phone: "13700000003", growthValue: 600, balance: 0, prefix: "SEED5SV" },
-    { name: "王阿姨", phone: "13700000004", growthValue: 80, balance: 0, prefix: "SEED5NM" },
+    { name: "陈女士", phone: "13700000001", memberLevel: "DIAMOND", recharge: 500000, balance: 300 },
+    { name: "刘先生", phone: "13700000002", memberLevel: "GOLD", recharge: 200000, balance: 100 },
+    { name: "赵小姐", phone: "13700000003", memberLevel: "SILVER", recharge: 50000, balance: 0 },
+    { name: "王阿姨", phone: "13700000004", memberLevel: "NORMAL", recharge: 8000, balance: 0 },
   ];
   const memberIds: string[] = [];
   for (const m of newMembers) {
@@ -32,31 +32,34 @@ async function main() {
       memberIds.push(existing.id);
       continue;
     }
+    const expiresAt = new Date();
+    expiresAt.setMonth(expiresAt.getMonth() + 12);
     const created = await prisma.member.create({
       data: {
         name: m.name,
         phone: m.phone,
-        growthValue: m.growthValue,
+        memberLevel: m.memberLevel,
+        memberExpiresAt: m.memberLevel === "NORMAL" ? null : expiresAt,
+        lastRechargeAt: new Date(),
         balance: m.balance,
         pets: {
           create: [{ name: `${m.name.slice(0, 1)}宝`, breed: "家猫", gender: "UNKNOWN" }],
         },
       },
     });
-    // 补成长值日志（储值路径），让储值 Top 榜有数据
-    await prisma.growthLog.create({
+    // 补储值流水，让储值 Top 榜有数据
+    await prisma.balanceLog.create({
       data: {
         memberId: created.id,
-        type: "EARN",
-        amount: m.growthValue,
-        balanceAfter: m.growthValue,
-        source: "STORAGE",
-        sourceId: `${m.prefix}ST001`,
-        remark: "储值成长",
+        type: "RECHARGE",
+        amount: m.recharge,
+        giftAmount: 0,
+        balanceAfter: m.recharge,
+        remark: "储值（seed）",
       },
     });
     memberIds.push(created.id);
-    console.log(`✅ 会员 ${m.name}（${m.growthValue}）已创建`);
+    console.log(`✅ 会员 ${m.name}（${m.memberLevel}）已创建`);
   }
 
   // 2. 近 30 天历史订单（幂等：SEED5 前缀单号）
@@ -196,45 +199,7 @@ async function main() {
   }
   console.log(`✅ 历史订单创建 ${createdOrders} 笔（近 30 天）`);
 
-  // 3. 积分兑换记录（幂等 by redemptionNo）
-  const redeemable = await prisma.product.findFirst({
-    where: { allowPointsRedeem: true, pointsCost: { not: null } },
-  });
-  if (redeemable && memberGold) {
-    const rn = `${PREFIX}PR001`;
-    const exists = await prisma.pointsRedemption.findUnique({ where: { redemptionNo: rn } });
-    if (!exists) {
-      const stockBefore = redeemable.stock;
-      await prisma.pointsRedemption.create({
-        data: {
-          redemptionNo: rn,
-          memberId: memberGold.id,
-          productId: redeemable.id,
-          quantity: 1,
-          pointsCost: redeemable.pointsCost ?? 0,
-          totalPoints: redeemable.pointsCost ?? 0,
-          status: "COMPLETED",
-          createdAt: dayOffset(2, 14),
-        },
-      });
-      await prisma.product.update({
-        where: { id: redeemable.id },
-        data: { stock: Math.max(0, stockBefore - 1) },
-      });
-      await prisma.stockLog.create({
-        data: {
-          productId: redeemable.id,
-          type: "REDEMPTION_OUT",
-          quantity: -1,
-          balanceAfter: Math.max(0, stockBefore - 1),
-          remark: "积分兑换出库（seed）",
-        },
-      });
-      console.log(`✅ 积分兑换记录已创建`);
-    }
-  }
-
-  // 4. 寄养离店结算（幂等 by boardingNo）
+  // 3. 寄养离店结算（幂等 by boardingNo）
   const bn = `${PREFIX}BD001`;
   const existing = await prisma.boarding.findUnique({ where: { boardingNo: bn } });
   if (!existing && memberGold) {

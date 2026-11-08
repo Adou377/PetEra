@@ -1,6 +1,6 @@
 # 宠纪 PetEra
 
-面向宠物店的会员、宠物、服务、商品、订单、套餐、寄养、预约、积分兑换、交班日结、财务费用、优惠券、智能提醒与本地备份的统一经营管理后台（离线单机）。
+面向宠物店的会员、宠物、服务、商品、订单、套餐、寄养、预约、交班日结、财务费用、优惠券、智能提醒与本地备份的统一经营管理后台（离线单机）。
 
 > 品牌：「宠纪 PetEra」，slogan「宠爱有纪，经营有据」
 
@@ -33,7 +33,6 @@
 | 商品货盘 | 服务管理 | `/services` | 仅 BOSS |
 | 商品货盘 | 库存管理 | `/inventory` | 全部角色 |
 | 商品货盘 | 套餐管理 | `/packages` | 全部角色 |
-| 商品货盘 | 积分兑换 | `/redemption` | 全部角色 |
 | 商品货盘 | 营销中心 | `/marketing` | 仅 BOSS |
 | 直达 | 系统设置 | `/settings` | 全部角色（员工账号仅 BOSS） |
 | — | 全局搜索 | 顶栏命令面板（无独立路由） | 全部角色 |
@@ -47,7 +46,7 @@ docs/
   research/                   竞品对比研究报告
 
 prisma/
-  schema.prisma               数据模型（会员/宠物/订单/套餐/寄养/积分批次等）
+  schema.prisma               数据模型（会员/宠物/订单/套餐/寄养等）
   migrations/                 迁移历史（桌面端启动时自动应用）
   seed*.ts                    分阶段种子数据（seed.ts / seed-packages / seed-boarding / seed-appointments / seed-phase5）
 
@@ -88,8 +87,8 @@ src/
     storage/actions.ts        数据存储（库信息/备份/恢复）渲染层 wrapper
     design/motion.ts          统一动效常量
     account.ts / appointment.ts / boarding.ts / dashboard.ts / export-csv.ts /
-    ledger.ts / member-level.ts / points.ts / points-expire.ts /
-    prisma.ts / prisma-factory.ts / redemption.ts / reminders.ts / shift.ts /
+    ledger.ts / member-level.ts /
+    prisma.ts / prisma-factory.ts / reminders.ts / shift.ts /
     utils.ts                  核心业务逻辑（与 electron/backend/*.ts 共用）
   providers/                  React 上下文（auth-provider 登录态 + AuthGuard）
   stores/                     Zustand 客户端状态（pos-cart、member-detail）
@@ -111,7 +110,7 @@ npm run electron:dev
 # 仅调 UI 静态效果可跑 npm run dev；纯浏览器无 IPC，页面调用业务会报"仅支持桌面版"
 ```
 
-桌面端首次启动会自动执行启动链：**迁移 → 引导数据 → 积分过期清理 → 智能提醒扫描 → 审计日志清理**（见 `electron/backend/startup.ts`），无需手动建库。
+桌面端首次启动会自动执行启动链：**迁移 → 引导数据 → 智能提醒扫描 → 审计日志清理**（见 `electron/backend/startup.ts`），无需手动建库。
 
 需要改动数据模型时（CLI 场景）：
 
@@ -130,8 +129,7 @@ npx prisma db seed
 ## 核心业务约定
 
 - **金额**：内部一律用「分」（Int）运算，落库转 `Decimal(10,2)`，避免浮点误差。
-- **积分**：每笔返积分独立成批（`PointsBatch`），12 个月滚动到期，消费走 FIFO（到期日升序）。
-- **成长值**：终生累积，等级实时推导（`member-level.ts`），不落库；服务 / 商品分别打折，套餐与寄养按原价。
+- **会员等级**：由「单笔充值本金」判定并落库（`Member.memberLevel`）；等级数量、名称、门槛与折扣由 `StoreSettings.memberLevelConfig` 配置，按门槛升序评级；服务 / 商品分别打折，套餐与寄养按原价。
 - **订单**：`Order` + `OrderItem` + `PaymentRecord`，支持服务 / 商品 / 寄养费 / 套餐核销 / 套餐购买混合结算；支持挂单/取单。
 - **退款**：`Order.refundedAmount` 累计追踪，部分退款时校验「已退 + 本次 ≤ 实付」，避免超额退款；退货回库写 `RETURN_IN` 日志。
 - **寄养**：押金抵充费用（`DEPOSIT`），多退到会员余额；离店结算与记账在同一事务内完成，保证「钱 / 笼位 / 记录」一致。
@@ -159,7 +157,7 @@ npm run electron:dir       # 产出未打包目录（release/win-unpacked）
 npm run electron:build     # 构建 NSIS 安装包（release/）
 ```
 
-> 积分过期清理与提醒扫描由桌面端启动时自动执行（见 `electron/backend/startup.ts`），也可在「设置 → 计费规则」中手动触发。
+> 提醒扫描由桌面端启动时自动执行（见 `electron/backend/startup.ts`），也可在「设置 → 偏好设置」中控制。
 
 ## Electron 桌面端
 

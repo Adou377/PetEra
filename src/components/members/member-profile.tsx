@@ -13,12 +13,10 @@ import {
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { deriveLevel } from "@/lib/member-level";
 import type { MemberDetail } from "./member-detail-sheet";
 import { MemberEditForm } from "./member-edit-form";
 
 export function MemberProfile({ member }: { member: MemberDetail }) {
-  const level = deriveLevel(member.growthValue);
   const [editing, setEditing] = useState(false);
 
   const copyWechat = useCallback(async (wechat: string) => {
@@ -58,11 +56,13 @@ export function MemberProfile({ member }: { member: MemberDetail }) {
             variant="secondary"
             className="rounded-md bg-primary-soft px-2.5 py-1 font-medium text-primary"
           >
-            {level.label}
+            {member.level.label}
           </Badge>
-          <span className="text-caption text-muted-foreground">
-            成长值 {member.growthValue.toLocaleString()}
-          </span>
+          {member.memberExpiresAt && (
+            <span className="text-caption text-muted-foreground">
+              {new Date(member.memberExpiresAt).toLocaleDateString("zh-CN")} 到期
+            </span>
+          )}
         </div>
         {!editing && (
           <Button

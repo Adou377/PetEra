@@ -1,64 +1,353 @@
-// 会员等级实时计算（设计文档 §2.2/§2.3）
-// 等级为成长值的派生值，实时计算，不落库存储
+// 会员等级与权益判定（储值即会员）
+// - 等级为完全配置驱动的列表（数量不限，至少 1 个基础等级），按充值门槛从低到高排序
+// - key 一旦创建保持稳定（用于历史数据与订单追溯），label 可随时修改
+// - 等级由「单笔充值本金」决定，落库在 Member.memberLevel；配置变更不影响已落库等级与历史订单金额
+// - 权益状态（到期 / 余额 / 全额支付）为实时派生的纯函数，不落库
+// 金额统一使用「分」整数运算
 
-export type MemberLevel = {
-  key: "NORMAL" | "SILVER" | "GOLD" | "DIAMOND";
+// 等级 key 为普通字符串：历史值 NORMAL/SILVER/GOLD/DIAMOND 与新自定义 key 同等对待，
+// 等级个数不再受固定枚举限制（内置默认配置见下方 LEVELS）。
+
+// 可编辑配置项（金额为分）
+export type MemberLevelConfig = {
+  key: string;
   label: string;
-  threshold: number; // 所需成长值
-  serviceDiscount: number; // 服务折扣率（0.95 = 9.5折）
-  productDiscount: number; // 商品折扣率
+  // 达标充值金额（分，单笔本金门槛）
+  rechargeThreshold: number;
+  // 续费保级所需的单笔充值金额（分）
+  renewThreshold: number;
+  // 服务折扣率（0.95 = 9.5 折）
+  serviceDiscount: number;
+  // 商品折扣率
+  productDiscount: number;
+  // 寄养折扣率
+  boardingDiscount: number;
 };
 
+export type MemberLevel = MemberLevelConfig & {
+  // 每次最多抵扣余额（分），null = 不限制
+  maxDeductPerOrder: number | null;
+  // 该等级有效期（月），null = 使用门店全局 memberValidMonths
+  validMonths: number | null;
+};
+
+// 内置默认等级（设置项未配置 / 配置损坏时使用，也是旧库的初始四项）
 export const LEVELS: MemberLevel[] = [
   {
     key: "NORMAL",
     label: "普通会员",
-    threshold: 0,
+    rechargeThreshold: 0,
+    renewThreshold: 0,
     serviceDiscount: 1,
     productDiscount: 1,
+    boardingDiscount: 1,
+    maxDeductPerOrder: null,
+    validMonths: null,
   },
   {
     key: "SILVER",
     label: "银卡会员",
-    threshold: 500,
+    rechargeThreshold: 50000,
+    renewThreshold: 50000,
     serviceDiscount: 0.95,
     productDiscount: 0.98,
+    boardingDiscount: 0.98,
+    maxDeductPerOrder: null,
+    validMonths: 12,
   },
   {
     key: "GOLD",
     label: "金卡会员",
-    threshold: 2000,
+    rechargeThreshold: 200000,
+    renewThreshold: 200000,
     serviceDiscount: 0.9,
     productDiscount: 0.95,
+    boardingDiscount: 0.95,
+    maxDeductPerOrder: null,
+    validMonths: 12,
   },
   {
     key: "DIAMOND",
     label: "钻石会员",
-    threshold: 5000,
+    rechargeThreshold: 500000,
+    renewThreshold: 500000,
     serviceDiscount: 0.85,
     productDiscount: 0.9,
+    boardingDiscount: 0.9,
+    maxDeductPerOrder: null,
+    validMonths: 12,
   },
 ];
 
-export function deriveLevel(growthValue: number): MemberLevel {
-  let current = LEVELS[0];
-  for (const level of LEVELS) {
-    if (growthValue >= level.threshold) {
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function readInt(value: unknown, fallback: number, min = 0): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= min ? Math.round(n) : fallback;
+}
+
+function readRate(value: unknown, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 && n <= 1 ? n : fallback;
+}
+
+// 已知 key 复用内置默认值（有效期等内部字段），未知 key 使用中性默认值
+function defaultLevelFor(key: string): MemberLevel {
+  const preset = LEVELS.find((level) => level.key === key);
+  if (preset) return preset;
+  return {
+    key,
+    label: key,
+    rechargeThreshold: 0,
+    renewThreshold: 0,
+    serviceDiscount: 1,
+    productDiscount: 1,
+    boardingDiscount: 1,
+    maxDeductPerOrder: null,
+    validMonths: null,
+  };
+}
+
+/**
+ * 把 StoreSettings.memberLevelConfig（JSON 列表）解析为完整等级定义。
+ * - 数量不限，按 rechargeThreshold 升序输出（评级不再依赖枚举顺序）
+ * - 配置为空 / 全部非法时回退到内置默认四级
+ * - 已落库的 memberLevel 取值不变，配置只影响展示文案、门槛与折扣率
+ */
+export function resolveLevels(raw: unknown): MemberLevel[] {
+  const list = Array.isArray(raw) ? raw : [];
+  const seen = new Set<string>();
+  const resolved: MemberLevel[] = [];
+
+  for (const value of list) {
+    const item = asRecord(value);
+    if (!item) continue;
+    const key = typeof item.key === "string" ? item.key.trim() : "";
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+
+    const fallback = defaultLevelFor(key);
+    const label =
+      typeof item.label === "string" && item.label.trim()
+        ? item.label.trim()
+        : fallback.label;
+    const rechargeThreshold = readInt(
+      item.rechargeThreshold,
+      fallback.rechargeThreshold
+    );
+
+    resolved.push({
+      ...fallback,
+      key,
+      label,
+      rechargeThreshold,
+      // 兼容早期仅配置门槛、未配置保级门槛的数据
+      renewThreshold: readInt(item.renewThreshold, rechargeThreshold),
+      serviceDiscount: readRate(item.serviceDiscount, fallback.serviceDiscount),
+      productDiscount: readRate(item.productDiscount, fallback.productDiscount),
+      boardingDiscount: readRate(item.boardingDiscount, fallback.boardingDiscount),
+    });
+  }
+
+  if (resolved.length === 0) return LEVELS;
+  return resolved.sort((a, b) => a.rechargeThreshold - b.rechargeThreshold);
+}
+
+// 输出纯可编辑配置（丢弃 maxDeductPerOrder / validMonths 等内部默认字段）
+export function toLevelConfigs(levels: MemberLevel[] = LEVELS): MemberLevelConfig[] {
+  return levels.map((level) => ({
+    key: level.key,
+    label: level.label,
+    rechargeThreshold: level.rechargeThreshold,
+    renewThreshold: level.renewThreshold,
+    serviceDiscount: level.serviceDiscount,
+    productDiscount: level.productDiscount,
+    boardingDiscount: level.boardingDiscount,
+  }));
+}
+
+// 基础等级 key（门槛最低的等级）：用于「充值未达标不升级」「退卡回落」等场景
+export function baseLevelKey(levels: MemberLevel[] = LEVELS): string {
+  return (levels[0] ?? LEVELS[0]).key;
+}
+
+export function getLevelByKey(
+  key: string | null | undefined,
+  levels: MemberLevel[] = LEVELS
+): MemberLevel {
+  const pool = levels.length > 0 ? levels : LEVELS;
+  return pool.find((level) => level.key === key) ?? pool[0];
+}
+
+export function levelRank(
+  key: string | null | undefined,
+  levels: MemberLevel[] = LEVELS
+): number {
+  const index = levels.findIndex((level) => level.key === key);
+  return index < 0 ? 0 : index;
+}
+
+// 取较高等级（同级返回 a）
+export function maxLevelKey(
+  a: string,
+  b: string,
+  levels: MemberLevel[] = LEVELS
+): string {
+  return levelRank(a, levels) >= levelRank(b, levels)
+    ? getLevelByKey(a, levels).key
+    : getLevelByKey(b, levels).key;
+}
+
+// 本次充值本金可开通的最高等级（只看本次金额，不看累计余额）
+export function levelForRecharge(
+  principalCents: number,
+  levels: MemberLevel[] = LEVELS
+): MemberLevel {
+  const ordered = [...levels].sort(
+    (a, b) => a.rechargeThreshold - b.rechargeThreshold
+  );
+  let current = ordered[0] ?? LEVELS[0];
+  for (const level of ordered) {
+    if (principalCents >= level.rechargeThreshold) {
       current = level;
     }
   }
   return current;
 }
 
-// 距下一等级差值
-export function pointsToNextLevel(growthValue: number): {
+// 距下一等级还差多少充值本金（分）
+export function nextLevelInfo(
+  levelKey: string,
+  levels: MemberLevel[] = LEVELS
+): {
   nextLevel: MemberLevel | null;
   distance: number;
 } {
-  const current = deriveLevel(growthValue);
-  const next = LEVELS.find((level) => level.threshold > current.threshold);
+  const current = getLevelByKey(levelKey, levels);
+  let next: MemberLevel | null = null;
+  for (const level of levels) {
+    if (level.rechargeThreshold <= current.rechargeThreshold) continue;
+    if (!next || level.rechargeThreshold < next.rechargeThreshold) {
+      next = level;
+    }
+  }
   if (!next) {
     return { nextLevel: null, distance: 0 };
   }
-  return { nextLevel: next, distance: next.threshold - growthValue };
+  return {
+    nextLevel: next,
+    distance: next.rechargeThreshold - current.rechargeThreshold,
+  };
+}
+
+export function addMonths(date: Date, months: number): Date {
+  const d = new Date(date.getTime());
+  d.setMonth(d.getMonth() + months);
+  return d;
+}
+
+// ============ 权益状态判定 ============
+
+export type BenefitStatus = "NOT_MEMBER" | "EXPIRED" | "SUSPENDED" | "ACTIVE";
+
+export type BenefitRules = {
+  // 余额为 0 时暂停会员权益（不降级）
+  suspendBenefitOnZeroBalance: boolean;
+  // 仅余额全额支付才享会员权益
+  requireFullBalancePay: boolean;
+};
+
+export type BenefitMemberInput = {
+  memberLevel: string;
+  memberExpiresAt: Date | string | null;
+  balanceCents: number;
+};
+
+export type BenefitOptions = {
+  // 本单金额（分）；不传则不校验「全额支付」
+  orderTotalCents?: number;
+  rules?: Partial<BenefitRules>;
+  // 等级配置（由 StoreSettings.memberLevelConfig 解析）
+  levels?: MemberLevel[];
+  now?: Date;
+};
+
+export type MemberBenefit = {
+  status: BenefitStatus;
+  reason: string | null;
+  level: MemberLevel;
+  serviceDiscount: number;
+  productDiscount: number;
+  boardingDiscount: number;
+};
+
+const DEFAULT_RULES: BenefitRules = {
+  suspendBenefitOnZeroBalance: true,
+  requireFullBalancePay: false,
+};
+
+function toDate(value: Date | string | null): Date | null {
+  if (!value) return null;
+  const d = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function benefitStatus(
+  member: BenefitMemberInput,
+  options: BenefitOptions = {}
+): { status: BenefitStatus; reason: string | null } {
+  const rules = { ...DEFAULT_RULES, ...options.rules };
+  const now = options.now ?? new Date();
+  const expiresAt = toDate(member.memberExpiresAt);
+
+  if (!expiresAt) {
+    // 基础等级没有到期日：正常展示，不输出「未开通会员」类文案
+    return { status: "NOT_MEMBER", reason: null };
+  }
+  if (now.getTime() > expiresAt.getTime()) {
+    return { status: "EXPIRED", reason: "会员已到期，余额仍可用" };
+  }
+  if (rules.suspendBenefitOnZeroBalance && member.balanceCents <= 0) {
+    return { status: "SUSPENDED", reason: "余额不足，充值后立即恢复会员价" };
+  }
+  if (
+    rules.requireFullBalancePay &&
+    typeof options.orderTotalCents === "number" &&
+    options.orderTotalCents > member.balanceCents
+  ) {
+    return { status: "SUSPENDED", reason: "余额不足以全额支付" };
+  }
+  return { status: "ACTIVE", reason: null };
+}
+
+// 结算 / 展示统一入口：仅 ACTIVE 返回折扣，其余状态折扣率为 1
+export function resolveBenefit(
+  member: BenefitMemberInput,
+  options: BenefitOptions = {}
+): MemberBenefit {
+  const { status, reason } = benefitStatus(member, options);
+  const levels = options.levels ?? LEVELS;
+  const level = getLevelByKey(member.memberLevel, levels);
+  if (status !== "ACTIVE") {
+    return {
+      status,
+      reason,
+      level,
+      serviceDiscount: 1,
+      productDiscount: 1,
+      boardingDiscount: 1,
+    };
+  }
+  return {
+    status,
+    reason,
+    level,
+    serviceDiscount: level.serviceDiscount,
+    productDiscount: level.productDiscount,
+    boardingDiscount: level.boardingDiscount,
+  };
 }

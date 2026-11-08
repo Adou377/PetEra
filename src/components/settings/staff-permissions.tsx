@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/providers/auth-provider";
 import { getStaffPermissions, setStaffPermissions } from "@/app/(app)/settings/actions";
 import { PERMISSION_DEFS } from "@/lib/contract/settings";
 
@@ -23,6 +24,7 @@ export function StaffPermissionsDialog({
   onOpenChange: (v: boolean) => void;
   onSaved: () => void;
 }) {
+  const { notifyAuthChanged } = useAuth();
   const [selected, setSelected] = useState<string[]>([]);
   // 记录已加载权限的 staffId，用于派生 loading，避免在 effect 内同步 setState
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
@@ -58,6 +60,8 @@ export function StaffPermissionsDialog({
     const r = await setStaffPermissions({ userId: staffId, permissions: selected });
     setSaving(false);
     if (r.ok) {
+      // 权限保存后刷新当前会话并广播给同客户端其他窗口，被授权人无需重新登录
+      notifyAuthChanged();
       toast.success("权限已保存，即时生效");
       onSaved();
       onOpenChange(false);

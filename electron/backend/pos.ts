@@ -2,11 +2,10 @@
 // requireAuth() 由 dispatcher 鉴权替代：auth.user.id → ctx.userId；角色校验在 registerChannel 的 role 选项中。
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { deriveLevel } from "@/lib/member-level";
 import {
   settleOrder as runSettle,
   settlePendingOrder as runSettlePending,
-  discountRates,
+  resolveMemberBenefit,
 } from "@/lib/ledger";
 import { getOpenShift } from "@/lib/shift";
 import type { Tx } from "@/lib/ledger";
@@ -64,7 +63,6 @@ export async function getPosCatalog(_args: unknown, _ctx: Ctx): Promise<PosCatal
               spec: true,
               retailPrice: true,
               stock: true,
-              allowPointsRedeem: true,
               // P0-4：在售规格
               skus: {
                 where: { status: "ON_SALE" },
@@ -110,7 +108,6 @@ export async function getPosCatalog(_args: unknown, _ctx: Ctx): Promise<PosCatal
         spec: p.spec,
         retailPrice: Number(p.retailPrice),
         stock: p.stock,
-        allowPointsRedeem: p.allowPointsRedeem,
         skus: p.skus.map((s) => ({
           id: s.id,
           name: s.name,
@@ -137,41 +134,61 @@ export async function getPosCatalog(_args: unknown, _ctx: Ctx): Promise<PosCatal
 
 // ============ 会员搜索与折扣 ============
 
+// 由会员记录 + 门店规则构建收银台会员视图（权益状态与折扣由服务端统一判定）
+function toPosMember(
+  m: {
+    id: string;
+    name: string;
+    phone: string;
+    memberLevel: string;
+    memberExpiresAt: Date | null;
+    balance: unknown;
+    giftBalance: unknown;
+  },
+  settings:
+    | { suspendBenefitOnZeroBalance: boolean; requireFullBalancePay: boolean }
+    | null
+    | undefined,
+  orderTotalCents?: number
+): PosMember {
+  const benefit = resolveMemberBenefit(m, settings, orderTotalCents);
+  return {
+    id: m.id,
+    name: m.name,
+    phone: m.phone,
+    memberLevel: m.memberLevel,
+    // 提示“充值后恢复 X 价”时仍需展示已获得等级
+    levelLabel: benefit.level.label,
+    memberExpiresAt: m.memberExpiresAt ? m.memberExpiresAt.toISOString() : null,
+    benefitStatus: benefit.status,
+    benefitReason: benefit.reason,
+    balance: Number(m.balance),
+    giftBalance: Number(m.giftBalance),
+    serviceDiscount: benefit.serviceDiscount,
+    productDiscount: benefit.productDiscount,
+    boardingDiscount: benefit.boardingDiscount,
+  };
+}
+
 export async function searchMembers(args: { query?: string }, _ctx: Ctx): Promise<PosMember[]> {
   const q = (args?.query ?? "").trim();
   if (!q) return [];
 
-  const members = await prisma.member.findMany({
-    where: {
-      OR: [
-        { name: { contains: q } },
-        { phone: { contains: q } },
-        { wechat: { contains: q } },
-      ],
-    },
-    take: 8,
-    include: {
-      pointsBatches: {
-        where: { remainingPoints: { gt: 0 }, expiresAt: { gt: new Date() } },
-        select: { remainingPoints: true },
+  const [members, settings] = await Promise.all([
+    prisma.member.findMany({
+      where: {
+        OR: [
+          { name: { contains: q } },
+          { phone: { contains: q } },
+          { wechat: { contains: q } },
+        ],
       },
-    },
-  });
+      take: 8,
+    }),
+    prisma.storeSettings.findUnique({ where: { id: 1 } }),
+  ]);
 
-  return members.map((m) => {
-    const rates = discountRates(m.growthValue);
-    return {
-      id: m.id,
-      name: m.name,
-      phone: m.phone,
-      growthValue: m.growthValue,
-      balance: Number(m.balance),
-      serviceDiscount: rates.service,
-      productDiscount: rates.product,
-      levelLabel: deriveLevel(m.growthValue).label,
-      availablePoints: m.pointsBatches.reduce((s, b) => s + b.remainingPoints, 0),
-    };
-  });
+  return members.map((m) => toPosMember(m, settings));
 }
 
 // 会员已购套餐（供收银台核销选择）
@@ -356,7 +373,7 @@ export async function getPendingOrder(args: { orderId: string }, _ctx: Ctx): Pro
   const order = await prisma.order.findUnique({
     where: { id: args?.orderId },
     include: {
-      member: { include: { pointsBatches: { where: { remainingPoints: { gt: 0 }, expiresAt: { gt: new Date() } } } } },
+      member: true,
       items: {
         include: {
           service: { select: { id: true, name: true } },
@@ -370,20 +387,8 @@ export async function getPendingOrder(args: { orderId: string }, _ctx: Ctx): Pro
   if (order.status !== "PENDING") throw new Error("订单已结算或已关闭");
 
   const m = order.member;
-  const rates = m ? discountRates(m.growthValue) : null;
-  const member: PosMember | null = m
-    ? {
-        id: m.id,
-        name: m.name,
-        phone: m.phone,
-        growthValue: m.growthValue,
-        balance: Number(m.balance),
-        serviceDiscount: rates!.service,
-        productDiscount: rates!.product,
-        levelLabel: deriveLevel(m.growthValue).label,
-        availablePoints: m.pointsBatches.reduce((s, b) => s + b.remainingPoints, 0),
-      }
-    : null;
+  const settings = await prisma.storeSettings.findUnique({ where: { id: 1 } });
+  const member: PosMember | null = m ? toPosMember(m, settings) : null;
 
   const items: PendingOrderLine[] = order.items.map((i) => {
     const name =
@@ -594,31 +599,17 @@ export async function getHoldOrder(
 
   const items = (hold.items as HoldItemSnapshot[]) ?? [];
 
-  // 会员信息（当前等级折扣/积分/余额）
+  // 会员信息（当前权益状态 / 折扣 / 余额）
   let member: PosMember | null = null;
   if (hold.memberId) {
-    const m = await prisma.member.findUnique({
-      where: { id: hold.memberId },
-      include: {
-        pointsBatches: {
-          where: { remainingPoints: { gt: 0 }, expiresAt: { gt: new Date() } },
-          select: { remainingPoints: true },
-        },
-      },
-    });
+    const [m, settings] = await Promise.all([
+      prisma.member.findUnique({
+        where: { id: hold.memberId },
+      }),
+      prisma.storeSettings.findUnique({ where: { id: 1 } }),
+    ]);
     if (m) {
-      const rates = discountRates(m.growthValue);
-      member = {
-        id: m.id,
-        name: m.name,
-        phone: m.phone,
-        growthValue: m.growthValue,
-        balance: Number(m.balance),
-        serviceDiscount: rates.service,
-        productDiscount: rates.product,
-        levelLabel: deriveLevel(m.growthValue).label,
-        availablePoints: m.pointsBatches.reduce((s, b) => s + b.remainingPoints, 0),
-      };
+      member = toPosMember(m, settings);
     }
   }
 

@@ -1,32 +1,50 @@
 "use client";
 
-import { useTransition, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { motion } from "motion/react";
-import { Check, Wallet, X } from "lucide-react";
-import { deriveLevel, pointsToNextLevel } from "@/lib/member-level";
-import { availablePoints, expiringSoonPoints } from "@/lib/points";
+import { Check, CreditCard, Wallet, X } from "lucide-react";
 import { springDefault } from "@/lib/design/motion";
-import { springSuccess } from "@/lib/design/motion";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { SelectField } from "@/components/ui/select-field";
 import { toast } from "sonner";
-import { addBalanceAction } from "@/app/(app)/members/actions";
+import {
+  addBalanceAction,
+  previewRefundCard,
+  refundCard,
+} from "@/app/(app)/members/actions";
+import type { CardRefundPreview } from "@/app/(app)/members/actions";
 import type { MemberDetail } from "./member-detail-sheet";
+import { cn } from "@/lib/utils";
+import { BenefitRibbon, getBenefitRibbon } from "./benefit-ribbon";
+
+const REFUND_METHOD_OPTIONS = [
+  { value: "CASH", label: "现金" },
+  { value: "WECHAT", label: "微信" },
+  { value: "ALIPAY", label: "支付宝" },
+];
 
 export function MemberAssets({ member }: { member: MemberDetail }) {
-  const level = deriveLevel(member.growthValue);
-  const { nextLevel, distance } = pointsToNextLevel(member.growthValue);
-  const batches = member.pointsBatches.map((b) => ({
-    id: b.id,
-    remainingPoints: b.remainingPoints,
-    expiresAt: new Date(b.expiresAt),
-  }));
-  const points = availablePoints(batches);
-  const expiring = expiringSoonPoints(batches, 30);
+  const level = member.level;
+  const nextLevel = member.nextLevel;
+  const hasRibbon = Boolean(getBenefitRibbon(member.benefitStatus));
   const [storageOpen, setStorageOpen] = useState(false);
+  const [refundOpen, setRefundOpen] = useState(false);
+
+  const notifyChanged = () => {
+    window.dispatchEvent(
+      new CustomEvent("member-changed", { detail: { memberId: member.id } })
+    );
+  };
 
   const cards: {
     label: string;
@@ -36,25 +54,13 @@ export function MemberAssets({ member }: { member: MemberDetail }) {
     action?: React.ReactNode;
   }[] = [
     {
-      label: "当前等级",
-      value: level.label,
+      label: "储值余额",
+      value: `¥${member.balance.toFixed(2)}`,
       accent: "text-primary",
       hint:
-        nextLevel
-          ? `再积累 ${distance.toLocaleString()} 成长值升至 ${nextLevel.label}`
-          : "已达最高等级",
-    },
-    {
-      label: "累计成长值",
-      value: member.growthValue.toLocaleString(),
-      accent: "",
-      hint: "终生累积，等级评定依据",
-    },
-    {
-      label: "储值余额",
-      value: `¥${member.balance.toLocaleString("zh-CN", { minimumFractionDigits: 2 })}`,
-      accent: "text-primary",
-      hint: "可用于订单支付，储值 1:1 计成长值",
+        member.giftBalance > 0
+          ? `含赠送金 ¥${member.giftBalance.toFixed(2)}，消费时优先扣减`
+          : "余额永久可用，退款按门店规则结算",
       action: (
         <Button size="xs" variant="outline" onClick={() => setStorageOpen(true)}>
           <Wallet className="h-3 w-3" />
@@ -63,16 +69,10 @@ export function MemberAssets({ member }: { member: MemberDetail }) {
       ),
     },
     {
-      label: "可用积分",
-      value: points.toLocaleString(),
+      label: "累计已省",
+      value: `¥${member.accumulatedDiscount.toFixed(2)}`,
       accent: "",
-      hint: "12 个月滚动有效期",
-    },
-    {
-      label: "即将过期积分",
-      value: expiring.toLocaleString(),
-      accent: expiring > 0 ? "text-warning" : "text-success",
-      hint: "未来 30 天内到期",
+      hint: "会员价累计优惠，退卡时可能按规则扣回",
     },
   ];
 
@@ -83,55 +83,68 @@ export function MemberAssets({ member }: { member: MemberDetail }) {
         memberId={member.id}
         memberName={member.name}
         onOpenChange={setStorageOpen}
-        onDone={() => {
+        onDone={(message) => {
           setStorageOpen(false);
-          toast.success("储值成功");
-          // 通知父级刷新会员详情
-          window.dispatchEvent(
-            new CustomEvent("member-changed", { detail: { memberId: member.id } })
-          );
+          toast.success(message);
+          notifyChanged();
         }}
       />
-      {/* 等级进度 */}
-      <div className="rounded-xl border border-border/60 bg-card p-5">
-        <div className="flex items-center justify-between">
+      <RefundCardDialog
+        open={refundOpen}
+        memberId={member.id}
+        onOpenChange={setRefundOpen}
+        onDone={(message) => {
+          setRefundOpen(false);
+          toast.success(message);
+          notifyChanged();
+        }}
+      />
+
+      {/* 会员权益 */}
+      <div className="relative overflow-hidden rounded-xl border border-border/60 bg-card p-5">
+        <BenefitRibbon status={member.benefitStatus} />
+        <div
+          className={cn(
+            "flex items-center justify-between",
+            hasRibbon && "pl-10"
+          )}
+        >
           <div className="text-label text-muted-foreground">会员等级</div>
-          <motion.span
-            key={level.key}
-            initial={{ scale: 0.9, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={springDefault}
-            className="rounded-lg bg-primary-soft px-3 py-1 text-body font-semibold text-primary"
-          >
-            {level.label}
-          </motion.span>
-        </div>
-
-        {/* 等级进度条 */}
-        <div className="mt-4">
-          <div className="relative h-2 overflow-hidden rounded-full bg-secondary">
-            <motion.div
+          <div className="flex items-center gap-2">
+            <motion.span
               key={level.key}
-              initial={{ width: 0 }}
-              animate={{
-                width: `${Math.min(100, (member.growthValue / 5000) * 100)}%`,
-              }}
-              transition={springSuccess}
-              className="absolute inset-y-0 left-0 rounded-full bg-primary"
-            />
-          </div>
-          <div className="mt-2 flex items-center justify-between text-caption text-muted-foreground">
-            <span>成长值 {member.growthValue.toLocaleString()}</span>
-            {nextLevel ? (
-              <span>
-                距 {nextLevel.label} 还差 {distance.toLocaleString()}
-              </span>
-            ) : (
-              <span>已达最高等级 🎉</span>
-            )}
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={springDefault}
+              className="rounded-lg bg-primary-soft px-3 py-1 text-body font-semibold text-primary"
+            >
+              {level.label}
+            </motion.span>
           </div>
         </div>
 
+        <div className="mt-4 space-y-1.5 text-caption text-muted-foreground">
+          <div>
+            {member.memberExpiresAt
+              ? `权益到期 ${new Date(member.memberExpiresAt).toLocaleDateString("zh-CN")}`
+              : "按普通会员权益展示"}
+            {member.lastRechargeAt &&
+              ` · 上次充值 ${new Date(member.lastRechargeAt).toLocaleDateString("zh-CN")}`}
+          </div>
+          {member.benefitReason && (
+            <div className="text-warning">{member.benefitReason}</div>
+          )}
+          <div>
+            {nextLevel
+              ? `下次单笔充值满 ¥${(nextLevel.rechargeThreshold / 100).toFixed(2)} 可升至 ${nextLevel.label}`
+              : "已达最高等级"}
+            {member.renewRequireLevelThreshold &&
+              level.renewThreshold > 0 &&
+              ` · 单笔充值满 ¥${(level.renewThreshold / 100).toFixed(2)} 可保级`}
+          </div>
+        </div>
+
+        {/* 折扣 */}
         <div className="mt-4 grid grid-cols-2 gap-2">
           <div className="rounded-lg bg-secondary/70 px-3 py-2 text-center">
             <div className="text-caption text-muted-foreground">服务折扣</div>
@@ -150,6 +163,21 @@ export function MemberAssets({ member }: { member: MemberDetail }) {
             </div>
           </div>
         </div>
+
+        {/* 退卡入口 */}
+        {member.balance > 0 && (
+          <div className="mt-4 flex justify-end">
+            <Button
+              size="xs"
+              variant="outline"
+              className="text-destructive hover:text-destructive"
+              onClick={() => setRefundOpen(true)}
+            >
+              <CreditCard className="h-3 w-3" />
+              退卡
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* 资产卡片 */}
@@ -163,56 +191,14 @@ export function MemberAssets({ member }: { member: MemberDetail }) {
             className="rounded-xl border border-border/60 bg-card p-4"
           >
             <div className="text-caption text-muted-foreground">{card.label}</div>
-            <div
-              className={`tabular mt-1 text-title font-semibold ${card.accent}`}
-            >
+            <div className={`tabular mt-1 text-title font-semibold ${card.accent}`}>
               {card.value}
             </div>
-            <div className="mt-1 text-[11px] text-muted-foreground">
-              {card.hint}
-            </div>
+            <div className="mt-1 text-[11px] text-muted-foreground">{card.hint}</div>
             {card.action && <div className="mt-2">{card.action}</div>}
           </motion.div>
         ))}
       </div>
-
-      {/* 积分批次 */}
-      {member.pointsBatches.length > 0 && (
-        <div className="rounded-xl border border-border/60 bg-card">
-          <div className="px-4 py-3 text-label text-muted-foreground">
-            积分批次
-          </div>
-          <div className="divide-y divide-border/50">
-            {member.pointsBatches.map((batch) => {
-              const expired = new Date(batch.expiresAt) <= new Date();
-              return (
-                <div
-                  key={batch.id}
-                  className="flex items-center justify-between px-4 py-2.5"
-                >
-                  <div>
-                    <div className="tabular text-body">
-                      {batch.remainingPoints.toLocaleString()} 积分
-                    </div>
-                    <div className="text-caption text-muted-foreground">
-                      获得于 {new Date(batch.createdAt).toLocaleDateString("zh-CN")}
-                    </div>
-                  </div>
-                  <div
-                    className={`text-caption ${
-                      expired ? "text-destructive" : "text-muted-foreground"
-                    }`}
-                  >
-                    {expired
-                      ? "已过期"
-                      : `${new Date(batch.expiresAt).toLocaleDateString("zh-CN")} 到期`}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -228,27 +214,39 @@ function StorageDialog({
   memberId: string;
   memberName: string;
   onOpenChange: (v: boolean) => void;
-  onDone: () => void;
+  onDone: (message: string) => void;
 }) {
   const [amount, setAmount] = useState("");
+  const [gift, setGift] = useState("");
   const [remark, setRemark] = useState("");
   const [pending, startTransition] = useTransition();
 
   const submit = () => {
     const yuan = parseFloat(amount);
     if (Number.isNaN(yuan) || yuan <= 0) return toast.error("请输入储值金额");
+    const giftYuan = gift.trim() ? parseFloat(gift) : 0;
+    if (Number.isNaN(giftYuan) || giftYuan < 0) return toast.error("赠送金金额不合法");
 
     startTransition(async () => {
       const r = await addBalanceAction({
         memberId,
         amountCents: Math.round(yuan * 100),
+        giftCents: giftYuan > 0 ? Math.round(giftYuan * 100) : undefined,
         remark: remark.trim() || undefined,
       });
-      if (r.ok) {
-        onDone();
-      } else {
+      if (!r.ok) {
         toast.error(r.error);
+        return;
       }
+      const parts = [`储值成功，当前 ${r.levelLabel}`];
+      if (r.levelChanged && r.previousLevel !== r.memberLevel) {
+        parts.push(`等级已从 ${r.previousLevelLabel} 变更`);
+      }
+      if (r.memberExpiresAt) {
+        parts.push(`权益到期 ${new Date(r.memberExpiresAt).toLocaleDateString("zh-CN")}`);
+      }
+      parts.push(`余额 ¥${r.newBalance.toFixed(2)}`);
+      onDone(parts.join(" · "));
     });
   };
 
@@ -258,12 +256,12 @@ function StorageDialog({
         <DialogHeader>
           <DialogTitle>储值 · {memberName}</DialogTitle>
           <DialogDescription>
-            储值 1:1 增加成长值，不产生可用积分（§2.3 路径A）
+            单笔充值本金决定会员等级，有效期内充值顺延到期日
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div>
-            <Label>储值金额（元）</Label>
+            <Label>充值本金（元）</Label>
             <Input
               type="number"
               inputMode="decimal"
@@ -272,6 +270,19 @@ function StorageDialog({
               autoFocus
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
+              placeholder="0.00"
+              className="tabular"
+            />
+          </div>
+          <div>
+            <Label>赠送金（元，选填）</Label>
+            <Input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step={0.01}
+              value={gift}
+              onChange={(e) => setGift(e.target.value)}
               placeholder="0.00"
               className="tabular"
             />
@@ -297,5 +308,151 @@ function StorageDialog({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function RefundCardDialog({
+  open,
+  memberId,
+  onOpenChange,
+  onDone,
+}: {
+  open: boolean;
+  memberId: string;
+  onOpenChange: (v: boolean) => void;
+  onDone: (message: string) => void;
+}) {
+  const [preview, setPreview] = useState<CardRefundPreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [method, setMethod] = useState("CASH");
+  const [remark, setRemark] = useState("");
+  const [pending, startTransition] = useTransition();
+
+  // 打开时拉取退卡预览（扣减规则由门店配置决定）
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void previewRefundCard(memberId)
+      .then((r) => {
+        if (cancelled) return;
+        if (r.ok) setPreview(r.data);
+        else setError(r.error);
+      })
+      .catch(() => {
+        if (!cancelled) setError("退卡预览加载失败");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, memberId]);
+
+  const submit = () => {
+    startTransition(async () => {
+      const r = await refundCard({
+        memberId,
+        refundMethod: method as "CASH" | "WECHAT" | "ALIPAY",
+        remark: remark.trim() || undefined,
+      });
+      if (!r.ok) {
+        toast.error(r.error);
+        return;
+      }
+      onDone(`退卡成功，实退 ¥${(r.refundCents / 100).toFixed(2)}`);
+    });
+  };
+
+  const money = (cents: number) => `¥${(cents / 100).toFixed(2)}`;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        if (!v) {
+          setPreview(null);
+          setError(null);
+          setRemark("");
+        }
+        onOpenChange(v);
+      }}
+    >
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>退卡结算</DialogTitle>
+          <DialogDescription>
+            退卡后余额清零、会员等级注销，操作将记入审计日志
+          </DialogDescription>
+        </DialogHeader>
+        {error ? (
+          <p className="text-caption text-destructive">{error}</p>
+        ) : preview ? (
+          <div className="space-y-4">
+            <div className="space-y-2 rounded-lg bg-secondary/60 px-3 py-2.5 text-caption">
+              <Row label="当前余额" value={money(preview.balanceCents)} />
+              {preview.giftBalanceCents > 0 && (
+                <Row
+                  label="其中赠送金"
+                  value={`-${money(preview.giftDeductedCents)}`}
+                />
+              )}
+              {preview.discountDeductedCents > 0 && (
+                <Row
+                  label="扣回已享折扣"
+                  value={`-${money(preview.discountDeductedCents)}`}
+                />
+              )}
+              {preview.feeDeductedCents > 0 && (
+                <Row label="退卡手续费" value={`-${money(preview.feeDeductedCents)}`} />
+              )}
+              <div className="flex items-center justify-between border-t border-border/50 pt-2 text-body font-semibold text-primary">
+                <span>应退金额</span>
+                <span className="tabular">{money(preview.refundCents)}</span>
+              </div>
+            </div>
+            <div>
+              <Label>退款方式</Label>
+              <SelectField
+                value={method}
+                onValueChange={setMethod}
+                options={REFUND_METHOD_OPTIONS}
+                className="w-full"
+              />
+            </div>
+            <div>
+              <Label>备注（选填）</Label>
+              <Textarea
+                value={remark}
+                onChange={(e) => setRemark(e.target.value)}
+                placeholder="如：会员主动退卡"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="outline" onClick={() => onOpenChange(false)}>
+                <X className="h-4 w-4" />
+                取消
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={submit}
+                disabled={pending || preview.refundCents < 0}
+              >
+                <Check className="h-4 w-4" />
+                {pending ? "处理中…" : "确认退卡"}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="py-4 text-caption text-muted-foreground">正在计算…</div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="tabular">{value}</span>
+    </div>
   );
 }

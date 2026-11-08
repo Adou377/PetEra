@@ -4,7 +4,8 @@ export type ReminderType =
   | "BIRTHDAY"
   | "VACCINE"
   | "BOARDING_EXPIRY"
-  | "STOCK_LOW";
+  | "STOCK_LOW"
+  | "MEMBER_EXPIRY";
 
 export type ReminderStatus = "PENDING" | "DONE" | "DISMISSED";
 

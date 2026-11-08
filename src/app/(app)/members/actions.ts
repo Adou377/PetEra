@@ -12,6 +12,10 @@ import type {
   CreatePetResult,
   AddBalanceInput,
   AddBalanceResult,
+  CardRefundPreview,
+  CardRefundPreviewResult,
+  RefundCardInput,
+  RefundCardResult,
   VaccineInput,
   DewormInput,
   RecordResult,
@@ -27,6 +31,10 @@ export type {
   CreatePetResult,
   AddBalanceInput,
   AddBalanceResult,
+  CardRefundPreview,
+  CardRefundPreviewResult,
+  RefundCardInput,
+  RefundCardResult,
   VaccineInput,
   DewormInput,
   RecordResult,
@@ -54,6 +62,16 @@ export async function createPet(input: CreatePetInput): Promise<CreatePetResult>
 
 export async function addBalanceAction(input: AddBalanceInput): Promise<AddBalanceResult> {
   return invoke<AddBalanceResult>(Channel.memberAddBalance, input);
+}
+
+// ============ 退卡（储值卡注销） ============
+
+export async function previewRefundCard(memberId: string): Promise<CardRefundPreviewResult> {
+  return invoke<CardRefundPreviewResult>(Channel.memberRefundPreview, { memberId });
+}
+
+export async function refundCard(input: RefundCardInput): Promise<RefundCardResult> {
+  return invoke<RefundCardResult>(Channel.memberRefundCard, input);
 }
 
 // ============ P1-A：疫苗 / 驱虫记录 ============

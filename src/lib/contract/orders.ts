@@ -13,7 +13,6 @@ export type OrderView = {
   discountAmount: number;
   actualAmount: number;
   balanceAmount: number;
-  hasPointsItem: boolean;
   itemCount: number;
   paymentMethods: string[];
   createdAt: string;
@@ -85,8 +84,6 @@ export type OrderReceipt = {
   actualCents: number;
   balancePaidCents: number;
   payments: ReceiptPayment[];
-  pointsEarned: number;
-  pointsBalanceAfter: number | null;
   balanceAfterCents: number | null;
   couponName: string | null;
 };

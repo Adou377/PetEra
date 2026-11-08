@@ -1,13 +1,20 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
-import { settleOrderTx, toCents, toYuan, generateNo } from "@/lib/ledger";
+import {
+  resolveMemberBenefit,
+  settleOrderTx,
+  toCents,
+  toYuan,
+  generateNo,
+  type Tx,
+} from "@/lib/ledger";
 
 // 寄养管理核心逻辑（设计文档 §3.5）
 // - 入住登记：校验笼位空闲，创建 Boarding 记录，笼位置占用，关联预约置完成
 // - 自动计费：按入住/离店自然日计费（当天入住当天离店 = 1 天）
 // - 离店结算：押金抵充费用（DEPOSIT），不足部分补付，押金多退到会员余额；
-//   寄养按最终实付（含押金抵扣）计成长值与积分（§2.5），笼位释放为空闲
+//   寄养按最终实付（含押金抵扣）计成长值（§2.5），笼位释放为空闲
 // 本模块所有写操作均 throw Error（由 action 层 catch 转 {ok,error}），
 // 保证事务在异常时正常回滚。
 
@@ -105,7 +112,27 @@ export type BoardingFeePreview = {
   depositUsedCents: number;
   balanceRefundCents: number;
   payableCents: number;
+  // P2：会员寄养折扣金额（分）
+  memberDiscountCents: number;
 };
+
+// P2：会员寄养折扣率 —— 权益 ACTIVE 时按等级 boardingDiscount 计价，否则原价
+async function boardingMemberRate(
+  db: Tx,
+  memberId: string | null,
+  standardCents: number
+): Promise<number> {
+  if (!memberId) return 1;
+  // 事务内顺序查询（交互式事务不并发发查询）
+  const member = await db.member.findUnique({
+    where: { id: memberId },
+    select: { memberLevel: true, memberExpiresAt: true, balance: true },
+  });
+  const settings = await db.storeSettings.findUnique({ where: { id: 1 } });
+  if (!member) return 1;
+  const benefit = resolveMemberBenefit(member, settings, standardCents);
+  return benefit.status === "ACTIVE" ? benefit.boardingDiscount : 1;
+}
 
 export async function previewBoardingFee(input: {
   boardingId: string;
@@ -119,10 +146,13 @@ export async function previewBoardingFee(input: {
   if (input.checkOutAt < boarding.checkInAt) throw new Error("离店时间早于入住时间");
 
   const days = boardingDays(boarding.checkInAt, input.checkOutAt);
-  const totalCents = Math.max(
+  const standardCents = Math.max(
     0,
     days * toCents(Number(boarding.dailyRate)) + input.extraFeeCents - input.discountCents
   );
+  // P2：会员寄养折扣（与结算口径一致：先算标准价，再按等级折扣率取整）
+  const memberRate = await boardingMemberRate(prisma, boarding.memberId, standardCents);
+  const totalCents = Math.round(standardCents * memberRate);
   const depositCents = toCents(Number(boarding.deposit));
   const depositUsedCents = Math.min(depositCents, totalCents);
   const balanceRefundCents = Math.max(0, depositCents - totalCents);
@@ -134,6 +164,7 @@ export async function previewBoardingFee(input: {
     depositUsedCents,
     balanceRefundCents,
     payableCents,
+    memberDiscountCents: standardCents - totalCents,
   };
 }
 
@@ -169,10 +200,14 @@ export async function checkOutBoarding(input: {
 
     const days = boardingDays(boarding.checkInAt, input.actualCheckOutAt);
     const dailyRateCents = toCents(Number(boarding.dailyRate));
-    const totalCents = Math.max(
+    const standardCents = Math.max(
       0,
       days * dailyRateCents + input.extraFeeCents - input.discountCents
     );
+    // P2：会员寄养折扣（settleOrderTx 内按同一折扣率再次计价，二者口径一致）
+    const memberRate = await boardingMemberRate(tx, boarding.memberId, standardCents);
+    const totalCents = Math.round(standardCents * memberRate);
+    const memberDiscountCents = standardCents - totalCents;
     const depositCents = toCents(Number(boarding.deposit));
     const depositUsedCents = Math.min(depositCents, totalCents);
     const cashCents = totalCents - depositUsedCents;
@@ -180,8 +215,8 @@ export async function checkOutBoarding(input: {
 
     // 1. 生成寄养结算订单（复用 settleOrderTx，在本事务内）：
     //    - BOARDING_FEE 一条，金额 = 总费用（押金抵充 + 补付）
-    //    - DEPOSIT 记录押金抵充部分（settleOrderTx 中非 BALANCE 均计入成长值/积分，符合 §2.5）
-    //    - 补付部分按现金方式计成长值；若用余额补付，settleOrderTx 自动只计积分不计成长值
+    //    - DEPOSIT 记录押金抵充部分（settleOrderTx 中非 BALANCE 均计入成长值，符合 §2.5）
+    //    - 补付部分按现金方式计成长值
     let orderId: string | null = null;
     if (totalCents > 0) {
       const payments = [
@@ -196,7 +231,8 @@ export async function checkOutBoarding(input: {
             kind: "BOARDING_FEE",
             refId: boarding.id,
             name: `寄养结算 · ${boarding.boardingNo}（${boarding.pet.name ?? ""}）`,
-            unitPriceCents: totalCents,
+            // 传标准价：会员寄养折扣由 settleOrderTx 统一计价（与 totalCents 同口径）
+            unitPriceCents: standardCents,
             quantity: 1,
             discount: 1,
           },
@@ -223,7 +259,8 @@ export async function checkOutBoarding(input: {
         status: "CHECKED_OUT",
         actualCheckOutAt: input.actualCheckOutAt,
         totalFee: toYuan(totalCents),
-        discountAmount: toYuan(input.discountCents),
+        // 手工减免 + 会员寄养折扣
+        discountAmount: toYuan(input.discountCents + memberDiscountCents),
         extraFee: toYuan(input.extraFeeCents),
         orderId,
       },

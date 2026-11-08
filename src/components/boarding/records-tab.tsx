@@ -4,50 +4,70 @@ import { useCallback, useEffect, useState } from "react";
 import { LogOut, Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Pagination } from "@/components/ui/pagination";
+import { Pagination, usePageSize } from "@/components/ui/pagination";
 import { cn } from "@/lib/utils";
+import {
+  DataTableBody,
+  DataTableFooter,
+  DataTableShell,
+  DataTableState,
+  ListPageShell,
+} from "@/components/layout/list-page";
 import {
   listBoardings,
 } from "@/app/(app)/boarding/actions";
 import type { BoardingView, BoardingListResult } from "@/app/(app)/boarding/actions";
 import { CheckOutDialog } from "./check-out-dialog";
 
-const PAGE_SIZE = 20;
-
 export function RecordsTab() {
   const [data, setData] = useState<BoardingListResult | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize();
   const [checkOut, setCheckOut] = useState<BoardingView | null>(null);
 
   const load = useCallback(() => {
-    listBoardings({ skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE })
+    listBoardings({ skip: (page - 1) * pageSize, take: pageSize })
       .then(setData)
       .catch(() => setData({ boardings: [], total: 0 }));
-  }, [page]);
+  }, [page, pageSize]);
 
   useEffect(() => {
     load();
   }, [load]);
 
   if (data === null) {
-    return <div className="text-caption text-muted-foreground">加载中…</div>;
+    return (
+      <ListPageShell>
+        <DataTableShell>
+          <DataTableBody>
+            <DataTableState>加载中…</DataTableState>
+          </DataTableBody>
+        </DataTableShell>
+      </ListPageShell>
+    );
   }
 
   if (data.boardings.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border py-16">
-        <div className="text-4xl">🛏️</div>
-        <p className="mt-3 text-body text-muted-foreground">
-          还没有寄养记录，在笼位看板登记入住吧
-        </p>
-      </div>
+      <ListPageShell>
+        <DataTableShell>
+          <DataTableBody>
+            <DataTableState>
+              <div className="text-4xl">🛏️</div>
+              <p>还没有寄养记录，在笼位看板登记入住吧</p>
+            </DataTableState>
+          </DataTableBody>
+        </DataTableShell>
+      </ListPageShell>
     );
   }
 
   return (
-    <div className="space-y-4">
-      <div className="overflow-x-auto rounded-2xl border border-border/60 bg-card">
-        <table className="w-full text-left">
+    <>
+      <ListPageShell>
+        <DataTableShell>
+          <DataTableBody>
+            <table className="w-full text-left">
           <thead>
             <tr className="border-b border-border/60">
               <Th>寄养单号</Th>
@@ -115,16 +135,21 @@ export function RecordsTab() {
               </tr>
             ))}
           </tbody>
-        </table>
-      </div>
+            </table>
+          </DataTableBody>
 
-      <Pagination
-        page={page}
-        pageSize={PAGE_SIZE}
-        total={data.total}
-        unit="条寄养记录"
-        onPageChange={setPage}
-      />
+          <DataTableFooter>
+            <Pagination
+              page={page}
+              pageSize={pageSize}
+              total={data.total}
+              unit="条寄养记录"
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+          </DataTableFooter>
+        </DataTableShell>
+      </ListPageShell>
 
       {checkOut && (
         <CheckOutDialog
@@ -139,7 +164,7 @@ export function RecordsTab() {
           }}
         />
       )}
-    </div>
+    </>
   );
 }
 

@@ -4,6 +4,8 @@ export type SessionUser = {
   name: string;
   username: string;
   role: "BOSS" | "STAFF";
+  /** 权限点清单；老板为 ["*"]，店员为实际勾选项（用于侧栏入口与页面兜底） */
+  permissions?: string[];
 };
 
 export type SignInResult =

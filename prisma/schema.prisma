@@ -40,26 +40,6 @@ enum CommissionType {
   PERCENT
 }
 
-enum PointsLogType {
-  EARN
-  SPEND
-  EXPIRE
-  REFUND
-}
-
-enum GrowthLogType {
-  EARN
-  REFUND
-}
-
-enum GrowthSource {
-  STORAGE
-  ORDER
-  BOARDING
-  PACKAGE
-  REFUND
-}
-
 enum OrderStatus {
   PENDING
   PAID
@@ -89,12 +69,6 @@ enum PaymentStatus {
   PENDING
   SUCCESS
   REFUNDED
-}
-
-enum RedemptionStatus {
-  PENDING
-  COMPLETED
-  CANCELLED
 }
 
 enum PackageKind {
@@ -158,7 +132,6 @@ enum StockLogType {
   PURCHASE_IN
   SALE_OUT
   WASTAGE
-  REDEMPTION_OUT
   ADJUST
   // 退货回库（订单退款 / 套餐核销退款时库存加回，quantity 为正数入库）
   RETURN_IN
@@ -192,6 +165,8 @@ enum ReminderType {
   VACCINE
   BOARDING_EXPIRY
   STOCK_LOW
+  // 会员权益即将到期（储值即会员，会员体系迭代）
+  MEMBER_EXPIRY
 }
 
 enum ReminderStatus {
@@ -288,25 +263,86 @@ model Member {
   birthday    DateTime?
   gender      MemberGender?
   remark      String?
-  // 累计成长值：终生累积，等级由该值实时推导，不落库
-  growthValue Int           @default(0)
-  // 储值余额（储值金）
+  // 储值即会员：当前等级（充值决定；仅过期后重评 / 退卡时改写，余额归零不改写）
+  memberLevel String @default("NORMAL")
+  // 权益到期时间；null = 从未开通或已注销（退卡）。余额不随到期失效
+  memberExpiresAt DateTime?
+  // 最近一次达标充值时间
+  lastRechargeAt  DateTime?
+  // 储值余额（本金 + 赠送金）
   balance     Decimal       @default(0)
+  // 余额中属于赠送金的部分（本金余额 = balance - giftBalance，派生不落库）
+  giftBalance Decimal       @default(0)
+  // 累计已享会员等级折扣金额（仅会员折扣，不含券/抹零/手动折扣）
+  accumulatedDiscount Decimal @default(0)
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
   pets           Pet[]
-  pointsBatches  PointsBatch[]
-  pointsLogs     PointsLog[]
-  growthLogs     GrowthLog[]
+  balanceLogs    BalanceLog[]
+  cardRefundLogs CardRefundLog[]
   orders         Order[]
-  redemptions    PointsRedemption[]
   packages       Package[]
   boardings      Boarding[]
   appointments   Appointment[]
   reminders      Reminder[]
   // P1-D：领取的优惠券
   coupons        Coupon[]
+}
+
+// 储值余额变动流水：充值（本金/赠送拆分）、消费、订单退款回补、退卡清户
+enum BalanceLogType {
+  RECHARGE
+  CONSUME
+  ORDER_REFUND
+  REFUND_CARD
+}
+
+model BalanceLog {
+  id            String         @id @default(cuid())
+  memberId      String
+  type          BalanceLogType
+  // 本次本金变动（分，正为入账、负为出账）
+  amount        Int
+  // 本次赠送金变动（分）
+  giftAmount    Int            @default(0)
+  // 变动后总余额（分）
+  balanceAfter  Int
+  orderId       String?
+  staffId       String?
+  remark        String?
+  createdAt     DateTime       @default(now())
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([memberId, createdAt])
+}
+
+// 退卡流水：会员储值账户清户记录（退卡不走订单退款）
+model CardRefundLog {
+  id               String   @id @default(cuid())
+  memberId         String
+  // 实际退还金额（元）
+  refundAmount     Decimal
+  // 退款方式（CASH/WECHAT/ALIPAY）
+  refundMethod     String
+  balanceBefore    Decimal
+  balanceAfter     Decimal  @default(0)
+  // 扣除的未消费赠送金
+  giftDeducted     Decimal  @default(0)
+  // 扣除的已享会员优惠金额
+  discountDeducted Decimal  @default(0)
+  // 扣除的违约金
+  feeDeducted      Decimal  @default(0)
+  // 退卡前已获得等级
+  levelBefore      String
+  remark           String?
+  staffId          String
+  createdAt        DateTime @default(now())
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([memberId, createdAt])
 }
 
 model Pet {
@@ -438,8 +474,6 @@ model Product {
   retailPrice       Decimal
   stock             Int            @default(0)
   warningThreshold  Int            @default(0)
-  allowPointsRedeem Boolean        @default(false)
-  pointsCost        Int?
   status            ProductStatus  @default(ON_SALE)
   // P1-B：生产日期 / 效期（可空，取最新批次效期）
   productionDate    DateTime?
@@ -452,7 +486,6 @@ model Product {
   supplier    Supplier?        @relation(fields: [supplierId], references: [id])
   stockLogs   StockLog[]
   orderItems  OrderItem[]
-  redemptions PointsRedemption[]
   packageItems PackageItem[]
   reminders   Reminder[]
   // P1-B：批次
@@ -484,62 +517,6 @@ model ProductSku {
 
   @@index([productId])
 }
-// ============ 积分与成长值 ============
-
-// 积分批次：每笔获得的积分独立成批，各自带到期日（12个月滚动），支撑 FIFO 消费与"即将过期"统计
-model PointsBatch {
-  id              String   @id @default(cuid())
-  memberId        String
-  totalPoints     Int
-  remainingPoints Int
-  expiresAt       DateTime // 到期日 = 获得日 + 12个月
-  sourceOrderId   String?  // 来源订单
-  sourceRef       String?  // 来源说明（储值/消费/兑换退回等）
-  createdAt       DateTime @default(now())
-
-  member     Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  pointsLogs PointsLog[]
-
-  @@index([memberId, expiresAt])
-}
-
-model PointsLog {
-  id           String        @id @default(cuid())
-  memberId     String
-  type         PointsLogType
-  amount       Int // 正负：收入为正、支出/过期/退款为负
-  balanceAfter Int
-  orderId      String?
-  batchId      String?
-  redemptionId String?
-  remark       String?
-  createdAt    DateTime      @default(now())
-
-  member     Member           @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  batch      PointsBatch?     @relation(fields: [batchId], references: [id])
-  redemption PointsRedemption? @relation(fields: [redemptionId], references: [id])
-  order      Order?           @relation(fields: [orderId], references: [id])
-
-  @@index([memberId, createdAt])
-}
-
-model GrowthLog {
-  id           String          @id @default(cuid())
-  memberId     String
-  type         GrowthLogType
-  amount       Int // 正向为正、退款负向为负
-  balanceAfter Int
-  source       GrowthSource
-  orderId      String?
-  sourceId     String? // 储值单号/订单号等
-  remark       String?
-  createdAt    DateTime        @default(now())
-
-  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  order  Order? @relation(fields: [orderId], references: [id])
-
-  @@index([memberId, createdAt])
-}
 
 // ============ 订单与支付 ============
 
@@ -560,7 +537,6 @@ model Order {
   balanceAmount  Decimal     @default(0)
   // 累计已退金额（含本次），用于部分退款累计校验，避免超额退款
   refundedAmount Decimal     @default(0)
-  hasPointsItem  Boolean     @default(false)
   remark         String?
   // P1-D：使用的优惠券（普通字段，券→订单的 relation 定义在 Coupon 侧）
   couponId       String?
@@ -574,8 +550,6 @@ model Order {
   shift          Shift?          @relation(fields: [shiftId], references: [id])
   items          OrderItem[]
   paymentRecords PaymentRecord[]
-  pointsLogs     PointsLog[]
-  growthLogs     GrowthLog[]
   packages       Package[]
   appointments   Appointment[]
   boardings      Boarding[]
@@ -661,7 +635,7 @@ model Shift {
   @@index([openedAt])
 }
 
-// ============ 挂单（暂存购物车快照，不产生订单/库存/积分副作用） ============
+// ============ 挂单（暂存购物车快照，不产生订单/库存副作用） ============
 
 model HoldOrder {
   id          String     @id @default(cuid())
@@ -685,26 +659,6 @@ model HoldOrder {
   staff User @relation(fields: [staffId], references: [id])
 
   @@index([status, createdAt])
-}
-
-// ============ 积分兑换 ============
-
-model PointsRedemption {
-  id            String           @id @default(cuid())
-  redemptionNo  String           @unique
-  memberId      String
-  productId     String
-  quantity      Int
-  pointsCost    Int // 单件所需积分
-  totalPoints   Int // quantity * pointsCost
-  status        RedemptionStatus @default(PENDING)
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
-
-  member     Member     @relation(fields: [memberId], references: [id])
-  product    Product    @relation(fields: [productId], references: [id])
-  pointsLogs PointsLog[]
-  stockLogs  StockLog[]
 }
 
 // ============ 套餐 ============
@@ -897,7 +851,6 @@ model StockLog {
   quantity     Int // 正入负出
   balanceAfter Int
   orderId      String?
-  redemptionId String?
   // P1-B：关联批次（出入库精确到批次；旧数据为 null 兼容）
   batchId      String?
   remark       String?
@@ -905,7 +858,6 @@ model StockLog {
 
   product    Product          @relation(fields: [productId], references: [id])
   sku        ProductSku?      @relation(fields: [skuId], references: [id])
-  redemption PointsRedemption? @relation(fields: [redemptionId], references: [id])
   batch      ProductBatch?    @relation(fields: [batchId], references: [id])
 
   @@index([productId, createdAt])
@@ -1028,10 +980,8 @@ model StoreSettings {
   storeName             String
   phone                 String?
   businessHours         String?
-  // 积分赠送比例：默认 1 元 = 1 积分
-  pointsPerYuan         Int       @default(1)
-  // 积分有效期：默认 12 个月
-  pointsValidMonths     Int       @default(12)
+  // 自定义备份目录（绝对路径）；null 表示使用默认目录 <userData>/backups
+  backupDir             String?
   // 寄养默认押金
   boardingDefaultDeposit Decimal  @default(0)
   printSettings          Json?
@@ -1039,5 +989,27 @@ model StoreSettings {
   reminderEnabled        Boolean  @default(true)
   // 允许店员（STAFF）使用手动折扣/抹零；BOSS 不受此开关限制（P0-T1）
   allowManualDiscount    Boolean  @default(false)
+
+  // ===== 会员体系（储值即会员）=====
+  // 会员权益有效期（月），充值后按此顺延
+  memberValidMonths      Int       @default(12)
+  // 余额为 0 时暂停会员权益（不降级）
+  suspendBenefitOnZeroBalance Boolean @default(true)
+  // 必须全额使用余额支付才享受会员折扣
+  requireFullBalancePay  Boolean   @default(false)
+  // 续费（顺延）时是否要求达到当前等级充值门槛（保级）
+  renewRequireLevelThreshold Boolean @default(false)
+  // 会员到期提醒提前天数
+  memberExpiryReminderDays Int     @default(30)
+  // 退卡仅退本金（未消费赠送金不退）
+  refundPrincipalOnly    Boolean   @default(true)
+  // 退卡是否扣除已享会员优惠金额
+  refundDeductUsedDiscount Boolean @default(false)
+  // 退卡违约金比例（0~1）
+  refundFeeRate          Decimal   @default(0)
+  // 会员等级配置（JSON 数组：key / label / rechargeThreshold 分 / renewThreshold 分 / 折扣率）
+  // null 时使用代码内置默认等级，兼容已落库 memberLevel 与历史订单
+  memberLevelConfig      Json?
+
   updatedAt              DateTime  @updatedAt
 }

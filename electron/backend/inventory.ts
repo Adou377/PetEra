@@ -81,8 +81,6 @@ export async function listProducts(_args: unknown, _ctx: Ctx): Promise<ProductVi
       retailPrice: Number(p.retailPrice),
       stock: p.stock,
       warningThreshold: p.warningThreshold,
-      allowPointsRedeem: p.allowPointsRedeem,
-      pointsCost: p.pointsCost,
       status: p.status,
       skus: p.skus.map((s) => ({
         id: s.id,
@@ -224,8 +222,6 @@ const createProductSchema = z.object({
   retailPrice: z.number().positive("零售价必须大于 0").optional(),
   stock: z.number().int().min(0, "库存不能为负").optional(),
   warningThreshold: z.number().int().min(0),
-  allowPointsRedeem: z.boolean(),
-  pointsCost: z.number().int().min(0).optional().nullable(),
   skus: z.array(createSkuSchema).max(50, "规格数量过多").optional(),
 });
 
@@ -248,9 +244,6 @@ export async function createProduct(args: CreateProductInput, _ctx: Ctx): Promis
       return { ok: false, error: "请填写进价、零售价与库存" };
     }
   }
-  if (d.allowPointsRedeem && !(d.pointsCost && d.pointsCost > 0)) {
-    return { ok: false, error: "允许积分兑换时需填写兑换积分" };
-  }
 
   // 商品级汇总值：多规格时取最低价与库存合计
   const totalStock = skus.length > 0 ? skus.reduce((s, k) => s + k.stock, 0) : d.stock!;
@@ -272,8 +265,6 @@ export async function createProduct(args: CreateProductInput, _ctx: Ctx): Promis
           retailPrice,
           stock: totalStock,
           warningThreshold: d.warningThreshold,
-          allowPointsRedeem: d.allowPointsRedeem,
-          pointsCost: d.allowPointsRedeem ? d.pointsCost : null,
           status: "ON_SALE",
         },
       });
@@ -522,7 +513,6 @@ export async function listStockLogs(args: { productId: string }, _ctx: Ctx): Pro
     orderBy: { createdAt: "desc" },
     take: 50,
     include: {
-      redemption: { select: { redemptionNo: true } },
       batch: { select: { batchNo: true } },
       sku: { select: { name: true } },
     },
@@ -549,7 +539,6 @@ export async function listStockLogs(args: { productId: string }, _ctx: Ctx): Pro
     skuName: l.sku?.name ?? null,
     createdAt: l.createdAt.toISOString(),
     orderNo: l.orderId ? orderNoById.get(l.orderId) ?? null : null,
-    redemptionNo: l.redemption?.redemptionNo ?? null,
   }));
 }
 

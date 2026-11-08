@@ -112,7 +112,7 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
     }
   };
 
-  // 挂单：仅快照购物车，不产生订单/库存/积分副作用
+  // 挂单：仅快照购物车，不产生订单/库存副作用
   const handleHold = () => {
     if (items.length === 0) {
       toast.error("购物车为空，无法挂单");
@@ -376,7 +376,8 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
         </div>
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[1fr_360px_320px] gap-4">
+      {/* 选择服务与已选清单按 1:1 弹性分配，结算栏定宽 320；窄屏（<1280）退化为单列堆叠，避免列被压扁 */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_320px]">
         <div className="flex h-full flex-col rounded-2xl border border-border/60 bg-card p-4">
           <Catalog catalog={catalog} />
         </div>

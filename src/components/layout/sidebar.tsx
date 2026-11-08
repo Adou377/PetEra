@@ -10,7 +10,6 @@ import {
   Home as HomeIcon,
   Package,
   LayoutDashboard,
-  Gift,
   Settings,
   Scissors,
   Boxes,
@@ -65,7 +64,6 @@ const navGroups: NavGroup[] = [
       { href: "/services", label: "服务管理", icon: Scissors, bossOnly: true },
       { href: "/inventory", label: "库存管理", icon: Archive },
       { href: "/packages", label: "套餐管理", icon: Package },
-      { href: "/redemption", label: "积分兑换", icon: Gift },
       // P1-D：营销中心（仅老板）
       { href: "/marketing", label: "营销中心", icon: Megaphone, bossOnly: true },
     ],
@@ -202,8 +200,16 @@ function NavGroupView({ group, isBoss }: { group: NavGroup; isBoss: boolean }) {
 }
 
 export function Sidebar() {
-  const { user } = useAuth();
+  const { user, refreshSession } = useAuth();
+  const pathname = usePathname();
   const isBoss = user?.role === "BOSS";
+  // 无 settings.manage 权限的店员不显示设置入口；直接访问设置页仍有页面级兜底
+  const canManageSettings = isBoss || (user?.permissions ?? []).includes("settings.manage");
+
+  // 路由切换时重新校验权限：老板给店员开通/收回 settings.manage 后无需重新登录
+  useEffect(() => {
+    void refreshSession();
+  }, [pathname, refreshSession]);
 
   return (
     <aside className="material sticky top-[var(--titlebar-h,0px)] flex h-[calc(100vh_-_var(--titlebar-h,0px))] w-56 shrink-0 flex-col border-r-0 pt-6">
@@ -223,7 +229,9 @@ export function Sidebar() {
         {navGroups.map((group) => (
           <NavGroupView key={group.title} group={group} isBoss={isBoss} />
         ))}
-        <NavLink item={{ href: "/settings", label: "系统设置", icon: Settings }} />
+        {canManageSettings ? (
+          <NavLink item={{ href: "/settings", label: "系统设置", icon: Settings }} />
+        ) : null}
       </nav>
 
       {/* 帮助中心：与业务模块分开，固定侧边栏底部，全员可见 */}

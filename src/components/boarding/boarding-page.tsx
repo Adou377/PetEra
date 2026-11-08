@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Home, CalendarRange, History, Plus, Dog } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
+import { ListPageHeader, ListPageShell, ListPageToolbar } from "@/components/layout/list-page";
 import { CageBoard, CageManageDialog } from "./cage-board";
 import { WeeklyCalendar } from "./weekly-calendar";
 import { RecordsTab } from "./records-tab";
@@ -16,45 +17,47 @@ export function BoardingPage() {
   const [refreshKey, setRefreshKey] = useState(0);
 
   return (
-    <div className="space-y-6">
-      <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <TabsList stretch="responsive">
-            <TabsTrigger value="board">
-              <Home className="h-3.5 w-3.5" />
-              笼位看板
-            </TabsTrigger>
-            <TabsTrigger value="weekly">
-              <CalendarRange className="h-3.5 w-3.5" />
-              周占用
-            </TabsTrigger>
-            <TabsTrigger value="records">
-              <History className="h-3.5 w-3.5" />
-              寄养记录
-            </TabsTrigger>
-          </TabsList>
+    <ListPageShell>
+      <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="min-h-0 flex-1">
+        <ListPageHeader>
+          <ListPageToolbar>
+            <TabsList stretch="responsive">
+              <TabsTrigger value="board">
+                <Home className="h-3.5 w-3.5" />
+                笼位看板
+              </TabsTrigger>
+              <TabsTrigger value="weekly">
+                <CalendarRange className="h-3.5 w-3.5" />
+                周占用
+              </TabsTrigger>
+              <TabsTrigger value="records">
+                <History className="h-3.5 w-3.5" />
+                寄养记录
+              </TabsTrigger>
+            </TabsList>
 
-          {tab === "board" && (
-            <div className="flex items-center justify-end gap-2">
-              <Button onClick={() => setManageOpen(true)}>
-                <Plus className="h-4 w-4" />
-                新增笼位
-              </Button>
-              <Button onClick={() => setCheckInOpen(true)}>
-                <Dog className="h-4 w-4" />
-                入住登记
-              </Button>
-            </div>
-          )}
-        </div>
+            {tab === "board" && (
+              <div className="flex items-center justify-end gap-2">
+                <Button onClick={() => setManageOpen(true)}>
+                  <Plus className="h-4 w-4" />
+                  新增笼位
+                </Button>
+                <Button onClick={() => setCheckInOpen(true)}>
+                  <Dog className="h-4 w-4" />
+                  入住登记
+                </Button>
+              </div>
+            )}
+          </ListPageToolbar>
+        </ListPageHeader>
 
-        <TabsContent value="board" className="mt-4">
+        <TabsContent value="board" className="mt-4 min-h-0 flex-1 overflow-y-auto">
           <CageBoard refreshKey={refreshKey} onCreateCage={() => setManageOpen(true)} />
         </TabsContent>
-        <TabsContent value="weekly" className="mt-4">
+        <TabsContent value="weekly" className="mt-4 min-h-0 flex-1 overflow-y-auto">
           <WeeklyCalendar />
         </TabsContent>
-        <TabsContent value="records" className="mt-4">
+        <TabsContent value="records" className="mt-4 flex min-h-0 flex-1 flex-col">
           <RecordsTab />
         </TabsContent>
       </Tabs>
@@ -75,6 +78,6 @@ export function BoardingPage() {
           setRefreshKey((k) => k + 1);
         }}
       />
-    </div>
+    </ListPageShell>
   );
 }

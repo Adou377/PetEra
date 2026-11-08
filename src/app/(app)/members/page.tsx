@@ -9,6 +9,12 @@ import { MemberDetailSheet } from "@/components/members/member-detail-sheet";
 import { NewMemberDialog } from "@/components/members/new-member-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+import {
+  DataTableBody,
+  DataTableShell,
+  DataTableState,
+  ListPageShell,
+} from "@/components/layout/list-page";
 
 export default function MembersPage() {
   const { data: members, loading, error, reload } = useBackend(() => listMembers(), []);
@@ -21,17 +27,27 @@ export default function MembersPage() {
   }, [reload]);
 
   return (
-    <div className="space-y-6">
+    <ListPageShell>
       {loading && !members ? (
-        <Skeleton className="h-64 w-full" />
+        <DataTableShell>
+          <DataTableBody>
+            <DataTableState>
+              <Skeleton className="h-64 w-full max-w-md" />
+            </DataTableState>
+          </DataTableBody>
+        </DataTableShell>
       ) : error && !members ? (
-        <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border bg-card py-16 text-body text-muted-foreground">
-          <p>会员列表加载失败：{error}</p>
-          <Button variant="outline" size="sm" onClick={reload}>
-            <RotateCcw className="h-4 w-4" />
-            重试
-          </Button>
-        </div>
+        <DataTableShell>
+          <DataTableBody>
+            <DataTableState>
+              <p>会员列表加载失败：{error}</p>
+              <Button variant="outline" size="sm" onClick={reload}>
+                <RotateCcw className="h-4 w-4" />
+                重试
+              </Button>
+            </DataTableState>
+          </DataTableBody>
+        </DataTableShell>
       ) : (
         <>
           <MemberList initialMembers={members ?? []} />
@@ -39,6 +55,6 @@ export default function MembersPage() {
           <NewMemberDialog />
         </>
       )}
-    </div>
+    </ListPageShell>
   );
 }

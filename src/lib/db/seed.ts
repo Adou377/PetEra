@@ -19,8 +19,6 @@ export async function seedCoreData(db: DB) {
       storeName: "宠纪宠物店",
       phone: "010-88886666",
       businessHours: "09:00 - 21:00",
-      pointsPerYuan: 1,
-      pointsValidMonths: 12,
       boardingDefaultDeposit: 200,
     },
   });
@@ -150,8 +148,6 @@ export async function seedDemoData(db: DB) {
             retailPrice: 39,
             stock: 60,
             warningThreshold: 15,
-            allowPointsRedeem: true,
-            pointsCost: 300,
           },
           {
             name: "磨牙棒",
@@ -162,23 +158,26 @@ export async function seedDemoData(db: DB) {
             retailPrice: 25,
             stock: 30,
             warningThreshold: 8,
-            allowPointsRedeem: true,
-            pointsCost: 200,
           },
         ],
       },
     },
   });
 
-  // 会员（含成长值与积分批次）
+  // 会员（含储值余额）
   const now = new Date();
-  // 会员A：金卡（成长值 2300）
+  const expiresAt = new Date(now.getTime());
+  expiresAt.setMonth(expiresAt.getMonth() + 12);
+  // 会员A：金卡（单笔充值 ¥2000 达标，当前余额 ¥500）
   const memberGold = await db.member.create({
     data: {
       name: "张女士",
       phone: "13912345678",
       wechat: "zhang_pet",
-      growthValue: 2300,
+      memberLevel: "GOLD",
+      memberExpiresAt: expiresAt,
+      lastRechargeAt: new Date(now.getTime() - 340 * 24 * 60 * 60 * 1000),
+      accumulatedDiscount: 60,
       balance: 500,
       gender: "FEMALE",
       birthday: new Date(1990, 5, 15),
@@ -222,101 +221,38 @@ export async function seedDemoData(db: DB) {
     },
   });
 
-  // 积分批次：3 批（含 1 批 20 天后到期）
-  const batchA = await db.pointsBatch.create({
-    data: {
-      memberId: memberGold.id,
-      totalPoints: 1500,
-      remainingPoints: 1500,
-      expiresAt: new Date(now.getTime() + 20 * 24 * 60 * 60 * 1000), // 20 天后到期
-      sourceRef: "消费返积分",
-      createdAt: new Date(now.getTime() - 340 * 24 * 60 * 60 * 1000),
-    },
-  });
-  const batchB = await db.pointsBatch.create({
-    data: {
-      memberId: memberGold.id,
-      totalPoints: 800,
-      remainingPoints: 800,
-      expiresAt: new Date(now.getTime() + 180 * 24 * 60 * 60 * 1000),
-      sourceRef: "消费返积分",
-      createdAt: new Date(now.getTime() - 200 * 24 * 60 * 60 * 1000),
-    },
-  });
-  const batchC = await db.pointsBatch.create({
-    data: {
-      memberId: memberGold.id,
-      totalPoints: 400,
-      remainingPoints: 400,
-      expiresAt: new Date(now.getTime() + 300 * 24 * 60 * 60 * 1000),
-      sourceRef: "消费返积分",
-      createdAt: new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000),
-    },
-  });
-
-  // 成长值/积分日志
-  await db.growthLog.createMany({
+  // 余额流水（替代成长值流水）
+  await db.balanceLog.createMany({
     data: [
       {
         memberId: memberGold.id,
-        type: "EARN",
-        amount: 2000,
-        balanceAfter: 2000,
-        source: "STORAGE",
-        sourceId: "ST202601",
-        remark: "储值 2000 元",
+        type: "RECHARGE",
+        amount: 200000,
+        giftAmount: 0,
+        balanceAfter: 200000,
+        remark: "储值 2000 元（金卡）",
         createdAt: new Date(now.getTime() - 340 * 24 * 60 * 60 * 1000),
       },
       {
         memberId: memberGold.id,
-        type: "EARN",
-        amount: 300,
-        balanceAfter: 2300,
-        source: "ORDER",
-        remark: "洗护消费 300 元",
+        type: "CONSUME",
+        amount: -150000,
+        giftAmount: 0,
+        balanceAfter: 50000,
+        remark: "洗护消费 1500 元",
         createdAt: new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000),
       },
     ],
   });
-  await db.pointsLog.createMany({
-    data: [
-      {
-        memberId: memberGold.id,
-        type: "EARN",
-        amount: 1500,
-        balanceAfter: 1500,
-        batchId: batchA.id,
-        remark: "消费返积分",
-        createdAt: new Date(now.getTime() - 340 * 24 * 60 * 60 * 1000),
-      },
-      {
-        memberId: memberGold.id,
-        type: "EARN",
-        amount: 800,
-        balanceAfter: 2300,
-        batchId: batchB.id,
-        remark: "消费返积分",
-        createdAt: new Date(now.getTime() - 200 * 24 * 60 * 60 * 1000),
-      },
-      {
-        memberId: memberGold.id,
-        type: "EARN",
-        amount: 400,
-        balanceAfter: 2700,
-        batchId: batchC.id,
-        remark: "消费返积分",
-        createdAt: new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000),
-      },
-    ],
-  });
-
-  // 会员B：接近银卡（成长值 450）
+  // 会员B：未达标银卡门槛（曾充值 ¥450，余额已用完）
   const memberSilver = await db.member.create({
     data: {
       name: "李先生",
       phone: "13987654321",
       wechat: "li_pet",
-      growthValue: 450,
+      memberLevel: "NORMAL",
+      memberExpiresAt: null,
+      lastRechargeAt: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000),
       balance: 0,
       gender: "MALE",
       pets: {
@@ -333,37 +269,27 @@ export async function seedDemoData(db: DB) {
       },
     },
   });
-  await db.growthLog.create({
-    data: {
-      memberId: memberSilver.id,
-      type: "EARN",
-      amount: 450,
-      balanceAfter: 450,
-      source: "ORDER",
-      remark: "洗护 + 商品消费 450 元",
-      createdAt: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000),
-    },
-  });
-  const batchSilver = await db.pointsBatch.create({
-    data: {
-      memberId: memberSilver.id,
-      totalPoints: 450,
-      remainingPoints: 450,
-      expiresAt: new Date(now.getTime() + 330 * 24 * 60 * 60 * 1000),
-      sourceRef: "消费返积分",
-      createdAt: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000),
-    },
-  });
-  await db.pointsLog.create({
-    data: {
-      memberId: memberSilver.id,
-      type: "EARN",
-      amount: 450,
-      balanceAfter: 450,
-      batchId: batchSilver.id,
-      remark: "消费返积分",
-      createdAt: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000),
-    },
+  await db.balanceLog.createMany({
+    data: [
+      {
+        memberId: memberSilver.id,
+        type: "RECHARGE",
+        amount: 45000,
+        giftAmount: 0,
+        balanceAfter: 45000,
+        remark: "储值 450 元",
+        createdAt: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000),
+      },
+      {
+        memberId: memberSilver.id,
+        type: "CONSUME",
+        amount: -45000,
+        giftAmount: 0,
+        balanceAfter: 0,
+        remark: "洗护 + 商品消费 450 元",
+        createdAt: new Date(now.getTime() - 20 * 24 * 60 * 60 * 1000),
+      },
+    ],
   });
 
   // 已支付订单 + 混合支付（注册制下无预置员工，staffId 留空可空兼容）
@@ -534,7 +460,6 @@ export async function seedDemoData(db: DB) {
 
   console.log("✅ 示例数据写入完成");
   console.log("   🐾 会员：张女士（金卡 2300）、李先生（450）");
-  console.log("   🛍 积分兑换商品已配置");
   console.log(`   🧾 订单：${order.orderNo}（混合支付）`);
   console.log("   📦 套餐：洗澡 10 次卡 + 新宠到家礼包（张女士已购）");
 }

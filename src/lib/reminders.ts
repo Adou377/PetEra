@@ -1,11 +1,11 @@
 // 智能提醒引擎（P0-T4）— server-only，仅服务端可调用
-// 幂等扫描四类来源（会员生日 / 疫苗到期 / 寄养到期 / 库存预警），
+// 幂等扫描五类来源（会员生日 / 疫苗到期 / 寄养到期 / 库存预警 / 会员权益到期），
 // 按 refKey（type:refId[:年度]）upsert PENDING；同一事项未处理不重复生成，
 // 处理后（DONE/DISMISSED）不再重新生成（生日类跨年度因 refKey 含年份可再生成）。
-// 写法参考 src/lib/points-expire.ts。
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
+import { getLevelByKey, resolveLevels } from "@/lib/member-level";
 import type { Tx } from "@/lib/ledger";
 
 export type ScanRemindersResult = {
@@ -58,7 +58,8 @@ async function createIfAbsent(
       | "BIRTHDAY"
       | "VACCINE"
       | "BOARDING_EXPIRY"
-      | "STOCK_LOW";
+      | "STOCK_LOW"
+      | "MEMBER_EXPIRY";
     memberId?: string | null;
     petId?: string | null;
     productId?: string | null;
@@ -190,7 +191,41 @@ export async function scanReminders(
       if (ok) created++;
     }
 
-    // 5. 库存恢复自动处理：PENDING 库存预警对应商品已回升（或下架/删除）→ DONE
+    // 5. 会员权益到期：到期日 ∈ [今天, 今天+memberExpiryReminderDays]
+    //    去重键 = 会员 + 到期日（同一会员同一到期日仅生成一次）
+    const reminderDays = settings?.memberExpiryReminderDays ?? 30;
+    const levels = resolveLevels(settings?.memberLevelConfig);
+    const expiringMembers = await tx.member.findMany({
+      where: { memberExpiresAt: { not: null } },
+      select: {
+        id: true,
+        name: true,
+        memberLevel: true,
+        memberExpiresAt: true,
+        balance: true,
+      },
+    });
+    for (const m of expiringMembers) {
+      if (!m.memberExpiresAt) continue;
+      if (!withinDays(m.memberExpiresAt, now, 0, reminderDays)) continue;
+      const due = startOfDay(m.memberExpiresAt);
+      const level = getLevelByKey(m.memberLevel, levels);
+      const days = dayDiff(now, due);
+      const renewCents = settings?.renewRequireLevelThreshold
+        ? level.renewThreshold
+        : level.rechargeThreshold;
+      const ok = await createIfAbsent(tx, {
+        refKey: `MEMBER_EXPIRY:${m.id}:${due.getFullYear()}${String(due.getMonth() + 1).padStart(2, "0")}${String(due.getDate()).padStart(2, "0")}`,
+        type: "MEMBER_EXPIRY",
+        memberId: m.id,
+        title: `会员即将到期：${m.name}（${level.label}）`,
+        detail: `到期日 ${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, "0")}-${String(due.getDate()).padStart(2, "0")} · 当前余额 ¥${Number(m.balance).toFixed(2)} · 本次充值 ¥${(renewCents / 100).toFixed(2)} 可保级/开通${level.label}${days === 0 ? " · 今天到期" : ` · 还有 ${days} 天`}`,
+        dueAt: due,
+      });
+      if (ok) created++;
+    }
+
+    // 6. 库存恢复自动处理：PENDING 库存预警对应商品已回升（或下架/删除）→ DONE
     let resolved = 0;
     const pendingStock = await tx.reminder.findMany({
       where: { type: "STOCK_LOW", status: "PENDING" },

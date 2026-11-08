@@ -29,3 +29,20 @@ export function restoreBackup(input: RestoreBackupInput): Promise<StorageOpResul
 export function openDataDir(): Promise<StorageOpResult> {
   return invoke<StorageOpResult>(Channel.storageOpenDir);
 }
+
+export function openBackupDir(): Promise<StorageOpResult> {
+  return invoke<StorageOpResult>(Channel.storageOpenBackupDir);
+}
+
+/** 打开系统目录选择框并保存新的备份目录（校验失败不会保存） */
+export function chooseBackupDir(currentDir?: string): Promise<StorageOpResult> {
+  return invoke<StorageOpResult>(
+    Channel.storageChooseBackupDir,
+    currentDir ? { currentDir } : undefined
+  );
+}
+
+/** 恢复默认备份目录；自定义目录中的旧备份不迁移、不删除 */
+export function resetBackupDir(): Promise<StorageOpResult> {
+  return invoke<StorageOpResult>(Channel.storageResetBackupDir);
+}

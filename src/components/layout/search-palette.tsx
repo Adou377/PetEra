@@ -6,6 +6,7 @@ import { Search, User, Receipt, Package } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { globalSearch } from "@/app/(app)/search/actions";
 import type { SearchResults } from "@/app/(app)/search/actions";
+import { guardNavigate } from "@/lib/navigation-guard";
 import { cn } from "@/lib/utils";
 
 type Category = "members" | "orders" | "products";
@@ -105,7 +106,8 @@ function SearchBody({ onClose }: { onClose: () => void }) {
   const select = (item: FlatItem | undefined) => {
     if (!item) return;
     onClose();
-    router.push(item.href);
+    // 设置页有未保存修改时，程序化跳转同样先走保存/放弃确认
+    guardNavigate(item.href, (href) => router.push(href));
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {

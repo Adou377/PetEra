@@ -30,8 +30,6 @@ export type ProductView = {
   retailPrice: number;
   stock: number;
   warningThreshold: number;
-  allowPointsRedeem: boolean;
-  pointsCost: number | null;
   status: "ON_SALE" | "OFF_SALE";
   // P0-4：多规格（为空表示无规格商品）
   skus: ProductSkuView[];
@@ -105,8 +103,6 @@ export type CreateProductInput = {
   retailPrice: number;
   stock: number;
   warningThreshold: number;
-  allowPointsRedeem: boolean;
-  pointsCost?: number | null;
   // P0-4：多规格；有规格时商品价格/库存由规格汇总
   skus?: CreateSkuInput[];
 };
@@ -228,5 +224,4 @@ export type StockLogView = {
   skuName: string | null;
   createdAt: string;
   orderNo: string | null;
-  redemptionNo: string | null;
 };

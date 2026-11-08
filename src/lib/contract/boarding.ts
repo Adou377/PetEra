@@ -146,6 +146,8 @@ export type PreviewBoardingFeeData = {
   depositUsedCents: number;
   balanceRefundCents: number;
   payableCents: number;
+  // P2：会员寄养折扣金额（分）
+  memberDiscountCents: number;
 };
 
 export type PreviewBoardingFeeResult =

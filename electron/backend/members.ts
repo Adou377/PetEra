@@ -2,9 +2,13 @@
 // 鉴权由 dispatcher 注入的 ctx 承担；输出统一 toSerializable（DateTime→ISO、Decimal→number）。
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { addBalance } from "@/lib/ledger";
-import { deriveLevel } from "@/lib/member-level";
-import { availablePoints } from "@/lib/points";
+import {
+  addBalance,
+  previewRefundMemberCard,
+  refundMemberCard,
+  resolveMemberBenefit,
+} from "@/lib/ledger";
+import { getLevelByKey, nextLevelInfo, resolveLevels } from "@/lib/member-level";
 import { toSerializable } from "./serialize";
 import type { Ctx } from "../src/ipc";
 import type {
@@ -20,6 +24,9 @@ import type {
   VaccineInput,
   DewormInput,
   RecordResult,
+  CardRefundPreviewResult,
+  RefundCardInput,
+  RefundCardResult,
 } from "@/lib/contract/members";
 
 const createMemberSchema = z.object({
@@ -98,62 +105,111 @@ export async function updateMember(args: UpdateMemberInput, _ctx: Ctx): Promise<
 }
 
 export async function listMembers(_args: unknown, _ctx: Ctx): Promise<MemberListItem[]> {
-  const members = await prisma.member.findMany({
-    orderBy: { createdAt: "desc" },
-    include: {
-      pets: true,
-      pointsBatches: {
-        where: { remainingPoints: { gt: 0 } },
-        select: { id: true, remainingPoints: true, expiresAt: true },
+  const [members, settings] = await Promise.all([
+    prisma.member.findMany({
+      orderBy: { createdAt: "desc" },
+      include: {
+        pets: true,
       },
-    },
-  });
+    }),
+    prisma.storeSettings.findUnique({ where: { id: 1 } }),
+  ]);
 
-  // 序列化：Decimal/Date 转纯 JSON，并附加等级与可用积分（原服务端 page.tsx 逻辑前移）
-  return members.map((m) => ({
-    id: m.id,
-    name: m.name,
-    phone: m.phone,
-    wechat: m.wechat,
-    remark: m.remark,
-    growthValue: m.growthValue,
-    balance: Number(m.balance),
-    level: deriveLevel(m.growthValue).key,
-    levelLabel: deriveLevel(m.growthValue).label,
-    petCount: m.pets.length,
-    availablePoints: availablePoints(m.pointsBatches),
-    createdAt: m.createdAt.toISOString(),
-  }));
+  // 序列化：Decimal/Date 转纯 JSON，并附加等级与权益状态
+  const levels = resolveLevels(settings?.memberLevelConfig);
+  return members.map((m) => {
+    const benefit = resolveMemberBenefit(m, settings);
+    return {
+      id: m.id,
+      name: m.name,
+      phone: m.phone,
+      wechat: m.wechat,
+      remark: m.remark,
+      memberLevel: m.memberLevel,
+      levelLabel: getLevelByKey(m.memberLevel, levels).label,
+      memberExpiresAt: m.memberExpiresAt ? m.memberExpiresAt.toISOString() : null,
+      benefitStatus: benefit.status,
+      benefitReason: benefit.reason,
+      balance: Number(m.balance),
+      giftBalance: Number(m.giftBalance),
+      accumulatedDiscount: Number(m.accumulatedDiscount),
+      petCount: m.pets.length,
+      createdAt: m.createdAt.toISOString(),
+    };
+  });
 }
 
 export async function getMemberDetail(args: { memberId: string }, _ctx: Ctx): Promise<MemberDetail> {
-  const row = await prisma.member.findUnique({
-    where: { id: args?.memberId },
-    include: {
-      pets: {
-        include: {
-          vaccines: { orderBy: { vaccineDate: "desc" } },
-          dewormRecords: { orderBy: { dewormDate: "desc" } },
+  const [row, settings] = await Promise.all([
+    prisma.member.findUnique({
+      where: { id: args?.memberId },
+      include: {
+        pets: {
+          include: {
+            vaccines: { orderBy: { vaccineDate: "desc" } },
+            dewormRecords: { orderBy: { dewormDate: "desc" } },
+          },
+          orderBy: { createdAt: "asc" },
         },
-        orderBy: { createdAt: "asc" },
+        balanceLogs: {
+          orderBy: { createdAt: "desc" },
+        },
+        orders: {
+          orderBy: { createdAt: "desc" },
+          take: 5,
+        },
       },
-      pointsBatches: {
-        orderBy: { expiresAt: "asc" },
-      },
-      growthLogs: {
-        orderBy: { createdAt: "desc" },
-      },
-      pointsLogs: {
-        orderBy: { createdAt: "desc" },
-      },
-      orders: {
-        orderBy: { createdAt: "desc" },
-        take: 5,
-      },
-    },
-  });
+    }),
+    prisma.storeSettings.findUnique({ where: { id: 1 } }),
+  ]);
   if (!row) throw new Error("会员不存在");
-  return toSerializable(row) as unknown as MemberDetail;
+  const benefit = resolveMemberBenefit(row, settings);
+  const levels = resolveLevels(settings?.memberLevelConfig);
+  const level = getLevelByKey(row.memberLevel, levels);
+  const { nextLevel } = nextLevelInfo(row.memberLevel, levels);
+  // 不返回技术字段，只透出契约所需数据
+  const {
+    memberLevel,
+    memberExpiresAt,
+    lastRechargeAt,
+    balance,
+    giftBalance,
+    accumulatedDiscount,
+    ...rest
+  } = row;
+  return {
+    ...toSerializable(rest),
+    memberLevel,
+    levelLabel: level.label,
+    level: {
+      key: level.key,
+      label: level.label,
+      rechargeThreshold: level.rechargeThreshold,
+      renewThreshold: level.renewThreshold,
+      serviceDiscount: level.serviceDiscount,
+      productDiscount: level.productDiscount,
+      boardingDiscount: level.boardingDiscount,
+    },
+    nextLevel: nextLevel
+      ? {
+          key: nextLevel.key,
+          label: nextLevel.label,
+          rechargeThreshold: nextLevel.rechargeThreshold,
+          renewThreshold: nextLevel.renewThreshold,
+          serviceDiscount: nextLevel.serviceDiscount,
+          productDiscount: nextLevel.productDiscount,
+          boardingDiscount: nextLevel.boardingDiscount,
+        }
+      : null,
+    renewRequireLevelThreshold: settings?.renewRequireLevelThreshold ?? false,
+    memberExpiresAt,
+    lastRechargeAt,
+    balance: Number(balance),
+    giftBalance: Number(giftBalance),
+    accumulatedDiscount: Number(accumulatedDiscount),
+    benefitStatus: benefit.status,
+    benefitReason: benefit.reason,
+  } as unknown as MemberDetail;
 }
 
 const createPetSchema = z.object({
@@ -196,17 +252,18 @@ export async function createPet(args: CreatePetInput, _ctx: Ctx): Promise<Create
   }
 }
 
-// ============ 储值（设计文档 §2.3 路径A：储值 1:1 计成长值，不送积分） ============
+// ============ 储值（储值即会员：按单笔本金评级 / 顺延到期日） ============
 
 const addBalanceSchema = z.object({
   memberId: z.string().min(1),
   amountCents: z.number().int().positive("储值金额必须大于 0"),
+  giftCents: z.number().int().nonnegative().optional(),
   remark: z.string().max(100).optional(),
 });
 
 export async function addBalanceAction(args: AddBalanceInput, ctx: Ctx): Promise<AddBalanceResult> {
   if (!ctx.userId) return { ok: false, error: "未登录" };
-  // 仅老板可操作储值（信道注册时以 role: BOSS 拦截，此处兜底）
+  // 仅老板可操作储值（信道注册时以 permission: member.balance 拦截，此处兜底）
 
   const parsed = addBalanceSchema.safeParse(args);
   if (!parsed.success) {
@@ -218,15 +275,56 @@ export async function addBalanceAction(args: AddBalanceInput, ctx: Ctx): Promise
       memberId: parsed.data.memberId,
       staffId: ctx.userId,
       amountCents: parsed.data.amountCents,
+      giftCents: parsed.data.giftCents,
       remark: parsed.data.remark,
     });
-    return {
-      ok: true,
-      newBalance: result.newBalance,
-      newGrowth: result.newGrowth,
-    };
+    return { ok: true, ...result };
   } catch (e) {
     return { ok: false, error: (e as Error).message || "储值失败" };
+  }
+}
+
+// ============ 退卡 ============
+
+const refundCardSchema = z.object({
+  memberId: z.string().min(1),
+  refundMethod: z.enum(["CASH", "WECHAT", "ALIPAY"]),
+  remark: z.string().max(200).optional(),
+});
+
+export async function previewRefundCard(
+  args: { memberId: string },
+  ctx: Ctx
+): Promise<CardRefundPreviewResult> {
+  if (!ctx.userId) return { ok: false, error: "未登录" };
+  if (!args?.memberId) return { ok: false, error: "缺少会员 ID" };
+  try {
+    const data = await previewRefundMemberCard(args.memberId);
+    return { ok: true, data };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message || "退卡预览失败" };
+  }
+}
+
+export async function refundCard(
+  args: RefundCardInput,
+  ctx: Ctx
+): Promise<RefundCardResult> {
+  if (!ctx.userId) return { ok: false, error: "未登录" };
+  const parsed = refundCardSchema.safeParse(args);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
+  }
+  try {
+    const result = await refundMemberCard({
+      memberId: parsed.data.memberId,
+      refundMethod: parsed.data.refundMethod,
+      staffId: ctx.userId,
+      remark: parsed.data.remark,
+    });
+    return { ok: true, ...result };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message || "退卡失败" };
   }
 }
 

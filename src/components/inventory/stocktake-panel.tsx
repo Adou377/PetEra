@@ -6,7 +6,13 @@ import { ClipboardList, Plus, FileUp, CheckCircle2, XCircle, Eye } from "lucide-
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Pagination } from "@/components/ui/pagination";
+import { Pagination, usePageSize } from "@/components/ui/pagination";
+import {
+  DataTableBody,
+  DataTableFooter,
+  DataTableShell,
+  DataTableState,
+} from "@/components/layout/list-page";
 import { PromptDialog } from "@/components/ui/prompt-dialog";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -27,8 +33,6 @@ const statusBadge: Record<string, { text: string; cls: string }> = {
   CANCELLED: { text: "已取消", cls: "bg-muted text-muted-foreground" },
 };
 
-const PAGE_SIZE = 20;
-
 export function StocktakePanel({
   open,
   onOpenChange,
@@ -41,6 +45,7 @@ export function StocktakePanel({
   const [list, setList] = useState<StocktakeView[] | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize();
   const [detail, setDetail] = useState<StocktakeDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -49,11 +54,11 @@ export function StocktakePanel({
   const loadList = useCallback(() => {
     startTransition(async () => {
       const data = await listStocktakes({
-        skip: (page - 1) * PAGE_SIZE,
-        take: PAGE_SIZE,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
       });
       // 页码越界自动收敛
-      const lastPage = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
+      const lastPage = Math.max(1, Math.ceil(data.total / pageSize));
       if (page > lastPage) {
         setPage(lastPage);
         return;
@@ -61,7 +66,7 @@ export function StocktakePanel({
       setList(data.stocktakes);
       setTotal(data.total);
     });
-  }, [page]);
+  }, [page, pageSize]);
 
   useEffect(() => {
     if (open) loadList();
@@ -177,23 +182,23 @@ export function StocktakePanel({
               库存盘点
             </SheetTitle>
           </SheetHeader>
-          <div className="space-y-3 p-6">
-            <div className="flex justify-end">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 p-6">
+            <div className="flex shrink-0 justify-end">
               <Button size="sm" onClick={() => setCreateOpen(true)}>
                 <Plus className="h-3.5 w-3.5" />
                 新建盘点单
               </Button>
             </div>
 
-            {list === null ? (
-              <div className="text-caption text-muted-foreground">加载中…</div>
-            ) : list.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border py-12 text-center text-caption text-muted-foreground">
-                暂无盘点单，点击右上角新建
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {list.map((s) => {
+            <DataTableShell>
+              <DataTableBody>
+                {list === null ? (
+                  <DataTableState>加载中…</DataTableState>
+                ) : list.length === 0 ? (
+                  <DataTableState>暂无盘点单，点击右上角新建</DataTableState>
+                ) : (
+                  <div className="flex flex-col gap-2 p-3">
+                    {list.map((s) => {
                   const st = statusBadge[s.status];
                   const hasDiff = s.gainQty + s.lossQty > 0;
                   return (
@@ -240,15 +245,21 @@ export function StocktakePanel({
                     </div>
                   );
                 })}
-              </div>
-            )}
-            <Pagination
-              page={page}
-              pageSize={PAGE_SIZE}
-              total={total}
-              unit="张盘点单"
-              onPageChange={setPage}
-            />
+                  </div>
+                )}
+              </DataTableBody>
+
+              <DataTableFooter>
+                <Pagination
+                  page={page}
+                  pageSize={pageSize}
+                  total={total}
+                  unit="张盘点单"
+                  onPageChange={setPage}
+                  onPageSizeChange={setPageSize}
+                />
+              </DataTableFooter>
+            </DataTableShell>
           </div>
         </SheetContent>
       </Sheet>
@@ -259,12 +270,12 @@ export function StocktakePanel({
           <SheetHeader className="border-b border-border/60 px-6 py-4">
             <SheetTitle>盘点详情 · {detail?.stocktakeNo}</SheetTitle>
           </SheetHeader>
-          <div className="space-y-4 p-6">
+          <div className="flex min-h-0 flex-1 flex-col gap-4 p-6">
             {loadingDetail ? (
               <div className="text-caption text-muted-foreground">加载中…</div>
             ) : detail ? (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Badge className={cn("rounded-md", statusBadge[detail.status].cls)}>
                       {statusBadge[detail.status].text}
@@ -304,11 +315,12 @@ export function StocktakePanel({
                   )}
                 </div>
 
-                <div className="text-caption text-muted-foreground">
+                <div className="shrink-0 text-caption text-muted-foreground">
                   CSV 格式：第一列条码、第二列实盘数（如 6901234567890,12），示例见各商品条码
                 </div>
 
-                <div className="overflow-x-auto rounded-2xl border border-border/60">
+                <DataTableShell>
+                  <DataTableBody>
                   <table className="w-full text-left">
                     <thead>
                       <tr className="border-b border-border/60 bg-muted/40">
@@ -364,7 +376,8 @@ export function StocktakePanel({
                       })}
                     </tbody>
                   </table>
-                </div>
+                  </DataTableBody>
+                </DataTableShell>
               </>
             ) : null}
           </div>

@@ -3,16 +3,19 @@
 // 数据存储：本地 SQLite 路径/大小、打开数据目录、备份与恢复。
 // 全部为本地文件操作，不依赖网络。
 import { useEffect, useState } from "react";
-import { Database, Download, FolderOpen, HardDrive, RotateCcw, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  AlertTriangle,
+  Database,
+  Download,
+  FolderCog,
+  FolderOpen,
+  HardDrive,
+  RefreshCw,
+  RotateCcw,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { SettingsSection } from "@/components/settings/settings-form";
 import { toast } from "sonner";
 import {
   getStorageInfo,
@@ -20,6 +23,9 @@ import {
   createBackup,
   restoreBackup,
   openDataDir,
+  openBackupDir,
+  chooseBackupDir,
+  resetBackupDir,
 } from "@/lib/storage/actions";
 import type { StorageInfo, BackupEntry } from "@/lib/storage/actions";
 
@@ -40,26 +46,112 @@ function formatTime(iso: string | null): string {
 
 export function StoragePanel() {
   const [info, setInfo] = useState<StorageInfo | null>(null);
+  const [infoError, setInfoError] = useState<string | null>(null);
+  const [loadingInfo, setLoadingInfo] = useState(true);
   const [backups, setBackups] = useState<BackupEntry[]>([]);
+  const [backupsError, setBackupsError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<BackupEntry | null>(null);
+  const [dirIssue, setDirIssue] = useState<string | null>(null);
+  const [dirPending, setDirPending] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
 
   const reload = () => {
-    getStorageInfo()
-      .then(setInfo)
-      .catch(() => setInfo(null));
-    listBackups()
-      .then(setBackups)
-      .catch(() => setBackups([]));
+    setLoadingInfo(true);
+    setInfoError(null);
+    setBackupsError(null);
+    setReloadToken((token) => token + 1);
   };
 
   useEffect(() => {
-    reload();
-  }, []);
+    let cancelled = false;
+    getStorageInfo()
+      .then((next) => {
+        if (!cancelled) {
+          setInfo(next);
+          // 目录恢复可用后自动收起"目录不存在"的提示
+          if (next.backupDirExists) setDirIssue(null);
+        }
+      })
+      .catch((reason: unknown) => {
+        // 失败时保留空态提示与重试，不再停留在永久骨架屏
+        if (!cancelled) {
+          setInfoError(
+            reason instanceof Error && reason.message ? reason.message : "数据库信息读取失败"
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingInfo(false);
+      });
+    listBackups()
+      .then((rows) => {
+        if (!cancelled) setBackups(rows);
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) {
+          setBackups([]);
+          setBackupsError(
+            reason instanceof Error && reason.message ? reason.message : "备份列表读取失败"
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadToken]);
 
   const openDir = async () => {
     const r = await openDataDir();
     if (!r.ok) toast.error(r.error);
+  };
+
+  const openBackup = async () => {
+    const r = await openBackupDir();
+    if (r.ok) {
+      setDirIssue(null);
+      return;
+    }
+    if (r.code === "NOT_FOUND") {
+      // 不静默失败：在页面上给出重新选择 / 使用默认目录的出口
+      setDirIssue(r.error);
+      reload();
+      return;
+    }
+    toast.error(r.error);
+  };
+
+  const chooseDir = async () => {
+    setDirPending(true);
+    try {
+      const r = await chooseBackupDir(info?.backupDir);
+      if (r.ok) {
+        setDirIssue(null);
+        toast.success(r.message ?? "备份目录已更新");
+        reload();
+      } else if (r.code !== "CANCELED") {
+        // 校验失败由主进程承担，未写入设置；这里只提示
+        toast.error(r.error);
+      }
+    } finally {
+      setDirPending(false);
+    }
+  };
+
+  const useDefaultDir = async () => {
+    setDirPending(true);
+    try {
+      const r = await resetBackupDir();
+      if (r.ok) {
+        setDirIssue(null);
+        toast.success(r.message ?? "已恢复默认备份目录");
+        reload();
+      } else {
+        toast.error(r.error);
+      }
+    } finally {
+      setDirPending(false);
+    }
   };
 
   const backupNow = async () => {
@@ -94,12 +186,41 @@ export function StoragePanel() {
     }
   };
 
-  if (!info) {
-    return <div className="h-48 animate-pulse rounded-xl bg-card ring-1 ring-foreground/10" />;
+  if (loadingInfo) {
+    return (
+      <SettingsSection>
+        <div className="space-y-4" aria-busy="true">
+          <div className="h-40 animate-pulse rounded-xl bg-card ring-1 ring-foreground/10" />
+          <div className="h-24 animate-pulse rounded-xl bg-card ring-1 ring-foreground/10" />
+        </div>
+      </SettingsSection>
+    );
+  }
+
+  if (infoError || !info) {
+    return (
+      <SettingsSection>
+        <div className="rounded-xl bg-card p-6 ring-1 ring-foreground/10">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+            <div className="min-w-0 space-y-1">
+              <div className="text-body font-medium">数据库信息读取失败</div>
+              <p className="text-caption leading-relaxed text-muted-foreground">
+                {infoError ?? "暂时无法读取本地数据库信息，请重试。"}
+              </p>
+            </div>
+          </div>
+          <Button variant="outline" size="sm" className="mt-4" onClick={reload}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            重试
+          </Button>
+        </div>
+      </SettingsSection>
+    );
   }
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <SettingsSection>
       <div className="rounded-xl bg-card p-6 ring-1 ring-foreground/10">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
@@ -108,7 +229,7 @@ export function StoragePanel() {
               本地数据库
             </div>
             <p className="mt-1 text-caption text-muted-foreground">
-              全部业务数据保存在本机 SQLite 文件中，断网可正常使用。建议定期备份到外部磁盘。
+              全部业务数据保存在本机，断网也能正常使用。建议定期备份到外部磁盘。
             </p>
           </div>
           <span className="shrink-0 rounded-md bg-primary-soft px-2 py-0.5 text-caption font-medium text-primary">
@@ -144,9 +265,75 @@ export function StoragePanel() {
             <FolderOpen className="h-3.5 w-3.5" />
             打开数据目录
           </Button>
+          <Button variant="outline" onClick={openBackup}>
+            <FolderOpen className="h-3.5 w-3.5" />
+            打开备份目录
+          </Button>
           <Button onClick={backupNow} disabled={pending}>
             <Download className="h-3.5 w-3.5" />
             {pending ? "处理中…" : "立即备份"}
+          </Button>
+        </div>
+      </div>
+
+      <div className="rounded-xl bg-card p-6 ring-1 ring-foreground/10">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-body font-medium">
+            <FolderCog className="h-4 w-4 text-muted-foreground" />
+            备份目录
+          </div>
+          <span className="rounded-md bg-secondary px-2 py-0.5 text-caption text-muted-foreground">
+            {info.backupDirIsDefault ? "默认目录" : "自定义目录"}
+          </span>
+        </div>
+        <p className="mt-1 text-caption text-muted-foreground">
+          备份文件写入此目录。切换目录后，新备份写入新目录；旧目录中的备份不会迁移、不会删除，仍保留在原处。
+        </p>
+        <p className="mt-3 break-all font-mono text-caption">{info.backupDir}</p>
+
+        {dirIssue ? (
+          <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" />
+              <div className="min-w-0 space-y-1">
+                <p className="text-caption font-medium text-destructive">当前备份目录不可用</p>
+                <p className="break-all text-caption leading-relaxed text-muted-foreground">
+                  {dirIssue}
+                </p>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={chooseDir} disabled={dirPending}>
+                重新选择
+              </Button>
+              {!info.backupDirIsDefault ? (
+                <Button variant="outline" size="sm" onClick={useDefaultDir} disabled={dirPending}>
+                  使用默认目录
+                </Button>
+              ) : null}
+              <Button variant="ghost" size="sm" onClick={reload}>
+                重新检测
+              </Button>
+            </div>
+          </div>
+        ) : !info.backupDirExists ? (
+          <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-caption text-muted-foreground">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+            目录尚不存在：首次备份时会自动创建；也可以立即选择其他目录。
+          </div>
+        ) : (
+          <p className="mt-2 text-caption text-muted-foreground">目录正常，新备份将写入此处。</p>
+        )}
+
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          {!info.backupDirIsDefault ? (
+            <Button variant="ghost" onClick={useDefaultDir} disabled={dirPending}>
+              使用默认目录
+            </Button>
+          ) : null}
+          <Button variant="outline" onClick={chooseDir} disabled={dirPending}>
+            <FolderCog className="h-3.5 w-3.5" />
+            {dirPending ? "处理中…" : "选择目录"}
           </Button>
         </div>
       </div>
@@ -159,8 +346,52 @@ export function StoragePanel() {
         <p className="mt-1 text-caption text-muted-foreground">
           备份为 SQLite 一致性快照；恢复会覆盖当前数据并自动重启应用，恢复前也会自动备份当前库。
         </p>
+        <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-caption text-muted-foreground">
+          <span>当前备份目录：</span>
+          <span className="break-all font-mono">{info.backupDir}</span>
+          <span>（列表只读取此目录，不会跨目录扫描）</span>
+        </div>
 
-        {backups.length === 0 ? (
+        {dirIssue ? (
+          <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-4">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+              <div className="min-w-0 space-y-1">
+                <p className="text-caption font-medium text-destructive">备份目录不可用</p>
+                <p className="break-all text-caption leading-relaxed text-muted-foreground">
+                  {dirIssue}
+                </p>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={chooseDir} disabled={dirPending}>
+                重新选择
+              </Button>
+              {!info.backupDirIsDefault ? (
+                <Button variant="outline" size="sm" onClick={useDefaultDir} disabled={dirPending}>
+                  使用默认目录
+                </Button>
+              ) : null}
+              <Button variant="ghost" size="sm" onClick={reload}>
+                <RefreshCw className="h-3.5 w-3.5" />
+                重新检测
+              </Button>
+            </div>
+          </div>
+        ) : backupsError ? (
+          <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-4">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+              <p className="text-caption leading-relaxed text-muted-foreground">
+                备份列表读取失败：{backupsError}
+              </p>
+            </div>
+            <Button variant="outline" size="sm" className="mt-3" onClick={reload}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              重试
+            </Button>
+          </div>
+        ) : backups.length === 0 ? (
           <div className="mt-4 rounded-lg border border-dashed border-border/70 px-4 py-10 text-center text-caption text-muted-foreground">
             暂无备份，点击“立即备份”创建第一份快照
           </div>
@@ -200,26 +431,25 @@ export function StoragePanel() {
         )}
       </div>
 
-      <Dialog open={restoreTarget !== null} onOpenChange={(v) => !v && setRestoreTarget(null)}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>恢复此备份？</DialogTitle>
-            <DialogDescription>
-              将使用「{restoreTarget?.fileName}」覆盖当前数据库，恢复前会自动备份当前库；恢复完成后应用将自动重启。
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRestoreTarget(null)} disabled={pending}>
-              <X className="h-4 w-4" />
-              取消
-            </Button>
-            <Button onClick={confirmRestore} disabled={pending}>
-              <RotateCcw className="h-4 w-4" />
-              {pending ? "恢复中…" : "确认恢复"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+      <ConfirmDialog
+        open={restoreTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !pending) setRestoreTarget(null);
+        }}
+        title="恢复此备份？"
+        description={`将使用「${restoreTarget?.fileName ?? ""}」覆盖当前数据库，恢复完成后应用会自动重启。`}
+        confirmLabel="覆盖并恢复"
+        tone="destructive"
+        pending={pending}
+        onConfirm={() => void confirmRestore()}
+      >
+        <ul className="mt-3 list-disc space-y-1 pl-5 text-muted-foreground">
+          <li>当前数据库会被该备份完整覆盖，此后新增的会员、订单、库存等数据将丢失。</li>
+          <li>备份中包含设置数据，恢复后「备份目录」等设置也会回到该备份中的状态。</li>
+          <li>恢复前会自动备份当前数据库，回滚点写入当前备份目录。</li>
+          <li>恢复过程中请勿关闭应用或断电。</li>
+        </ul>
+      </ConfirmDialog>
+    </SettingsSection>
   );
 }

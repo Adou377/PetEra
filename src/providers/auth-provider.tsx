@@ -8,6 +8,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
@@ -31,9 +32,15 @@ type AuthContextValue = {
     name: string
   ) => Promise<{ ok: boolean; error?: string }>;
   signOut: () => Promise<void>;
+  /** 重新向主进程校验当前会话，刷新 user 与权限点（权限变更后无需重新登录） */
+  refreshSession: () => Promise<void>;
+  /** 权限被其他窗口/页面改动后调用：刷新自己并广播给同一客户端的其他窗口 */
+  notifyAuthChanged: () => void;
   /** 机器是否已初始化（是否存在本地账号）：决定登录页默认 Tab 与是否开放注册 */
   hasAccounts: boolean | null;
 };
+
+const AUTH_CHANNEL_NAME = "petera:auth";
 
 const AuthContext = createContext<AuthContextValue>({
   user: null,
@@ -41,6 +48,8 @@ const AuthContext = createContext<AuthContextValue>({
   signIn: async () => ({ ok: false, error: "未初始化" }),
   register: async () => ({ ok: false, error: "未初始化" }),
   signOut: async () => {},
+  refreshSession: async () => {},
+  notifyAuthChanged: () => {},
   hasAccounts: null,
 });
 
@@ -52,6 +61,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [hasAccounts, setHasAccounts] = useState<boolean | null>(null);
+  const channelRef = useRef<BroadcastChannel | null>(null);
+  const refreshingRef = useRef<Promise<void> | null>(null);
+
+  // 重新校验会话：权限点由主进程按 UserPermission 现查，因此刷新后即可反映最新授权
+  const refreshSession = useCallback(async () => {
+    if (refreshingRef.current) return refreshingRef.current;
+    if (!getSessionToken()) return;
+
+    const task = (async () => {
+      try {
+        const res = await invoke<SessionResult>(Channel.authGetSession);
+        if (res.ok) setUser(res.user);
+        else {
+          // 会话已失效才清理；IPC 瞬时失败不踢人，保留当前用户与权限
+          setSessionToken(null);
+          setUser(null);
+        }
+      } catch {
+        /* 保留当前会话 */
+      }
+    })();
+
+    refreshingRef.current = task;
+    try {
+      await task;
+    } finally {
+      if (refreshingRef.current === task) refreshingRef.current = null;
+    }
+  }, []);
+
+  // 同一客户端的其他窗口（如多窗口模式）共享 BroadcastChannel，权限保存后即时刷新
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel(AUTH_CHANNEL_NAME);
+    channel.onmessage = () => {
+      void refreshSession();
+    };
+    channelRef.current = channel;
+    return () => {
+      channel.close();
+      if (channelRef.current === channel) channelRef.current = null;
+    };
+  }, [refreshSession]);
+
+  const notifyAuthChanged = useCallback(() => {
+    void refreshSession();
+    channelRef.current?.postMessage({ type: "auth-changed" });
+  }, [refreshSession]);
 
   // 启动时恢复会话（有 token 才请求主进程校验）+ 查询机器初始化状态（注册制默认 Tab）
   useEffect(() => {
@@ -132,8 +189,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, signIn, register, signOut, hasAccounts }),
-    [user, loading, signIn, register, signOut, hasAccounts]
+    () => ({
+      user,
+      loading,
+      signIn,
+      register,
+      signOut,
+      refreshSession,
+      notifyAuthChanged,
+      hasAccounts,
+    }),
+    [user, loading, signIn, register, signOut, refreshSession, notifyAuthChanged, hasAccounts]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

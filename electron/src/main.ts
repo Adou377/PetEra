@@ -2,7 +2,7 @@
 //
 // 生产模式：
 //   - 渲染进程为静态导出产物 renderer/，经自定义特权协议 app:// 加载（无 HTTP 服务器、不用 file://）
-//   - 数据/认证/业务逻辑全部在主进程（Prisma + better-auth + 迁移/seed/积分清理/提醒扫描）
+//   - 数据/认证/业务逻辑全部在主进程（Prisma + better-auth + 迁移/seed/提醒扫描）
 //   - 数据库（SQLite 主库）与 betterAuthSecret 持久化在 userData/
 // 开发模式（!app.isPackaged）：
 //   - 不加载静态产物，直接加载 next dev（npm run electron:dev）监听的 localhost:3000

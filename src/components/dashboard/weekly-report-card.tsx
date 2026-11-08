@@ -85,8 +85,7 @@ export function WeeklyReportCard() {
             <SubList title="商品销量 Top5" rows={report.topProducts.map((p) => ({ text: p.name, value: `${p.quantity} 件` }))} />
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Metric label="积分兑换" value={`${report.pointsRedemptions} 单`} small />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <Metric label="库存预警" value={`${report.stockWarningCount} 件`} small tone={report.stockWarningCount > 0 ? "warning" : "default"} />
             <Metric label="临期/过期" value={`${report.expiryWarningCount} 件`} small tone={report.expiryWarningCount > 0 ? "warning" : "default"} />
             <Metric label="提成合计" value={`¥${fmt(report.commissionTotal)}`} small />

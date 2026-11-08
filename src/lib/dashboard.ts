@@ -1,8 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
-import { deriveLevel } from "@/lib/member-level";
-import { expiringSoonPoints } from "@/lib/points";
+import { getLevelByKey, resolveLevels } from "@/lib/member-level";
 
 // 经营数据看板聚合（设计文档 §3.8）
 // 全部在 JS 侧聚合（Decimal → Number），金额输出为元（number）
@@ -157,13 +156,17 @@ export async function getRevenueMix(days: number): Promise<RevenueMix> {
 export type LevelStat = { label: string; count: number };
 
 export async function getMemberLevelStats(): Promise<LevelStat[]> {
-  const members = await prisma.member.findMany({ select: { growthValue: true } });
+  const [members, settings] = await Promise.all([
+    prisma.member.findMany({ select: { memberLevel: true } }),
+    prisma.storeSettings.findUnique({ where: { id: 1 } }),
+  ]);
+  const levels = resolveLevels(settings?.memberLevelConfig);
   const buckets = new Map<string, number>();
   for (const m of members) {
-    const label = deriveLevel(m.growthValue).label;
+    const label = getLevelByKey(m.memberLevel, levels).label;
     buckets.set(label, (buckets.get(label) ?? 0) + 1);
   }
-  const order = ["普通会员", "银卡会员", "金卡会员", "钻石会员"];
+  const order = levels.map((level) => level.label);
   return order
     .filter((label) => buckets.has(label))
     .map((label) => ({ label, count: buckets.get(label)! }));
@@ -175,16 +178,16 @@ export async function getMonthlyNewMembers(): Promise<number> {
   return prisma.member.count({ where: { createdAt: { gte: monthStart } } });
 }
 
-// 储值金额 Top10 会员（按 STORAGE 成长值日志聚合，储值 1:1 计成长值）
+// 储值金额 Top10 会员（按储值充值流水聚合，金额为分）
 export type TopStorageMember = {
   name: string;
   phone: string;
-  total: number; // 累计储值（元）
+  total: number; // 累计储值本金（元）
 };
 
 export async function getTopStoredMembers(limit = 10): Promise<TopStorageMember[]> {
-  const logs = await prisma.growthLog.findMany({
-    where: { type: "EARN", source: "STORAGE" },
+  const logs = await prisma.balanceLog.findMany({
+    where: { type: "RECHARGE" },
     select: { memberId: true, amount: true },
   });
   const buckets = new Map<string, number>();
@@ -198,10 +201,10 @@ export async function getTopStoredMembers(limit = 10): Promise<TopStorageMember[
   });
   const info = new Map(members.map((m) => [m.id, m]));
   return [...buckets.entries()]
-    .map(([id, total]) => ({
+    .map(([id, totalCents]) => ({
       name: info.get(id)?.name ?? "未知",
       phone: info.get(id)?.phone ?? "",
-      total,
+      total: totalCents / 100,
     }))
     .sort((a, b) => b.total - a.total)
     .slice(0, limit);
@@ -329,35 +332,6 @@ export async function getPackageRedemptionRate(): Promise<PackageRedemptionStat[
     });
 }
 
-// ============ 积分兑换报表 ============
-
-export type PointsReport = {
-  totalRedemptions: number; // 兑换单数
-  totalPointsSpent: number; // 总消耗积分
-  expiringSoon: number; // 全店 30 天内即将过期积分
-};
-
-export async function getPointsReport(): Promise<PointsReport> {
-  const [totalRedemptions, agg, batches] = await Promise.all([
-    prisma.pointsRedemption.count({ where: { status: "COMPLETED" } }),
-    prisma.pointsRedemption.aggregate({
-      where: { status: "COMPLETED" },
-      _sum: { totalPoints: true },
-    }),
-    prisma.pointsBatch.findMany({
-      where: { remainingPoints: { gt: 0 } },
-      select: { remainingPoints: true, expiresAt: true },
-    }),
-  ]);
-  return {
-    totalRedemptions,
-    totalPointsSpent: agg._sum.totalPoints ?? 0,
-    expiringSoon: expiringSoonPoints(
-      batches.map((b) => ({ remainingPoints: b.remainingPoints, expiresAt: b.expiresAt }))
-    ),
-  };
-}
-
 // ============ 员工提成（设计文档 §3.2/§3.9） ============
 
 export type CommissionSummary = {
@@ -450,7 +424,6 @@ export type WeeklyReport = {
   topProducts: SalesRankItem[];
   newMembers: number; // 新增会员数
   storageTotal: number; // 储值总额（元）
-  pointsRedemptions: number; // 积分兑换单数
   stockWarningCount: number; // 库存预警商品数
   expiryWarningCount: number; // 临期/过期商品数
   commissionTotal: number; // 提成合计（元）
@@ -468,7 +441,7 @@ export async function getWeeklyReport(): Promise<WeeklyReport> {
   start.setDate(start.getDate() - 7);
   const now = dayStart(new Date());
 
-  const [paidOrders, items, newMembers, storageLogs, redemptions, products, expenses, commissionItems, _batches] =
+  const [paidOrders, items, newMembers, storageLogs, products, expenses, commissionItems] =
     await Promise.all([
       // 已支付订单（含 items，用于客单价/占比/利润成本）
       prisma.order.findMany({
@@ -485,11 +458,10 @@ export async function getWeeklyReport(): Promise<WeeklyReport> {
         select: { quantity: true, costPrice: true, product: { select: { costPrice: true } } },
       }),
       prisma.member.count({ where: { createdAt: { gte: start, lt: end } } }),
-      prisma.growthLog.findMany({
-        where: { source: "STORAGE", type: "EARN", createdAt: { gte: start, lt: end } },
+      prisma.balanceLog.findMany({
+        where: { type: "RECHARGE", createdAt: { gte: start, lt: end } },
         select: { amount: true },
       }),
-      prisma.pointsRedemption.count({ where: { status: "COMPLETED", createdAt: { gte: start, lt: end } } }),
       prisma.product.findMany({
         select: { stock: true, warningThreshold: true, batches: { select: { expiryDate: true } } },
       }),
@@ -507,7 +479,6 @@ export async function getWeeklyReport(): Promise<WeeklyReport> {
           service: { select: { commissionType: true, commissionRate: true, commissionFixed: true } },
         },
       }),
-      prisma.productBatch.findMany({ select: { expiryDate: true } }),
     ]);
 
   const validOrders = paidOrders.filter((o) => Number(o.refundedAmount) < Number(o.totalAmount));
@@ -576,8 +547,8 @@ export async function getWeeklyReport(): Promise<WeeklyReport> {
     topServices: await getServiceRanking(5),
     topProducts: await getProductRanking(5),
     newMembers,
-    storageTotal: Math.round(storageLogs.reduce((s, l) => s + l.amount, 0) * 100) / 100,
-    pointsRedemptions: redemptions,
+    // BalanceLog.amount 为分，转元
+    storageTotal: Math.round(storageLogs.reduce((s, l) => s + l.amount, 0)) / 100,
     stockWarningCount,
     expiryWarningCount,
     commissionTotal: Math.round(commissionTotal * 100) / 100,
@@ -656,12 +627,11 @@ export type DashboardData = {
   productRanking: SalesRankItem[];
   stockWarnings: StockWarningItem[];
   packageRates: PackageRedemptionStat[];
-  pointsReport: PointsReport;
   commission: CommissionSummary[];
 };
 
 export async function getDashboardData(): Promise<DashboardData> {
-  const [overview, revenueTrend7, revenueTrend30, revenueMix, memberLevels, monthlyNewMembers, topStored, serviceRanking, productRanking, stockWarnings, packageRates, pointsReport, commission] =
+  const [overview, revenueTrend7, revenueTrend30, revenueMix, memberLevels, monthlyNewMembers, topStored, serviceRanking, productRanking, stockWarnings, packageRates, commission] =
     await Promise.all([
       getTodayOverview(),
       getRevenueTrend(7),
@@ -674,7 +644,6 @@ export async function getDashboardData(): Promise<DashboardData> {
       getProductRanking(),
       getStockWarnings(),
       getPackageRedemptionRate(),
-      getPointsReport(),
       getCommissionSummary(30),
     ]);
   return {
@@ -689,7 +658,6 @@ export async function getDashboardData(): Promise<DashboardData> {
     productRanking,
     stockWarnings,
     packageRates,
-    pointsReport,
     commission,
   };
 }

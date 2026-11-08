@@ -51,8 +51,6 @@ function buildReceiptText(r: OrderReceipt): string {
   if (r.memberName) {
     lines.push("———————————");
     if (r.balanceAfterCents != null) lines.push(`储值余额：¥${yuan(r.balanceAfterCents)}`);
-    if (r.pointsEarned > 0) lines.push(`本次积分：+${r.pointsEarned}`);
-    if (r.pointsBalanceAfter != null) lines.push(`可用积分：${r.pointsBalanceAfter}`);
   }
   lines.push("———————————");
   lines.push("感谢惠顾，欢迎再次光临！");
@@ -213,18 +211,6 @@ export function ReceiptDialog({
                     <div className="flex justify-between">
                       <span className="text-neutral-500">储值余额</span>
                       <span className="tabular">¥{yuan(receipt.balanceAfterCents)}</span>
-                    </div>
-                  )}
-                  {receipt.pointsEarned > 0 && (
-                    <div className="flex justify-between">
-                      <span className="text-neutral-500">本次积分</span>
-                      <span className="tabular">+{receipt.pointsEarned}</span>
-                    </div>
-                  )}
-                  {receipt.pointsBalanceAfter != null && (
-                    <div className="flex justify-between">
-                      <span className="text-neutral-500">可用积分</span>
-                      <span className="tabular">{receipt.pointsBalanceAfter}</span>
                     </div>
                   )}
                 </div>

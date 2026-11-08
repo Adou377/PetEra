@@ -7,6 +7,7 @@ import {
   Syringe,
   Home as HomeIcon,
   Boxes,
+  CreditCard,
   RefreshCw,
   Check,
   EyeOff,
@@ -15,7 +16,16 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Pagination } from "@/components/ui/pagination";
+import { Pagination, usePageSize } from "@/components/ui/pagination";
+import {
+  DataTableBody,
+  DataTableFooter,
+  DataTableShell,
+  DataTableState,
+  ListPageHeader,
+  ListPageShell,
+  ListPageToolbar,
+} from "@/components/layout/list-page";
 import { toast } from "sonner";
 import {
   listReminders,
@@ -55,6 +65,11 @@ const TYPE_META: Record<
     icon: Boxes,
     className: "bg-destructive/10 text-destructive",
   },
+  MEMBER_EXPIRY: {
+    label: "会员到期",
+    icon: CreditCard,
+    className: "bg-warning/15 text-warning",
+  },
 };
 
 const FILTERS: { key: ReminderStatus | "ALL"; label: string }[] = [
@@ -63,8 +78,6 @@ const FILTERS: { key: ReminderStatus | "ALL"; label: string }[] = [
   { key: "DISMISSED", label: "已忽略" },
   { key: "ALL", label: "全部" },
 ];
-
-const PAGE_SIZE = 20;
 
 // 到期时间的相对描述
 function dueLabel(iso: string): string {
@@ -92,6 +105,7 @@ export function RemindersPage() {
   const isBoss = user?.role === "BOSS";
   const [filter, setFilter] = useState<ReminderStatus | "ALL">("PENDING");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize();
   const [scanning, startScan] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -99,14 +113,14 @@ export function RemindersPage() {
   const { data, reload: reloadList } = useBackend(async () => {
     const r = await listReminders({
       status: filter,
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     });
     // 页码越界（如标记完成后总数变少）自动收敛
-    const lastPage = Math.max(1, Math.ceil(r.total / PAGE_SIZE));
+    const lastPage = Math.max(1, Math.ceil(r.total / pageSize));
     if (page > lastPage) setPage(lastPage);
     return r;
-  }, [filter, page]);
+  }, [filter, page, pageSize]);
   const items = data?.reminders;
   const reload = useCallback(() => {
     reloadList();
@@ -144,43 +158,45 @@ export function RemindersPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-end">
-        {isBoss && (
-          <Button variant="outline" onClick={handleScan} disabled={scanning}>
-            <RefreshCw className={scanning ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-            {scanning ? "扫描中…" : "立即扫描"}
-          </Button>
-        )}
-      </div>
+    <ListPageShell>
+      <ListPageHeader>
+        <ListPageToolbar>
+          <Tabs
+            value={filter}
+            onValueChange={(v) => {
+              setFilter(v as typeof filter);
+              setPage(1);
+            }}
+          >
+            <TabsList stretch="responsive">
+              {FILTERS.map((f) => (
+                <TabsTrigger key={f.key} value={f.key}>
+                  {f.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
 
-      <Tabs
-        value={filter}
-        onValueChange={(v) => {
-          setFilter(v as typeof filter);
-          setPage(1);
-        }}
-      >
-        <TabsList stretch="responsive">
-          {FILTERS.map((f) => (
-            <TabsTrigger key={f.key} value={f.key}>
-              {f.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+          {isBoss && (
+            <Button variant="outline" onClick={handleScan} disabled={scanning}>
+              <RefreshCw className={scanning ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+              {scanning ? "扫描中…" : "立即扫描"}
+            </Button>
+          )}
+        </ListPageToolbar>
+      </ListPageHeader>
 
-      <div className="space-y-2">
-        {!items ? (
-          <div className="rounded-2xl border border-dashed border-border bg-card py-16 text-center text-body text-muted-foreground">
-            加载中…
-          </div>
-        ) : items.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border bg-card py-16 text-center text-body text-muted-foreground">
-            暂无{FILTERS.find((f) => f.key === filter)?.label}提醒
-          </div>
-        ) : (
-          items.map((r) => {
+      <DataTableShell>
+        <DataTableBody className="p-3">
+          {!items ? (
+            <DataTableState>加载中…</DataTableState>
+          ) : items.length === 0 ? (
+            <DataTableState>
+              暂无{FILTERS.find((f) => f.key === filter)?.label}提醒
+            </DataTableState>
+          ) : (
+            <div className="space-y-2">
+              {items.map((r) => {
             const meta = TYPE_META[r.type];
             const Icon = meta.icon;
             const jump = jumpTarget(r);
@@ -258,16 +274,22 @@ export function RemindersPage() {
                 </div>
               </div>
             );
-          })
-        )}
-      </div>
-      <Pagination
-        page={page}
-        pageSize={PAGE_SIZE}
-        total={data?.total ?? 0}
-        unit="条提醒"
-        onPageChange={setPage}
-      />
-    </div>
+              })}
+            </div>
+          )}
+        </DataTableBody>
+
+        <DataTableFooter>
+          <Pagination
+            page={page}
+            pageSize={pageSize}
+            total={data?.total ?? 0}
+            unit="条提醒"
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
+        </DataTableFooter>
+      </DataTableShell>
+    </ListPageShell>
   );
 }

@@ -41,12 +41,6 @@ export type PackageRedemptionStat = {
   rate: number; // 0-100
 };
 
-export type PointsReport = {
-  totalRedemptions: number; // 兑换单数
-  totalPointsSpent: number; // 总消耗积分
-  expiringSoon: number; // 全店 30 天内即将过期积分
-};
-
 export type CommissionSummary = {
   staffId: string;
   staffName: string;
@@ -69,7 +63,6 @@ export type WeeklyReport = {
   topProducts: SalesRankItem[];
   newMembers: number;
   storageTotal: number;
-  pointsRedemptions: number;
   stockWarningCount: number;
   expiryWarningCount: number;
   commissionTotal: number;
@@ -101,6 +94,5 @@ export type DashboardData = {
   productRanking: SalesRankItem[];
   stockWarnings: StockWarningItem[];
   packageRates: PackageRedemptionStat[];
-  pointsReport: PointsReport;
   commission: CommissionSummary[];
 };

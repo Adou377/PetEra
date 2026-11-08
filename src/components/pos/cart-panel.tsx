@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { User, Plus, Minus, X, Package, Search, BadgePercent, Check, Undo2 } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { User, Plus, Minus, X, Package, Search, BadgePercent, Check } from "lucide-react";
+import { Popover } from "@base-ui/react/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { usePosCart } from "@/stores/pos-cart";
 import { searchMembers, getMemberPackages } from "@/app/(app)/pos/actions";
-import { deriveLevel } from "@/lib/member-level";
 import type { PosMember, PosPackage } from "@/app/(app)/pos/actions";
 
 const KIND_LABEL: Record<string, string> = {
@@ -67,20 +67,20 @@ export function CartPanel({ discountAllowed = false }: { discountAllowed?: boole
             >
               <div className="flex items-center gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                    <span className="shrink-0 whitespace-nowrap rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
                       {KIND_LABEL[item.kind]}
                     </span>
-                    <span className="truncate text-body font-medium">
+                    <span className="min-w-0 max-w-fit flex-1 truncate text-body font-medium">
                       {item.name}
                     </span>
                     {item.skuName && (
-                      <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      <span className="shrink-0 whitespace-nowrap rounded-md bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
                         {item.skuName}
                       </span>
                     )}
                     {item.manualDiscount != null && (
-                      <span className="rounded-md bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                      <span className="shrink-0 whitespace-nowrap rounded-md bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary">
                         手动 {(item.manualDiscount * 10).toFixed(1).replace(/\.0$/, "")}折
                       </span>
                     )}
@@ -157,7 +157,8 @@ function EmptyCart() {
   );
 }
 
-// 单行手动折扣：输入“折”（如 8.5 = 85 折），提交后覆盖会员折扣；恢复则回到会员折扣
+// 单行手动折扣：点击折扣图标后在按钮下方弹出浮层（空间不足自动向上翻），
+// 不改变行高；清除后回退到会员折扣/原价
 function LineDiscountButton({
   rate,
   onApply,
@@ -167,65 +168,162 @@ function LineDiscountButton({
 }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const errorId = useId();
 
-  const toText = (r: number) =>
-    (r * 10).toFixed(1).replace(/\.0$/, "");
+  const toText = (r: number) => (r * 10).toFixed(1).replace(/\.0$/, "");
 
-  if (!open) {
-    return (
-      <Button
-        variant={rate != null ? "default" : "outline"}
-        size="icon-xs"
-        title="手动折扣"
-        onClick={() => {
-          setText(rate != null ? toText(rate) : "");
-          setOpen(true);
-        }}
-      >
-        <BadgePercent className="h-3 w-3" />
-      </Button>
-    );
-  }
+  // 打开时聚焦并全选，便于直接覆盖输入（初始值在 onOpenChange 中同步）
+  useEffect(() => {
+    if (!open) return;
+    const input = inputRef.current;
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }, [open]);
 
-  const submit = () => {
-    const zhe = Number(text);
-    if (!(zhe > 0 && zhe <= 10)) return; // 非法输入静默忽略
+  const applyZhe = (zheText: string) => {
+    const zhe = Number(zheText);
+    if (!(zhe > 0 && zhe <= 10)) {
+      setError("请输入 0–10 之间的折扣，如 8.5");
+      return;
+    }
     // 保留 3 位小数（如 8.88 折 → 0.888）
     onApply(Math.round((zhe / 10) * 1000) / 1000);
     setOpen(false);
   };
 
+  const submit = () => {
+    const raw = text.trim();
+    // 未填写折扣即确认：已设置时视为取消，回退到会员折扣/原价；未设置时仅关闭
+    if (!raw) {
+      if (rate != null) onApply(null);
+      setOpen(false);
+      return;
+    }
+    applyZhe(raw);
+  };
+
+  const clear = () => {
+    // 仅在实际存在手动折扣时才清除，避免无谓地清空已分配支付
+    if (rate != null) onApply(null);
+    setOpen(false);
+  };
+
   return (
-    <div className="flex items-center gap-1">
-      <Input
-        autoFocus
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") submit();
-          if (e.key === "Escape") setOpen(false);
-        }}
-        className="h-7 w-14 px-1 text-center text-caption tabular"
-        placeholder="折"
-        inputMode="decimal"
-      />
-      <Button variant="outline" size="icon-xs" title="应用折扣" onClick={submit}>
-        <Check className="h-3 w-3" />
-      </Button>
-      {rate != null && (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          title="恢复会员折扣"
-          onClick={() => {
-            onApply(null);
-            setOpen(false);
-          }}
+    <Popover.Root
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) {
+          // 预填当前折扣（无则清空），并清掉上一次的校验提示
+          setText(rate != null ? toText(rate) : "");
+        }
+        setError("");
+      }}
+    >
+      <Popover.Trigger
+        render={
+          <Button
+            variant={rate != null ? "default" : "outline"}
+            size="icon-xs"
+            title={
+              rate != null ? `手动 ${toText(rate)} 折，点击修改或取消` : "手动折扣"
+            }
+          />
+        }
+      >
+        <BadgePercent className="h-3 w-3" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner
+          side="bottom"
+          align="end"
+          sideOffset={6}
+          collisionPadding={8}
+          className="z-[80]"
         >
-          <Undo2 className="h-3 w-3" />
-        </Button>
-      )}
-    </div>
+          <Popover.Popup className="w-[260px] max-w-[calc(100vw-16px)] rounded-xl border border-border/60 bg-card p-3 shadow-popover outline-none">
+            <div className="flex items-center justify-between gap-2">
+              <Popover.Title className="text-caption font-medium">
+                手动折扣
+              </Popover.Title>
+              <span className="shrink-0 text-[11px] text-muted-foreground">
+                {rate != null ? `当前 ${toText(rate)} 折` : "未设置"}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              {rate != null
+                ? "可修改或清除；清除后回到会员折扣或原价"
+                : "设置后覆盖会员折扣，确认时生效"}
+            </p>
+
+            <div className="mt-2 flex items-center gap-1.5">
+              {["9.5", "9", "8.5"].map((zhe) => (
+                <button
+                  key={zhe}
+                  type="button"
+                  onClick={() => applyZhe(zhe)}
+                  className="flex-1 rounded-md border border-border/70 px-1.5 py-1 text-[11px] hover:border-primary/50 hover:bg-primary-soft"
+                >
+                  {zhe} 折
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-2 flex items-center gap-1.5">
+              <Input
+                ref={inputRef}
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  if (error) setError("");
+                }}
+                onKeyDown={(e) => {
+                  // Enter 确认；Esc 关闭由浮层接管，不应用当前输入
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    submit();
+                  }
+                }}
+                inputMode="decimal"
+                placeholder="输入折扣，如 8.5"
+                aria-label="手动折扣（折）"
+                aria-invalid={!!error}
+                aria-describedby={error ? errorId : undefined}
+                className="tabular h-8 min-w-0 flex-1 text-center text-caption"
+              />
+              <Button size="sm" onClick={submit}>
+                <Check className="h-3.5 w-3.5" />
+                确定
+              </Button>
+            </div>
+
+            {error && (
+              <p id={errorId} role="alert" className="mt-1 text-[11px] text-destructive">
+                {error}
+              </p>
+            )}
+
+            <div className="mt-2 flex items-center justify-between border-t border-border/60 pt-2">
+              <span className="text-[11px] text-muted-foreground">
+                清除后金额回到会员折扣/原价
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-[11px]"
+                onClick={clear}
+              >
+                清除
+              </Button>
+            </div>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 
@@ -270,12 +368,18 @@ function MemberPicker() {
                 variant="secondary"
                 className="rounded-md px-2 py-0.5 text-[11px]"
               >
-                {deriveLevel(member.growthValue).label}
+                {member.levelLabel}
               </Badge>
             </div>
             <div className="text-caption text-muted-foreground">
               {member.phone} · 余额 ¥{member.balance.toFixed(2)}
+              {member.giftBalance > 0 && ` · 赠送 ¥${member.giftBalance.toFixed(2)}`}
             </div>
+            {member.benefitStatus !== "ACTIVE" && member.benefitReason && (
+              <div className="mt-1 text-caption text-warning">
+                {member.benefitReason}
+              </div>
+            )}
           </div>
           <Button
             variant="ghost"
@@ -327,8 +431,11 @@ function MemberPicker() {
                       variant="secondary"
                       className="rounded-md px-2 py-0.5 text-[11px]"
                     >
-                      {deriveLevel(m.growthValue).label}
+                      {m.levelLabel}
                     </Badge>
+                    {m.benefitStatus !== "ACTIVE" && (
+                      <span className="text-caption text-warning">无折扣</span>
+                    )}
                     <span className="tabular text-caption text-muted-foreground">
                       余额 ¥{m.balance.toFixed(2)}
                     </span>

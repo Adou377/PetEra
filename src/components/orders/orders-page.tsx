@@ -10,7 +10,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Pagination } from "@/components/ui/pagination";
+import { Pagination, usePageSize } from "@/components/ui/pagination";
+import {
+  DataTableBody,
+  DataTableFooter,
+  DataTableShell,
+  DataTableState,
+  ListPageHeader,
+  ListPageShell,
+  ListPageToolbar,
+} from "@/components/layout/list-page";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { ordersToCsv, downloadCsv, nowStamp, fmtDateTime } from "@/lib/export-csv";
@@ -24,8 +33,6 @@ import type { OrderView, OrderDetailView, OrderReceipt } from "@/app/(app)/order
 import { ReceiptDialog } from "./receipt-dialog";
 
 type StatusFilter = "ALL" | "PENDING" | "PAID" | "REFUNDED" | "CANCELLED";
-
-const PAGE_SIZE = 20;
 
 const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
   { key: "ALL", label: "全部" },
@@ -60,6 +67,7 @@ export function OrdersPage() {
   // 支持通过 ?order=<id> 深链打开（全局搜索结果跳转用）：渲染期读取，避免 effect 内 setState
   const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get("order"));
   const [refreshKey, setRefreshKey] = useState(0);
+  const [pageSize, setPageSize] = usePageSize();
   const [, startTransition] = useTransition();
 
   const load = useCallback(() => {
@@ -67,18 +75,18 @@ export function OrdersPage() {
       const list = await listOrders({
         status,
         keyword: keyword || undefined,
-        skip: (page - 1) * PAGE_SIZE,
-        take: PAGE_SIZE,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
       });
       // 退款等操作可能让当前页超出总页数，收敛到最后一页后重新拉取
-      const lastPage = Math.max(1, Math.ceil(list.total / PAGE_SIZE));
+      const lastPage = Math.max(1, Math.ceil(list.total / pageSize));
       if (page > lastPage) {
         setPage(lastPage);
         return;
       }
       setData(list);
     });
-  }, [status, keyword, page]);
+  }, [status, keyword, page, pageSize]);
 
   useEffect(() => {
     load();
@@ -123,138 +131,145 @@ export function OrdersPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs
-          value={status}
-          onValueChange={(v) => {
-            setStatus(v as StatusFilter);
-            setPage(1);
-          }}
-        >
-          <TabsList>
-            {STATUS_FILTERS.map((f) => (
-              <TabsTrigger key={f.key} value={f.key}>
-                {f.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="text"
-              value={keyword}
-              onChange={(e) => {
-                setKeyword(e.target.value);
-                setPage(1);
-              }}
-              onKeyDown={(e) => e.key === "Enter" && handleKeyword()}
-              placeholder="单号 / 会员姓名 / 手机号"
-              className="h-9 w-64 rounded-lg border border-input bg-card pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/30"
-            />
-          </div>
-          <Button variant="outline" size="sm" onClick={handleKeyword}>
-            <Search className="h-4 w-4" />
-            搜索
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => void exportCsv()}>
-            <Download className="h-4 w-4" />
-            导出 CSV
-          </Button>
-        </div>
-      </div>
-
-      {data === null ? (
-        <div className="text-caption text-muted-foreground">加载中…</div>
-      ) : data.orders.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border py-16">
-          <div className="text-4xl">🧾</div>
-          <p className="mt-3 text-body text-muted-foreground">没有符合条件的订单</p>
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-2xl border border-border/60 bg-card">
-          <table className="w-full text-left">
-            <thead>
-              <tr className="border-b border-border/60">
-                <Th>订单号</Th>
-                <Th>会员</Th>
-                <Th>项目</Th>
-                <Th className="text-right">实付</Th>
-                <Th>支付</Th>
-                <Th>状态</Th>
-                <Th className="text-right">时间</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.orders.map((o) => (
-                <tr
-                  key={o.id}
-                  onClick={() => setSelectedId(o.id)}
-                  className="cursor-pointer border-b border-border/40 last:border-0 hover:bg-secondary/40"
-                >
-                  <Td className="text-info">{o.orderNo}</Td>
-                  <Td>
-                    <div className="font-medium">{o.memberName ?? "散客"}</div>
-                    {o.memberPhone && (
-                      <div className="text-caption text-muted-foreground">{o.memberPhone}</div>
-                    )}
-                  </Td>
-                  <Td>
-                    <div className="text-body">{o.itemCount} 项</div>
-                    <div className="text-caption text-muted-foreground">
-                      {o.staffName ? `${o.staffName} 收银` : "—"}
-                    </div>
-                  </Td>
-                  <Td className="tabular text-right font-semibold">
-                    ¥{o.actualAmount.toFixed(2)}
-                  </Td>
-                  <Td>
-                    <div className="flex flex-wrap gap-1">
-                      {o.paymentMethods.length === 0 ? (
-                        <span className="text-caption text-muted-foreground">—</span>
-                      ) : (
-                        o.paymentMethods.map((m) => (
-                          <Badge key={m} variant="secondary" className="rounded-md">
-                            {METHOD_LABEL[m] ?? m}
-                          </Badge>
-                        ))
-                      )}
-                    </div>
-                  </Td>
-                  <Td>
-                    <StatusBadge status={o.status} />
-                  </Td>
-                  <Td className="tabular text-right text-caption text-muted-foreground">
-                    {new Date(o.createdAt).toLocaleString("zh-CN", {
-                      month: "2-digit",
-                      day: "2-digit",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </Td>
-                </tr>
+    <ListPageShell>
+      <ListPageHeader>
+        <ListPageToolbar>
+          <Tabs
+            value={status}
+            onValueChange={(v) => {
+              setStatus(v as StatusFilter);
+              setPage(1);
+            }}
+          >
+            <TabsList>
+              {STATUS_FILTERS.map((f) => (
+                <TabsTrigger key={f.key} value={f.key}>
+                  {f.label}
+                </TabsTrigger>
               ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+            </TabsList>
+          </Tabs>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="text"
+                value={keyword}
+                onChange={(e) => {
+                  setKeyword(e.target.value);
+                  setPage(1);
+                }}
+                onKeyDown={(e) => e.key === "Enter" && handleKeyword()}
+                placeholder="单号 / 会员姓名 / 手机号"
+                className="h-9 w-64 rounded-lg border border-input bg-card pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/30"
+              />
+            </div>
+            <Button variant="outline" size="sm" onClick={handleKeyword}>
+              <Search className="h-4 w-4" />
+              搜索
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => void exportCsv()}>
+              <Download className="h-4 w-4" />
+              导出 CSV
+            </Button>
+          </div>
+        </ListPageToolbar>
+      </ListPageHeader>
 
-      <Pagination
-        page={page}
-        pageSize={PAGE_SIZE}
-        total={data?.total ?? 0}
-        unit="笔订单"
-        onPageChange={setPage}
-      />
+      <DataTableShell>
+        <DataTableBody>
+          {data === null ? (
+            <DataTableState>加载中…</DataTableState>
+          ) : data.orders.length === 0 ? (
+            <DataTableState>
+              <div className="mb-1 text-4xl">🧾</div>
+              <p>没有符合条件的订单</p>
+            </DataTableState>
+          ) : (
+            <table className="w-full text-left">
+              <thead>
+                <tr className="border-b border-border/60">
+                  <Th>订单号</Th>
+                  <Th>会员</Th>
+                  <Th>项目</Th>
+                  <Th className="text-right">实付</Th>
+                  <Th>支付</Th>
+                  <Th>状态</Th>
+                  <Th className="text-right">时间</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.orders.map((o) => (
+                  <tr
+                    key={o.id}
+                    onClick={() => setSelectedId(o.id)}
+                    className="cursor-pointer border-b border-border/40 last:border-0 hover:bg-secondary/40"
+                  >
+                    <Td className="text-info">{o.orderNo}</Td>
+                    <Td>
+                      <div className="font-medium">{o.memberName ?? "散客"}</div>
+                      {o.memberPhone && (
+                        <div className="text-caption text-muted-foreground">{o.memberPhone}</div>
+                      )}
+                    </Td>
+                    <Td>
+                      <div className="text-body">{o.itemCount} 项</div>
+                      <div className="text-caption text-muted-foreground">
+                        {o.staffName ? `${o.staffName} 收银` : "—"}
+                      </div>
+                    </Td>
+                    <Td className="tabular text-right font-semibold">
+                      ¥{o.actualAmount.toFixed(2)}
+                    </Td>
+                    <Td>
+                      <div className="flex flex-wrap gap-1">
+                        {o.paymentMethods.length === 0 ? (
+                          <span className="text-caption text-muted-foreground">—</span>
+                        ) : (
+                          o.paymentMethods.map((m) => (
+                            <Badge key={m} variant="secondary" className="rounded-md">
+                              {METHOD_LABEL[m] ?? m}
+                            </Badge>
+                          ))
+                        )}
+                      </div>
+                    </Td>
+                    <Td>
+                      <StatusBadge status={o.status} />
+                    </Td>
+                    <Td className="tabular text-right text-caption text-muted-foreground">
+                      {new Date(o.createdAt).toLocaleString("zh-CN", {
+                        month: "2-digit",
+                        day: "2-digit",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </DataTableBody>
+
+        <DataTableFooter>
+          <Pagination
+            page={page}
+            pageSize={pageSize}
+            total={data?.total ?? 0}
+            unit="笔订单"
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
+        </DataTableFooter>
+      </DataTableShell>
 
       <OrderDetailSheet
         orderId={selectedId}
         onOpenChange={(v) => !v && setSelectedId(null)}
         onRefunded={() => setRefreshKey((k) => k + 1)}
       />
-    </div>
+    </ListPageShell>
   );
 }
 
@@ -321,11 +336,11 @@ function OrderDetailSheet({
     <>
       <Sheet open={orderId !== null} onOpenChange={onOpenChange}>
         <SheetContent className="w-full data-[side=right]:sm:max-w-[560px]">
-          <SheetHeader className="border-b border-border/60 px-6 py-4">
-            <SheetTitle>
+          <SheetHeader className="flex-row items-center justify-between gap-2 border-b border-border/60 px-6 py-4 pr-14">
+            <SheetTitle className="min-w-0">
               {detail ? (
-                <span className="flex items-center gap-2">
-                  <span className="text-info">{detail.orderNo}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-info">{detail.orderNo}</span>
                   <StatusBadge status={detail.status} />
                 </span>
               ) : (
@@ -333,7 +348,12 @@ function OrderDetailSheet({
               )}
             </SheetTitle>
             {detail && !loading && (
-              <Button variant="outline" size="sm" onClick={() => void openReceipt()}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                onClick={() => void openReceipt()}
+              >
                 <ReceiptText className="h-3.5 w-3.5" />
                 电子小票
               </Button>
@@ -430,7 +450,7 @@ function OrderDetailSheet({
                     <div>
                       <div className="text-body font-medium text-destructive">退款 / 退货</div>
                       <div className="mt-0.5 text-caption text-muted-foreground">
-                        按退款金额占实付比例扣回成长值、积分（FIFO），商品回库
+                        按退款比例回补储值余额、商品回库，已购套餐作废；会员等级与折扣不受影响
                       </div>
                     </div>
                     <Button

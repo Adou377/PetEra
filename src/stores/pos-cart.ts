@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import { deriveLevel } from "@/lib/member-level";
+import type { MemberBenefitStatus } from "@/lib/contract/members";
 
 // 收银台购物车（Zustand）
 // 金额一律用分（Int），避免浮点误差
@@ -35,12 +35,16 @@ export type PosMember = {
   id: string;
   name: string;
   phone: string;
-  growthValue: number;
+  memberLevel: string;
+  levelLabel: string;
+  memberExpiresAt: string | null;
+  benefitStatus: MemberBenefitStatus;
+  benefitReason: string | null;
   balance: number;
+  giftBalance: number;
   serviceDiscount: number;
   productDiscount: number;
-  levelLabel: string;
-  availablePoints: number;
+  boardingDiscount: number;
 };
 
 export type PaymentEntry = {
@@ -221,7 +225,11 @@ export const usePosCart = create<PosCartState>((set) => ({
       payments: [],
     })),
 
-  setWaiveCents: (cents) => set({ waiveCents: Math.max(0, cents), payments: [] }),
+  setWaiveCents: (cents) =>
+    set({
+      waiveCents: Number.isFinite(cents) ? Math.max(0, Math.round(cents)) : 0,
+      payments: [],
+    }),
 
   loadPendingOrder: (o) =>
     set(() => {
@@ -308,6 +316,17 @@ export function lineFinalCents(item: CartItem): number {
   return Math.round(item.unitPriceCents * rate) * item.quantity;
 }
 
+// 整单抹零方式：
+// JIAO = 抹到角，舍去分位，应收保留到 0.1 元（12.34 → 12.30）
+// YUAN = 抹到元，舍去角、分，应收保留到整元（12.34 → 12.00）
+export type WaiveMode = "JIAO" | "YUAN";
+
+// 返回该方式下应抹去的金额（分），结果恒在 [0, totalCents] 内
+export function waiveAmountFor(totalCents: number, mode: WaiveMode): number {
+  if (!Number.isInteger(totalCents) || totalCents <= 0) return 0;
+  return totalCents % (mode === "JIAO" ? 10 : 100);
+}
+
 export function useCartTotals() {
   const items = usePosCart((s) => s.items);
   const member = usePosCart((s) => s.member);
@@ -325,7 +344,6 @@ export function useCartTotals() {
 
   return {
     member,
-    level: member ? deriveLevel(member.growthValue) : null,
     itemCount: items.length,
     rawTotalCents,
     discountTotalCents,

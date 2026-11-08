@@ -4,7 +4,16 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import { ArrowLeft, Clock, Printer, Inbox, Power, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Pagination } from "@/components/ui/pagination";
+import { Pagination, usePageSize } from "@/components/ui/pagination";
+import {
+  DataTableBody,
+  DataTableFooter,
+  DataTableShell,
+  DataTableState,
+  ListPageHeader,
+  ListPageShell,
+  ListPageToolbar,
+} from "@/components/layout/list-page";
 import { toast } from "sonner";
 import {
   listShifts,
@@ -28,8 +37,6 @@ function fmtTime(iso: string): string {
 
 type RangeKey = "today" | "7d" | "30d" | "all";
 
-const PAGE_SIZE = 20;
-
 function rangeOf(key: RangeKey): { from?: Date; to?: Date } {
   if (key === "all") return {};
   const now = new Date();
@@ -49,6 +56,7 @@ export function ShiftsPage() {
   const [list, setList] = useState<ShiftSummary[] | null>(null);
   const [total, setTotal] = useState(0);
   const [detail, setDetail] = useState<ShiftDetail | null>(null);
+  const [pageSize, setPageSize] = usePageSize();
   const [, startTransition] = useTransition();
 
   const load = useCallback(() => {
@@ -59,11 +67,11 @@ export function ShiftsPage() {
           ...(status !== "ALL" ? { status } : {}),
           ...(r.from ? { from: r.from.toISOString() } : {}),
           ...(r.to ? { to: r.to.toISOString() } : {}),
-          skip: (page - 1) * PAGE_SIZE,
-          take: PAGE_SIZE,
+          skip: (page - 1) * pageSize,
+          take: pageSize,
         });
         // 页码越界（如筛选后总数变少）自动收敛
-        const lastPage = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
+        const lastPage = Math.max(1, Math.ceil(data.total / pageSize));
         if (page > lastPage) {
           setPage(lastPage);
           return;
@@ -76,84 +84,85 @@ export function ShiftsPage() {
         setTotal(0);
       }
     });
-  }, [status, range, page]);
+  }, [status, range, page, pageSize]);
 
   useEffect(() => {
     load();
   }, [load]);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <Tabs
-          value={status}
-          onValueChange={(v) => {
-            setStatus(v as "ALL" | "OPEN" | "CLOSED");
-            setPage(1);
-          }}
-        >
-          <TabsList>
-            {(
-              [
-                ["CLOSED", "已交班"],
-                ["OPEN", "进行中"],
-                ["ALL", "全部"],
-              ] as const
-            ).map(([key, label]) => (
-              <TabsTrigger key={key} value={key}>
-                {label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-        <Tabs
-          value={range}
-          onValueChange={(v) => {
-            setRange(v as RangeKey);
-            setPage(1);
-          }}
-        >
-          <TabsList>
-            {(
-              [
-                ["today", "今天"],
-                ["7d", "近 7 天"],
-                ["30d", "近 30 天"],
-                ["all", "全部"],
-              ] as const
-            ).map(([key, label]) => (
-              <TabsTrigger key={key} value={key}>
-                {label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-        <Button
-          variant="outline"
-          onClick={() => (page !== 1 ? setPage(1) : load())}
-          className="ml-auto"
-        >
-          <RefreshCw className="h-4 w-4" />
-          刷新
-        </Button>
-      </div>
+    <ListPageShell>
+      <ListPageHeader>
+        <ListPageToolbar>
+          <div className="flex flex-wrap items-center gap-2">
+            <Tabs
+              value={status}
+              onValueChange={(v) => {
+                setStatus(v as "ALL" | "OPEN" | "CLOSED");
+                setPage(1);
+              }}
+            >
+              <TabsList>
+                {(
+                  [
+                    ["CLOSED", "已交班"],
+                    ["OPEN", "进行中"],
+                    ["ALL", "全部"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <TabsTrigger key={key} value={key}>
+                    {label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+            <Tabs
+              value={range}
+              onValueChange={(v) => {
+                setRange(v as RangeKey);
+                setPage(1);
+              }}
+            >
+              <TabsList>
+                {(
+                  [
+                    ["today", "今天"],
+                    ["7d", "近 7 天"],
+                    ["30d", "近 30 天"],
+                    ["all", "全部"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <TabsTrigger key={key} value={key}>
+                    {label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          </div>
+          <Button
+            variant="outline"
+            onClick={() => (page !== 1 ? setPage(1) : load())}
+          >
+            <RefreshCw className="h-4 w-4" />
+            刷新
+          </Button>
+        </ListPageToolbar>
+      </ListPageHeader>
 
       {detail ? (
         <DetailView detail={detail} onBack={() => setDetail(null)} />
       ) : (
-        <div className="space-y-3">
-          <div className="rounded-xl border border-border/60 bg-card">
-          {list === null ? (
-            <div className="py-16 text-center text-caption text-muted-foreground">
-              加载中…
-            </div>
-          ) : list.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 py-16 text-muted-foreground">
-              <Inbox className="h-8 w-8" />
-              <span className="text-caption">暂无班次记录</span>
-            </div>
-          ) : (
-            <div className="divide-y divide-border/50">
+        <DataTableShell>
+          <DataTableBody>
+            {list === null ? (
+              <DataTableState>加载中…</DataTableState>
+            ) : list.length === 0 ? (
+              <DataTableState>
+                <Inbox className="h-8 w-8" />
+                <span className="text-caption">暂无班次记录</span>
+              </DataTableState>
+            ) : (
+              <div className="divide-y divide-border/50">
               {list.map((s) => {
                 const sum =
                   s.cashSalesYuan +
@@ -226,19 +235,23 @@ export function ShiftsPage() {
                   </button>
                 );
               })}
-            </div>
-          )}
-          </div>
-          <Pagination
-            page={page}
-            pageSize={PAGE_SIZE}
-            total={total}
-            unit="个班次"
-            onPageChange={setPage}
-          />
-        </div>
+              </div>
+            )}
+          </DataTableBody>
+
+          <DataTableFooter>
+            <Pagination
+              page={page}
+              pageSize={pageSize}
+              total={total}
+              unit="个班次"
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+          </DataTableFooter>
+        </DataTableShell>
       )}
-    </div>
+    </ListPageShell>
   );
 }
 

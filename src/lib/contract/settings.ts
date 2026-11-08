@@ -1,5 +1,7 @@
 // 系统设置模块契约：渲染进程 wrapper 与主进程 handler 共享的纯类型（仅类型，编译期擦除）
 
+import type { MemberLevelConfig } from "@/lib/member-level";
+
 export type StoreInfo = {
   storeName: string;
   phone: string | null;
@@ -7,8 +9,6 @@ export type StoreInfo = {
 };
 
 export type BillingRules = {
-  pointsPerYuan: number;
-  pointsValidMonths: number;
   boardingDefaultDeposit: number;
 };
 
@@ -19,11 +19,28 @@ export type PosPrefs = {
   allowManualDiscount: boolean;
 };
 
+// 会员体系规则（储值即会员）
+export type MemberRules = {
+  memberValidMonths: number;
+  suspendBenefitOnZeroBalance: boolean;
+  requireFullBalancePay: boolean;
+  renewRequireLevelThreshold: boolean;
+  memberExpiryReminderDays: number;
+  refundPrincipalOnly: boolean;
+  refundDeductUsedDiscount: boolean;
+  refundFeeRate: number;
+  // 等级名称 / 充值门槛（分）/ 保级门槛（分）/ 折扣率；null 配置时返回内置默认值
+  levels: MemberLevelConfig[];
+};
+
 export type SettingsData = {
   store: StoreInfo;
   billing: BillingRules;
   prefs: PosPrefs;
+  member: MemberRules;
 };
+
+export type UpdateMemberRulesInput = Partial<MemberRules>;
 
 export type StoreInfoInput = {
   storeName: string;
@@ -32,8 +49,6 @@ export type StoreInfoInput = {
 };
 
 export type UpdateBillingInput = {
-  pointsPerYuan: number;
-  pointsValidMonths: number;
   boardingDefaultDeposit: number;
 };
 
@@ -65,10 +80,6 @@ export type ToggleStaffInput = {
 };
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
-
-export type ExpirePointsResult =
-  | { ok: true; batches: number; points: number }
-  | { ok: false; error: string };
 
 // ============ P1-E：细粒度权限 + 审计日志 ============
 

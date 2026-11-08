@@ -5,6 +5,14 @@ import { FolderPlus, Plus, Pencil, ToggleLeft, ToggleRight } from "lucide-react"
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import {
+  DataTableBody,
+  DataTableShell,
+  DataTableState,
+  ListPageHeader,
+  ListPageShell,
+  ListPageToolbar,
+} from "@/components/layout/list-page";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
@@ -50,132 +58,147 @@ export function ServicesPage() {
     });
   };
 
-  if (data === null) {
-    return <div className="text-caption text-muted-foreground">加载中…</div>;
-  }
-
+  const list = data ?? [];
   const filtered =
-    category === "ALL" ? data : data.filter((s) => s.categoryId === category);
+    category === "ALL" ? list : list.filter((s) => s.categoryId === category);
 
   return (
-    <div className="space-y-6">
-      <Tabs value={category} onValueChange={(v) => setCategory(v)}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <TabsList>
-            <TabsTrigger value="ALL">全部</TabsTrigger>
-            {categories.map((c) => (
-              <TabsTrigger key={c.id} value={c.id}>
-                {c.name}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          <div className="flex gap-2">
-            <Button size="sm" onClick={() => setCategoryOpen(true)}>
-              <FolderPlus className="h-4 w-4" />
-              新建分类
-            </Button>
-            <Button size="sm" onClick={() => setNewOpen(true)}>
-              <Plus className="h-3.5 w-3.5" />
-              新建服务
-            </Button>
-          </div>
-        </div>
-
-        <TabsContent value={category} className="mt-4">
-          {filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border py-16">
-              <div className="text-4xl">✂️</div>
-              <p className="mt-3 text-body text-muted-foreground">
-                {category === "ALL" ? "还没有服务项目，去创建第一个吧" : "该分类下暂无服务"}
-              </p>
-              <Button size="sm" className="mt-4" onClick={() => setNewOpen(true)}>
+    <ListPageShell>
+      <Tabs
+        value={category}
+        onValueChange={(v) => setCategory(v)}
+        className="flex min-h-0 flex-1 flex-col gap-4"
+      >
+        <ListPageHeader>
+          <ListPageToolbar>
+            <TabsList>
+              <TabsTrigger value="ALL">全部</TabsTrigger>
+              {categories.map((c) => (
+                <TabsTrigger key={c.id} value={c.id}>
+                  {c.name}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            <div className="flex gap-2">
+              <Button size="sm" onClick={() => setCategoryOpen(true)}>
+                <FolderPlus className="h-4 w-4" />
+                新建分类
+              </Button>
+              <Button size="sm" onClick={() => setNewOpen(true)}>
                 <Plus className="h-3.5 w-3.5" />
                 新建服务
               </Button>
             </div>
+          </ListPageToolbar>
+        </ListPageHeader>
+
+        <TabsContent value={category} className="flex min-h-0 flex-1 flex-col">
+          {data === null ? (
+            <DataTableShell>
+              <DataTableBody>
+                <DataTableState>加载中…</DataTableState>
+              </DataTableBody>
+            </DataTableShell>
+          ) : filtered.length === 0 ? (
+            <DataTableShell>
+              <DataTableBody>
+                <DataTableState>
+                  <div className="mb-1 text-4xl">✂️</div>
+                  <p>
+                    {category === "ALL" ? "还没有服务项目，去创建第一个吧" : "该分类下暂无服务"}
+                  </p>
+                  <Button size="sm" className="mt-2" onClick={() => setNewOpen(true)}>
+                    <Plus className="h-3.5 w-3.5" />
+                    新建服务
+                  </Button>
+                </DataTableState>
+              </DataTableBody>
+            </DataTableShell>
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-border/60 bg-card">
-              <table className="w-full text-left">
-                <thead>
-                  <tr className="border-b border-border/60">
-                    <Th>服务</Th>
-                    <Th>分类</Th>
-                    <Th className="text-right">标准价</Th>
-                    <Th className="text-right">建议时长</Th>
-                    <Th>提成</Th>
-                    <Th>状态</Th>
-                    <Th className="text-right">操作</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((s) => (
-                    <tr
-                      key={s.id}
-                      className={cn(
-                        "border-b border-border/40 last:border-0 hover:bg-secondary/40",
-                        s.status === "OFF_SALE" && "opacity-60"
-                      )}
-                    >
-                      <Td className="font-medium">{s.name}</Td>
-                      <Td>
-                        <span className="rounded-md bg-secondary px-1.5 py-0.5 text-caption text-muted-foreground">
-                          {s.categoryName}
-                        </span>
-                      </Td>
-                      <Td className="tabular text-right font-medium">
-                        ¥{s.standardPrice.toFixed(2)}
-                      </Td>
-                      <Td className="tabular text-right text-caption text-muted-foreground">
-                        {s.durationMin ? `${s.durationMin} 分钟` : "—"}
-                      </Td>
-                      <Td className="text-caption">
-                        {s.commissionType === "FIXED"
-                          ? `固定 ¥${s.commissionFixed?.toFixed(2)}`
-                          : `按 ${s.commissionRate}%`}
-                      </Td>
-                      <Td>
-                        <Badge
-                          className={cn(
-                            "rounded-md",
-                            s.status === "ON_SALE"
-                              ? "bg-success/10 text-success"
-                              : "bg-secondary text-muted-foreground"
-                          )}
-                        >
-                          {s.status === "ON_SALE" ? "上架" : "下架"}
-                        </Badge>
-                      </Td>
-                      <Td>
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            onClick={() => setEditing(s)}
-                            title="编辑"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            onClick={() =>
-                              handleToggle(s.id, s.status === "ON_SALE" ? "OFF_SALE" : "ON_SALE")
-                            }
-                            title={s.status === "ON_SALE" ? "下架" : "上架"}
-                          >
-                            {s.status === "ON_SALE" ? (
-                              <ToggleRight className="h-3.5 w-3.5 text-success" />
-                            ) : (
-                              <ToggleLeft className="h-3.5 w-3.5 text-muted-foreground" />
-                            )}
-                          </Button>
-                        </div>
-                      </Td>
+            <DataTableShell>
+              <DataTableBody>
+                <table className="w-full text-left">
+                  <thead>
+                    <tr className="border-b border-border/60">
+                      <Th>服务</Th>
+                      <Th>分类</Th>
+                      <Th className="text-right">标准价</Th>
+                      <Th className="text-right">建议时长</Th>
+                      <Th>提成</Th>
+                      <Th>状态</Th>
+                      <Th className="text-right">操作</Th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {filtered.map((s) => (
+                      <tr
+                        key={s.id}
+                        className={cn(
+                          "border-b border-border/40 last:border-0 hover:bg-secondary/40",
+                          s.status === "OFF_SALE" && "opacity-60"
+                        )}
+                      >
+                        <Td className="font-medium">{s.name}</Td>
+                        <Td>
+                          <span className="rounded-md bg-secondary px-1.5 py-0.5 text-caption text-muted-foreground">
+                            {s.categoryName}
+                          </span>
+                        </Td>
+                        <Td className="tabular text-right font-medium">
+                          ¥{s.standardPrice.toFixed(2)}
+                        </Td>
+                        <Td className="tabular text-right text-caption text-muted-foreground">
+                          {s.durationMin ? `${s.durationMin} 分钟` : "—"}
+                        </Td>
+                        <Td className="text-caption">
+                          {s.commissionType === "FIXED"
+                            ? `固定 ¥${s.commissionFixed?.toFixed(2)}`
+                            : `按 ${s.commissionRate}%`}
+                        </Td>
+                        <Td>
+                          <Badge
+                            className={cn(
+                              "rounded-md",
+                              s.status === "ON_SALE"
+                                ? "bg-success/10 text-success"
+                                : "bg-secondary text-muted-foreground"
+                            )}
+                          >
+                            {s.status === "ON_SALE" ? "上架" : "下架"}
+                          </Badge>
+                        </Td>
+                        <Td>
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
+                              onClick={() => setEditing(s)}
+                              title="编辑"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
+                              onClick={() =>
+                                handleToggle(s.id, s.status === "ON_SALE" ? "OFF_SALE" : "ON_SALE")
+                              }
+                              title={s.status === "ON_SALE" ? "下架" : "上架"}
+                            >
+                              {s.status === "ON_SALE" ? (
+                                <ToggleRight className="h-3.5 w-3.5 text-success" />
+                              ) : (
+                                <ToggleLeft className="h-3.5 w-3.5 text-muted-foreground" />
+                              )}
+                            </Button>
+                          </div>
+                        </Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </DataTableBody>
+            </DataTableShell>
           )}
         </TabsContent>
       </Tabs>
@@ -213,7 +236,7 @@ export function ServicesPage() {
           return r;
         }}
       />
-    </div>
+    </ListPageShell>
   );
 }
 

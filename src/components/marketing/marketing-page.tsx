@@ -9,7 +9,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Pagination } from "@/components/ui/pagination";
+import { Pagination, usePageSize } from "@/components/ui/pagination";
+import {
+  DataTableBody,
+  DataTableFooter,
+  DataTableShell,
+  DataTableState,
+  ListPageHeader,
+  ListPageShell,
+  ListPageToolbar,
+} from "@/components/layout/list-page";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
@@ -36,13 +45,13 @@ function fmtMoney(n: number): string {
   return n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-const COUPON_PAGE_SIZE = 20;
-
 export function MarketingPage() {
+  const [tab, setTab] = useState<"templates" | "coupons">("templates");
   const [templates, setTemplates] = useState<CouponTemplateView[] | null>(null);
   const [coupons, setCoupons] = useState<{ coupons: CouponView[]; total: number } | null>(null);
   const [couponFilter, setCouponFilter] = useState("ALL");
   const [couponPage, setCouponPage] = useState(1);
+  const [couponPageSize, setCouponPageSize] = usePageSize();
   const [, startTransition] = useTransition();
 
   const loadTemplates = useCallback(() => {
@@ -56,12 +65,12 @@ export function MarketingPage() {
       setCoupons(
         await listCoupons({
           status: couponFilter,
-          skip: (couponPage - 1) * COUPON_PAGE_SIZE,
-          take: COUPON_PAGE_SIZE,
+          skip: (couponPage - 1) * couponPageSize,
+          take: couponPageSize,
         })
       );
     });
-  }, [couponFilter, couponPage]);
+  }, [couponFilter, couponPage, couponPageSize]);
 
   useEffect(() => {
     loadTemplates();
@@ -72,164 +81,186 @@ export function MarketingPage() {
   }, [loadCoupons]);
 
   return (
-    <div className="space-y-6">
-      <Tabs defaultValue="templates">
-        <TabsList>
-          <TabsTrigger value="templates">券模板</TabsTrigger>
-          <TabsTrigger value="coupons">券列表</TabsTrigger>
-        </TabsList>
+    <ListPageShell>
+      <Tabs
+        value={tab}
+        onValueChange={(v) => setTab(v as typeof tab)}
+        className="flex min-h-0 flex-1 flex-col gap-4"
+      >
+        <ListPageHeader>
+          <ListPageToolbar>
+            <TabsList>
+              <TabsTrigger value="templates">券模板</TabsTrigger>
+              <TabsTrigger value="coupons">券列表</TabsTrigger>
+            </TabsList>
+            {tab === "templates" && <NewTemplateDialog onCreated={loadTemplates} />}
+          </ListPageToolbar>
 
-        <TabsContent value="templates" className="mt-4 space-y-3">
-          <div className="flex justify-end">
-            <NewTemplateDialog onCreated={loadTemplates} />
-          </div>
+          {tab === "coupons" && (
+            <Tabs
+              value={couponFilter}
+              onValueChange={(v) => {
+                setCouponFilter(v);
+                setCouponPage(1);
+              }}
+            >
+              <TabsList>
+                {(
+                  [
+                    ["ALL", "全部"],
+                    ["AVAILABLE", "可用"],
+                    ["USED", "已用"],
+                    ["EXPIRED", "已过期"],
+                  ] as const
+                ).map(([k, label]) => (
+                  <TabsTrigger key={k} value={k}>
+                    {label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          )}
+        </ListPageHeader>
+
+        <TabsContent value="templates" className="flex min-h-0 flex-1 flex-col">
           {templates === null ? (
-            <div className="text-caption text-muted-foreground">加载中…</div>
+            <DataTableShell>
+              <DataTableBody>
+                <DataTableState>加载中…</DataTableState>
+              </DataTableBody>
+            </DataTableShell>
           ) : templates.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-border py-16 text-center text-body text-muted-foreground">
-              还没有券模板，点击右上角创建
-            </div>
+            <DataTableShell>
+              <DataTableBody>
+                <DataTableState>还没有券模板，点击右上角创建</DataTableState>
+              </DataTableBody>
+            </DataTableShell>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {templates.map((t) => (
-                <div key={t.id} className="rounded-2xl border border-border/60 bg-card p-4 shadow-card">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <Ticket className="h-4 w-4 text-primary" />
-                        <span className="text-body font-semibold">{t.name}</span>
+            <DataTableShell className="border-0 bg-transparent">
+              <DataTableBody className="pb-1">
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {templates.map((t) => (
+                    <div key={t.id} className="rounded-2xl border border-border/60 bg-card p-4 shadow-card">
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <Ticket className="h-4 w-4 text-primary" />
+                            <span className="text-body font-semibold">{t.name}</span>
+                          </div>
+                          <div className="mt-1 text-caption text-muted-foreground">
+                            {t.type === "FIXED_AMOUNT" ? "满减" : "折扣"}
+                            {t.type === "FIXED_AMOUNT"
+                              ? ` ¥${fmtMoney(t.value)}`
+                              : ` ${t.value}%`}
+                            {t.threshold > 0 ? `（满 ${fmtMoney(t.threshold)} 可用）` : "（无门槛）"}
+                          </div>
+                        </div>
+                        <Badge
+                          className={cn(
+                            "rounded-md",
+                            t.status === "ON_SALE" ? "bg-success/10 text-success" : "bg-secondary text-muted-foreground"
+                          )}
+                        >
+                          {t.status === "ON_SALE" ? "启用" : "停用"}
+                        </Badge>
                       </div>
-                      <div className="mt-1 text-caption text-muted-foreground">
-                        {t.type === "FIXED_AMOUNT" ? "满减" : "折扣"}
-                        {t.type === "FIXED_AMOUNT"
-                          ? ` ¥${fmtMoney(t.value)}`
-                          : ` ${t.value}%`}
-                        {t.threshold > 0 ? `（满 ${fmtMoney(t.threshold)} 可用）` : "（无门槛）"}
+
+                      <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-muted/40 px-3 py-2 text-caption">
+                        <span className="text-muted-foreground">已发 {t.issuedCount} / {t.totalCount === -1 ? "不限" : t.totalCount}</span>
+                        <span className="text-muted-foreground">每人限领 {t.perMemberLimit}</span>
+                        <span className="col-span-2 text-muted-foreground">
+                          {new Date(t.startAt).toLocaleDateString("zh-CN")} ~ {new Date(t.endAt).toLocaleDateString("zh-CN")}
+                        </span>
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-end gap-2">
+                        <IssueDialog template={t} onDone={loadTemplates} />
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={async () => {
+                            const r = await toggleCouponTemplate(t.id, t.status === "ON_SALE" ? "OFF_SALE" : "ON_SALE");
+                            if (r.ok) {
+                              toast.success(t.status === "ON_SALE" ? "已停用" : "已启用");
+                              void loadTemplates();
+                            } else {
+                              toast.error(r.error);
+                            }
+                          }}
+                        >
+                          <Power className="h-3.5 w-3.5" />
+                          {t.status === "ON_SALE" ? "停用" : "启用"}
+                        </Button>
                       </div>
                     </div>
-                    <Badge
-                      className={cn(
-                        "rounded-md",
-                        t.status === "ON_SALE" ? "bg-success/10 text-success" : "bg-secondary text-muted-foreground"
-                      )}
-                    >
-                      {t.status === "ON_SALE" ? "启用" : "停用"}
-                    </Badge>
-                  </div>
-
-                  <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-muted/40 px-3 py-2 text-caption">
-                    <span className="text-muted-foreground">已发 {t.issuedCount} / {t.totalCount === -1 ? "不限" : t.totalCount}</span>
-                    <span className="text-muted-foreground">每人限领 {t.perMemberLimit}</span>
-                    <span className="col-span-2 text-muted-foreground">
-                      {new Date(t.startAt).toLocaleDateString("zh-CN")} ~ {new Date(t.endAt).toLocaleDateString("zh-CN")}
-                    </span>
-                  </div>
-
-                  <div className="mt-3 flex items-center justify-end gap-2">
-                    <IssueDialog template={t} onDone={loadTemplates} />
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={async () => {
-                        const r = await toggleCouponTemplate(t.id, t.status === "ON_SALE" ? "OFF_SALE" : "ON_SALE");
-                        if (r.ok) {
-                          toast.success(t.status === "ON_SALE" ? "已停用" : "已启用");
-                          void loadTemplates();
-                        } else {
-                          toast.error(r.error);
-                        }
-                      }}
-                    >
-                      <Power className="h-3.5 w-3.5" />
-                      {t.status === "ON_SALE" ? "停用" : "启用"}
-                    </Button>
-                  </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </DataTableBody>
+            </DataTableShell>
           )}
         </TabsContent>
 
-        <TabsContent value="coupons" className="mt-4 space-y-3">
-          <Tabs
-            value={couponFilter}
-            onValueChange={(v) => {
-              setCouponFilter(v);
-              setCouponPage(1);
-            }}
-          >
-            <TabsList>
-              {(
-                [
-                  ["ALL", "全部"],
-                  ["AVAILABLE", "可用"],
-                  ["USED", "已用"],
-                  ["EXPIRED", "已过期"],
-                ] as const
-              ).map(([k, label]) => (
-                <TabsTrigger key={k} value={k}>
-                  {label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+        <TabsContent value="coupons" className="flex min-h-0 flex-1 flex-col">
+          <DataTableShell>
+            <DataTableBody>
+              {coupons === null ? (
+                <DataTableState>加载中…</DataTableState>
+              ) : coupons.coupons.length === 0 ? (
+                <DataTableState>暂无券记录</DataTableState>
+              ) : (
+                <table className="w-full text-left">
+                  <thead>
+                    <tr className="border-b border-border/60">
+                      <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">券码</th>
+                      <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">模板</th>
+                      <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">优惠</th>
+                      <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">归属会员</th>
+                      <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">状态</th>
+                      <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">有效期至</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {coupons.coupons.map((c) => {
+                      const st = COUPON_STATUS[c.status];
+                      return (
+                        <tr key={c.id} className="border-b border-border/40 last:border-0 hover:bg-secondary/40">
+                          <td className="tabular px-4 py-2.5 font-mono text-sm font-semibold">{c.code}</td>
+                          <td className="px-4 py-2.5">{c.templateName}</td>
+                          <td className="tabular px-4 py-2.5 text-caption">
+                            {c.type === "FIXED_AMOUNT" ? `减 ¥${fmtMoney(c.value)}` : `${c.value}% 折`}
+                            {c.threshold > 0 ? ` / 满${fmtMoney(c.threshold)}` : ""}
+                          </td>
+                          <td className="px-4 py-2.5 text-caption">
+                            {c.memberName ?? <span className="text-muted-foreground">未绑定</span>}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <Badge className={cn("rounded-md", st.cls)}>{st.text}</Badge>
+                          </td>
+                          <td className="tabular px-4 py-2.5 text-caption text-muted-foreground">
+                            {new Date(c.expiresAt).toLocaleDateString("zh-CN")}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </DataTableBody>
 
-          {coupons === null ? (
-            <div className="text-caption text-muted-foreground">加载中…</div>
-          ) : coupons.coupons.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-border py-16 text-center text-body text-muted-foreground">
-              暂无券记录
-            </div>
-          ) : (
-            <div className="overflow-x-auto rounded-2xl border border-border/60 bg-card">
-              <table className="w-full text-left">
-                <thead>
-                  <tr className="border-b border-border/60">
-                    <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">券码</th>
-                    <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">模板</th>
-                    <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">优惠</th>
-                    <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">归属会员</th>
-                    <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">状态</th>
-                    <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">有效期至</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {coupons.coupons.map((c) => {
-                    const st = COUPON_STATUS[c.status];
-                    return (
-                      <tr key={c.id} className="border-b border-border/40 last:border-0 hover:bg-secondary/40">
-                        <td className="tabular px-4 py-2.5 font-mono text-sm font-semibold">{c.code}</td>
-                        <td className="px-4 py-2.5">{c.templateName}</td>
-                        <td className="tabular px-4 py-2.5 text-caption">
-                          {c.type === "FIXED_AMOUNT" ? `减 ¥${fmtMoney(c.value)}` : `${c.value}% 折`}
-                          {c.threshold > 0 ? ` / 满${fmtMoney(c.threshold)}` : ""}
-                        </td>
-                        <td className="px-4 py-2.5 text-caption">
-                          {c.memberName ?? <span className="text-muted-foreground">未绑定</span>}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <Badge className={cn("rounded-md", st.cls)}>{st.text}</Badge>
-                        </td>
-                        <td className="tabular px-4 py-2.5 text-caption text-muted-foreground">
-                          {new Date(c.expiresAt).toLocaleDateString("zh-CN")}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <Pagination
-            page={couponPage}
-            pageSize={COUPON_PAGE_SIZE}
-            total={coupons?.total ?? 0}
-            unit="张"
-            onPageChange={setCouponPage}
-          />
+            <DataTableFooter>
+              <Pagination
+                page={couponPage}
+                pageSize={couponPageSize}
+                total={coupons?.total ?? 0}
+                unit="张"
+                onPageChange={setCouponPage}
+                onPageSizeChange={setCouponPageSize}
+              />
+            </DataTableFooter>
+          </DataTableShell>
         </TabsContent>
       </Tabs>
-    </div>
+    </ListPageShell>
   );
 }
 

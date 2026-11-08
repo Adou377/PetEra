@@ -54,7 +54,7 @@ export function CheckOutDialog({
   const [discount, setDiscount] = useState("");
   const [extraFee, setExtraFee] = useState("");
   const [cashMethod, setCashMethod] = useState<"WECHAT" | "ALIPAY" | "CASH" | "BALANCE">("WECHAT");
-  const [preview, setPreview] = useState<{ days: number; totalCents: number; depositUsedCents: number; balanceRefundCents: number; payableCents: number } | null>(null);
+  const [preview, setPreview] = useState<{ days: number; totalCents: number; depositUsedCents: number; balanceRefundCents: number; payableCents: number; memberDiscountCents: number } | null>(null);
   const [pending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -194,9 +194,17 @@ export function CheckOutDialog({
                     <span className="tabular text-body font-medium">{preview.days} 天</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-caption text-muted-foreground">总费用（{preview.days}×¥{data.dailyRate.toFixed(2)}）</span>
+                    <span className="text-caption text-muted-foreground">寄养费用（{preview.days} 天，含附加费/减免）</span>
                     <span className="tabular text-body font-medium">¥{(preview.totalCents / 100).toFixed(2)}</span>
                   </div>
+                  {preview.memberDiscountCents > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-caption text-muted-foreground">已享会员寄养折扣</span>
+                      <span className="tabular text-body font-medium text-success">
+                        ¥{(preview.memberDiscountCents / 100).toFixed(2)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between">
                     <span className="text-caption text-muted-foreground">押金抵充</span>
                     <span className="tabular text-body font-medium text-success">-¥{(preview.depositUsedCents / 100).toFixed(2)}</span>

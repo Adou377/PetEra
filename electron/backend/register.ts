@@ -9,7 +9,6 @@ import * as inventory from "./inventory";
 import * as services from "./services";
 import * as packages from "./packages";
 import * as orders from "./orders";
-import * as redemption from "./redemption";
 import * as appointments from "./appointments";
 import * as boarding from "./boarding";
 import * as dashboard from "./dashboard";
@@ -36,6 +35,9 @@ export function registerAll(): void {
   registerChannel(Channel.storageListBackups, storage.listBackups, { role: "BOSS" });
   registerChannel(Channel.storageRestore, storage.restoreBackup, { role: "BOSS" });
   registerChannel(Channel.storageOpenDir, storage.openDataDir, { role: "BOSS" });
+  registerChannel(Channel.storageOpenBackupDir, storage.openBackupDir, { role: "BOSS" });
+  registerChannel(Channel.storageChooseBackupDir, storage.chooseBackupDir, { role: "BOSS" });
+  registerChannel(Channel.storageResetBackupDir, storage.resetBackupDir, { role: "BOSS" });
 
   // ===== 收银台 =====
   registerChannel(Channel.posCatalog, pos.getPosCatalog);
@@ -61,6 +63,9 @@ export function registerAll(): void {
   registerChannel(Channel.memberCreatePet, members.createPet);
   // P1-E：储值 = 权限点 member.balance（BOSS 恒通过）
   registerChannel(Channel.memberAddBalance, members.addBalanceAction, { permission: "member.balance" });
+  // 退卡 = 权限点 member.balance（与储值同属会员资产操作）
+  registerChannel(Channel.memberRefundPreview, members.previewRefundCard, { permission: "member.balance" });
+  registerChannel(Channel.memberRefundCard, members.refundCard, { permission: "member.balance" });
   // P1-A：疫苗/驱虫记录（所有登录员工可维护）
   registerChannel(Channel.memberAddVaccine, members.addVaccine);
   registerChannel(Channel.memberUpdateVaccine, members.updateVaccine);
@@ -119,11 +124,6 @@ export function registerAll(): void {
   // P1-E：退款 = 权限点 order.refund（BOSS 恒通过）
   registerChannel(Channel.orderRefund, orders.refundOrder, { permission: "order.refund" });
 
-  // ===== 积分兑换 =====
-  registerChannel(Channel.redemptionList, redemption.getRedemptionCatalog);
-  registerChannel(Channel.redemptionSearchMembers, redemption.searchRedeemMembers);
-  registerChannel(Channel.redemptionRedeem, redemption.redeemProduct);
-
   // ===== 预约 =====
   registerChannel(Channel.appointmentList, appointments.listAppointments);
   registerChannel(Channel.appointmentFormData, appointments.getAppointmentFormData);
@@ -177,8 +177,9 @@ export function registerAll(): void {
   registerChannel(Channel.settingsStaffList, settings.listStaff, { permission: "settings.manage" });
   registerChannel(Channel.settingsStaffCreate, settings.createStaff, { permission: "settings.manage" });
   registerChannel(Channel.settingsStaffToggle, settings.toggleStaffActive, { permission: "settings.manage" });
-  registerChannel(Channel.settingsExpirePoints, settings.runExpirePoints, { permission: "settings.manage" });
   registerChannel(Channel.settingsUpdatePrefs, settings.updatePrefs, { permission: "settings.manage" });
+  // 会员体系规则（储值即会员）
+  registerChannel(Channel.settingsUpdateMemberRules, settings.updateMemberRules, { permission: "settings.manage" });
   // P1-E：员工细粒度权限读写 + 审计日志查询
   registerChannel(Channel.settingsStaffPermissionsGet, settings.getStaffPermissions, { permission: "settings.manage" });
   registerChannel(Channel.settingsStaffPermissionsSet, settings.setStaffPermissions, { permission: "settings.manage" });
