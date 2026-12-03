@@ -14,6 +14,10 @@ import net from "node:net";
 import crypto from "node:crypto";
 import type { DatabaseConfig } from "../backend/runtime";
 
+// Trae / VS Code 等 IDE 终端会注入 ELECTRON_FORCE_IS_PACKAGED=true，强制 app.isPackaged 返回 true，
+// 开发启动因此误入生产分支，加载不存在的 app:// 静态产物（白屏 Not Found）。在读取 isPackaged 前清掉。
+delete process.env.ELECTRON_FORCE_IS_PACKAGED;
+
 // ELECTRON_EMBEDDED=1 用于未打包时本地验证生产路径（配合 PM_APP_PATH 指向 dist/app 装配目录）。
 // 仅当装配目录内确实存在 renderer/index.html 才走生产路径：否则残留的环境变量会让开发启动
 // 去项目根找 renderer/，app:// 协议兜底返回纯文本 "Not Found"（整页白屏 Not Found）。

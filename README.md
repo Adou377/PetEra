@@ -104,11 +104,12 @@ npm install
 # 2. 生成 Prisma Client（首次，或 schema 变更后）
 npx prisma generate
 
-# 3. 启动（推荐桌面端开发，业务经 IPC 可用）
-npm run electron:dev
-
-# 仅调 UI 静态效果可跑 npm run dev；纯浏览器无 IPC，页面调用业务会报"仅支持桌面版"
+# 3. 启动（桌面端是唯一可运行形态，业务经 IPC 可用）
+npm run electron:dev        # 通用
+npm run mac:dev             # macOS
 ```
+
+> 本项目不支持浏览器启动：页面没有独立后端，纯浏览器无 IPC，业务调用会报"仅支持桌面版"。
 
 桌面端首次启动会自动执行启动链：**迁移 → 引导数据 → 智能提醒扫描 → 审计日志清理**（见 `electron/backend/startup.ts`），无需手动建库。
 
@@ -145,7 +146,6 @@ npx prisma db seed
 ## 脚本
 
 ```
-npm run dev                # Next 开发服务器（仅 UI，无 IPC）
 npm run build              # Next 静态导出（产物 out/）
 npm run lint               # ESLint
 npm run clean:next         # 清理 .next
@@ -153,8 +153,12 @@ npm run clean:next         # 清理 .next
 npm run esbuild:electron   # esbuild 打包 electron 主进程
 npm run electron:prepare   # 装配 dist/app（静态产物 + 主进程 + 原生依赖）
 npm run electron:dev       # 开发：next dev + esbuild 打包主进程 + 启动 Electron
-npm run electron:dir       # 产出未打包目录（release/win-unpacked）
-npm run electron:build     # 构建 NSIS 安装包（release/）
+npm run electron:dir       # 产出未打包目录（release/<平台>-unpacked）
+npm run electron:build     # 构建安装包（Windows NSIS / macOS dmg+zip）
+
+npm run mac:dev            # macOS 开发调试（等价 electron:dev）
+npm run mac:dir            # macOS 未打包目录（release/mac*）
+npm run mac:build          # macOS 安装包 dmg + zip（release/）
 ```
 
 > 提醒扫描由桌面端启动时自动执行（见 `electron/backend/startup.ts`），也可在「设置 → 偏好设置」中控制。
@@ -167,7 +171,7 @@ Next.js 以 `output: "export"` 静态导出，生产环境由主进程注册特�
 
 ## 部署
 
-**桌面端（主分发形态，也是唯一可运行形态）**：`npm run electron:build` 产出 Windows NSIS 安装包（release/）。数据、认证、业务全部在主进程本地完成，无外部服务依赖。
+**桌面端（主分发形态，也是唯一可运行形态）**：`npm run electron:build` 产出安装包（release/，Windows 为 NSIS，macOS 为 dmg + zip；macOS 可直接用 `npm run mac:build`）。数据、认证、业务全部在主进程本地完成，无外部服务依赖。
 
 **关于静态导出 `out/`**：`npm run build` 产出的静态文件仅供 Electron 经 `app://` 协议加载，**不能单独部署为 Web 应用**——页面没有独立后端，所有业务经 IPC 进入主进程，纯静态服务器上无法登录或操作。
 

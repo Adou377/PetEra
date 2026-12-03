@@ -4,7 +4,6 @@
   "private": true,
   "main": "dist/electron/main.mjs",
   "scripts": {
-    "dev": "next dev",
     "build": "next build",
     "lint": "eslint",
     "clean:next": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\"",
@@ -12,7 +11,10 @@
     "electron:dev": "concurrently -k -n next,electron -c blue,green \"next dev\" \"wait-on tcp:127.0.0.1:3000 && npm run esbuild:electron && electron .\"",
     "electron:prepare": "node scripts/electron-prepare.cjs",
     "electron:dir": "npm run clean:next && next build && npm run esbuild:electron && node scripts/electron-prepare.cjs && electron-builder --dir",
-    "electron:build": "npm run clean:next && next build && npm run esbuild:electron && node scripts/electron-prepare.cjs && electron-builder"
+    "electron:build": "npm run clean:next && next build && npm run esbuild:electron && node scripts/electron-prepare.cjs && electron-builder",
+    "mac:dev": "npm run electron:dev",
+    "mac:dir": "npm run electron:dir -- --mac",
+    "mac:build": "npm run electron:build -- --mac"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
