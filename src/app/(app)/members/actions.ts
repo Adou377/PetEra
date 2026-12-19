@@ -12,7 +12,6 @@ import type {
   CreatePetResult,
   AddBalanceInput,
   AddBalanceResult,
-  CardRefundPreview,
   CardRefundPreviewResult,
   RefundCardInput,
   RefundCardResult,

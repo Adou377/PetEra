@@ -102,6 +102,11 @@ export async function seedDemoData(db: DB) {
     },
   });
 
+  // 品牌主数据（商品统一使用 brandId，不再写品牌文本）
+  const brandA = await db.brand.create({ data: { name: "萌宠优选" } });
+  const brandB = await db.brand.create({ data: { name: "爱宠堂" } });
+  const brandC = await db.brand.create({ data: { name: "汪汪队" } });
+
   // 商品分类与商品
   await db.productCategory.create({
     data: {
@@ -111,7 +116,7 @@ export async function seedDemoData(db: DB) {
         create: [
           {
             name: "全价猫粮",
-            brand: "萌宠优选",
+            brandId: brandA.id,
             spec: "1.8kg",
             barcode: "6901234567890",
             costPrice: 68,
@@ -121,7 +126,7 @@ export async function seedDemoData(db: DB) {
           },
           {
             name: "小型犬粮",
-            brand: "爱宠堂",
+            brandId: brandB.id,
             spec: "2kg",
             barcode: "6901234567891",
             costPrice: 55,
@@ -141,7 +146,7 @@ export async function seedDemoData(db: DB) {
         create: [
           {
             name: "鸡肉冻干",
-            brand: "萌宠优选",
+            brandId: brandA.id,
             spec: "100g",
             barcode: "6901234567892",
             costPrice: 22,
@@ -151,7 +156,7 @@ export async function seedDemoData(db: DB) {
           },
           {
             name: "磨牙棒",
-            brand: "汪汪队",
+            brandId: brandC.id,
             spec: "10根装",
             barcode: "6901234567893",
             costPrice: 12,
@@ -162,6 +167,14 @@ export async function seedDemoData(db: DB) {
         ],
       },
     },
+  });
+
+  // 员工名册（非登录账号）：开单选人 / 预约寄养指派 / 提成统计演示
+  await db.staff.createMany({
+    data: [
+      { name: "陈晓", phone: "13800001111", position: "美容师", hireDate: new Date(2025, 2, 1), baseSalary: 4500 },
+      { name: "林悦", phone: "13800002222", position: "洗护助理", hireDate: new Date(2026, 5, 15), baseSalary: 3800 },
+    ],
   });
 
   // 会员（含储值余额）
@@ -221,7 +234,7 @@ export async function seedDemoData(db: DB) {
     },
   });
 
-  // 余额流水（替代成长值流水）
+  // 储值余额流水
   await db.balanceLog.createMany({
     data: [
       {

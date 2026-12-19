@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Check, X } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,7 +30,7 @@ export function ServiceDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent size="md">
         {open && (
           <ServiceForm
             key={service?.id ?? "new"}
@@ -105,10 +105,9 @@ function ServiceForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{service ? "编辑服务" : "新建服务"}</DialogTitle>
-        <DialogDescription>
-          {service ? "修改名称、价格或提成设置" : "创建后默认上架，收银台立即可选"}
-        </DialogDescription>
+        <DialogTitle hint={service ? "修改名称、价格、时长或提成设置" : "创建后默认上架，收银台立即可选"}>
+          {service ? "编辑服务" : "新建服务"}
+        </DialogTitle>
       </DialogHeader>
 
       <div className="space-y-4">

@@ -32,9 +32,9 @@ type AuthContextValue = {
     name: string
   ) => Promise<{ ok: boolean; error?: string }>;
   signOut: () => Promise<void>;
-  /** 重新向主进程校验当前会话，刷新 user 与权限点（权限变更后无需重新登录） */
+  /** 重新向主进程校验当前会话 */
   refreshSession: () => Promise<void>;
-  /** 权限被其他窗口/页面改动后调用：刷新自己并广播给同一客户端的其他窗口 */
+  /** 会话变化后广播给同一客户端的其他窗口 */
   notifyAuthChanged: () => void;
   /** 机器是否已初始化（是否存在本地账号）：决定登录页默认 Tab 与是否开放注册 */
   hasAccounts: boolean | null;
@@ -64,7 +64,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const channelRef = useRef<BroadcastChannel | null>(null);
   const refreshingRef = useRef<Promise<void> | null>(null);
 
-  // 重新校验会话：权限点由主进程按 UserPermission 现查，因此刷新后即可反映最新授权
+  // 重新校验会话（token 过期 / 账号停用时退出）
   const refreshSession = useCallback(async () => {
     if (refreshingRef.current) return refreshingRef.current;
     if (!getSessionToken()) return;
@@ -74,7 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const res = await invoke<SessionResult>(Channel.authGetSession);
         if (res.ok) setUser(res.user);
         else {
-          // 会话已失效才清理；IPC 瞬时失败不踢人，保留当前用户与权限
+          // 会话已失效才清理；IPC 瞬时失败不踢人
           setSessionToken(null);
           setUser(null);
         }
@@ -91,7 +91,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // 同一客户端的其他窗口（如多窗口模式）共享 BroadcastChannel，权限保存后即时刷新
+  // 同一客户端的其他窗口（如多窗口模式）共享 BroadcastChannel
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
     const channel = new BroadcastChannel(AUTH_CHANNEL_NAME);

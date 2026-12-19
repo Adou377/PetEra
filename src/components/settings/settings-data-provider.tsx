@@ -91,28 +91,21 @@ export function SettingsDataGate({ children }: { children: ReactNode }) {
   }
 
   if (error || !data) {
-    const denied = /无权限|permission/i.test(error ?? "");
     return (
       <div className="rounded-xl bg-card p-6 ring-1 ring-foreground/10">
         <div className="flex items-start gap-3">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
           <div className="min-w-0 space-y-1">
-            <div className="text-body font-medium">
-              {denied ? "没有系统设置权限" : "系统设置加载失败"}
-            </div>
+            <div className="text-body font-medium">系统设置加载失败</div>
             <p className="text-caption leading-relaxed text-muted-foreground">
-              {denied
-                ? "请使用老板账号，或让老板在「员工与权限」中为该账号开启「系统设置」权限。"
-                : error ?? "暂时无法读取设置，请重试。"}
+              {error ?? "暂时无法读取设置，请重试。"}
             </p>
           </div>
         </div>
-        {!denied ? (
-          <Button variant="outline" size="sm" className="mt-4" onClick={reload}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            重试
-          </Button>
-        ) : null}
+        <Button variant="outline" size="sm" className="mt-4" onClick={reload}>
+          <RefreshCw className="h-3.5 w-3.5" />
+          重试
+        </Button>
       </div>
     );
   }

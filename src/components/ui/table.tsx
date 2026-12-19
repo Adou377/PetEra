@@ -104,6 +104,19 @@ function TableCaption({
   )
 }
 
+// 业务列表统一表头 / 单元格：与 ListPageShell + 粘性表头配套使用
+function Th({ children, className }: { children?: React.ReactNode; className?: string }) {
+  return (
+    <th className={cn("px-4 py-2.5 text-label font-medium text-muted-foreground", className)}>
+      {children}
+    </th>
+  )
+}
+
+function Td({ children, className }: { children?: React.ReactNode; className?: string }) {
+  return <td className={cn("px-4 py-3 text-body", className)}>{children}</td>
+}
+
 export {
   Table,
   TableHeader,
@@ -113,4 +126,6 @@ export {
   TableRow,
   TableCell,
   TableCaption,
+  Th,
+  Td,
 }

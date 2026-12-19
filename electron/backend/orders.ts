@@ -152,18 +152,31 @@ export async function getOrderReceipt(
 }
 
 export async function refundOrder(
-  args: { orderId: string; refundCents: number; staffId: string },
-  ctx: Ctx
+  args: { orderId: string; refundCents: number; staffId?: string },
+  _ctx: Ctx
 ): Promise<OrderActionResult> {
-  // BOSS 角色校验由 registerChannel role 选项处理；staffId 缺省回退到当前登录用户
   try {
     await ledgerRefund({
       orderId: args.orderId,
       refundCents: args.refundCents,
-      staffId: args.staffId || ctx.userId!,
+      // 老板本人退款不关联员工档案
+      staffId: args.staffId || null,
     });
     return { ok: true };
   } catch (e) {
     return { ok: false, error: (e as Error).message || "退款失败" };
   }
+}
+
+// 待结算订单取消：PENDING → CANCELLED（订单中心与收银台共用）
+export async function cancelPendingOrder(
+  args: { orderId: string },
+  _ctx: Ctx
+): Promise<OrderActionResult> {
+  const result = await prisma.order.updateMany({
+    where: { id: args.orderId, status: "PENDING" },
+    data: { status: "CANCELLED" },
+  });
+  if (result.count === 0) return { ok: false, error: "订单不存在或已结算" };
+  return { ok: true };
 }

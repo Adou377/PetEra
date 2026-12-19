@@ -1,14 +1,9 @@
 // 收银台业务 handler（迁移自 src/app/(app)/pos/actions.ts 服务端函数体）
-// requireAuth() 由 dispatcher 鉴权替代：auth.user.id → ctx.userId；角色校验在 registerChannel 的 role 选项中。
+// 单店单老板形态：不再按角色限制手动折扣 / 抹零。
+// WS3/WS5：挂单与预约签到统一为 PENDING Order，结算统一走 settleOrder（传 orderId）。
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import {
-  settleOrder as runSettle,
-  settlePendingOrder as runSettlePending,
-  resolveMemberBenefit,
-} from "@/lib/ledger";
-import { getOpenShift } from "@/lib/shift";
-import type { Tx } from "@/lib/ledger";
+import { settleOrder as runSettle, resolveMemberBenefit, generateNo } from "@/lib/ledger";
 import type { Ctx } from "../src/ipc";
 import type {
   PosCatalog,
@@ -16,17 +11,13 @@ import type {
   PosPackage,
   SettleResult,
   SettleOrderInput,
-  SettlePendingInput,
+  SettleLineInput,
   SettleActionResult,
   PendingOrderView,
   PendingOrderLine,
   PendingOrderData,
-  HoldItemSnapshot,
-  HoldOrderView,
-  HoldOrderData,
-  HoldCreateInput,
-  HoldActionResult,
-  PosConfig,
+  PendingCreateInput,
+  PendingActionResult,
   PosStaff,
 } from "@/lib/contract/pos";
 
@@ -59,7 +50,7 @@ export async function getPosCatalog(_args: unknown, _ctx: Ctx): Promise<PosCatal
             select: {
               id: true,
               name: true,
-              brand: true,
+              brandRef: { select: { name: true } },
               spec: true,
               retailPrice: true,
               stock: true,
@@ -104,7 +95,7 @@ export async function getPosCatalog(_args: unknown, _ctx: Ctx): Promise<PosCatal
       products: c.products.map((p) => ({
         id: p.id,
         name: p.name,
-        brand: p.brand,
+        brand: p.brandRef?.name ?? null,
         spec: p.spec,
         retailPrice: Number(p.retailPrice),
         stock: p.stock,
@@ -238,33 +229,58 @@ export async function getMemberPackages(args: { memberId: string }, _ctx: Ctx): 
   });
 }
 
+// ============ 销售员（员工名册） ============
+
+export async function listPosStaff(_args: unknown, _ctx: Ctx): Promise<PosStaff[]> {
+  const staff = await prisma.staff.findMany({
+    where: { active: true },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, name: true, position: true },
+  });
+  return staff;
+}
+
+// 校验销售员：非法 / 停用时返回 null（可选字段，空值表示不关联员工）
+async function resolveStaffId(staffId: string | null | undefined): Promise<string | null | undefined> {
+  if (!staffId) return null;
+  const staff = await prisma.staff.findUnique({
+    where: { id: staffId },
+    select: { id: true, active: true },
+  });
+  if (!staff || !staff.active) return undefined;
+  return staff.id;
+}
+
 // ============ 结算 ============
+
+const lineSchema = z.object({
+  kind: z.enum(["SERVICE", "PRODUCT", "BOARDING_FEE", "PACKAGE_REDEMPTION", "PACKAGE"]),
+  refId: z.string(),
+  name: z.string(),
+  unitPriceCents: z.number().int(),
+  quantity: z.number().int().min(1),
+  discount: z.number(),
+  redeemKind: z.enum(["SERVICE", "PRODUCT"]).optional(),
+  // P0-T1：手动折扣率（(0,1]，存在时覆盖会员折扣）
+  manualDiscount: z.number().gt(0).max(1).optional(),
+  // 直接指定最终单价（分）：存在时覆盖折扣计算
+  finalPriceCents: z.number().int().nonnegative().optional(),
+  // 服务项销售员（员工名册，可空 = 老板）
+  staffId: z.string().nullable().optional(),
+  // P0-4：商品规格
+  skuId: z.string().optional(),
+  skuName: z.string().nullable().optional(),
+});
 
 const settleSchema = z.object({
   memberId: z.string().nullable().optional(),
-  lines: z
-    .array(
-      z.object({
-        kind: z.enum(["SERVICE", "PRODUCT", "BOARDING_FEE", "PACKAGE_REDEMPTION", "PACKAGE"]),
-        refId: z.string(),
-        name: z.string(),
-        unitPriceCents: z.number().int(),
-        quantity: z.number().int().min(1),
-        discount: z.number(),
-        redeemKind: z.enum(["SERVICE", "PRODUCT"]).optional(),
-        // P0-T1：手动折扣率（(0,1]，存在时覆盖会员折扣）
-        manualDiscount: z.number().gt(0).max(1).optional(),
-        // P0-4：商品规格
-        skuId: z.string().optional(),
-      })
-    )
-    .min(1, "订单为空"),
-  // P0-3：销售员
-  staffId: z.string().nullable().optional(),
+  lines: z.array(lineSchema).min(1, "订单为空"),
   // P0-T1：整单抹零（分），≤ 折后合计 的业务校验在 ledger 内
   waiveCents: z.number().int().nonnegative().optional(),
   // P1-D：优惠券码（可空）
   couponCode: z.string().max(30).optional(),
+  // WS5：结算已有 PENDING 订单
+  orderId: z.string().optional(),
   payments: z
     .array(
       z.object({
@@ -275,36 +291,6 @@ const settleSchema = z.object({
     .default([]),
 });
 
-// 收银台门店偏好（所有登录员工可读，与 BOSS 专属 settings:get 区分）
-export async function getPosConfig(_args: unknown, _ctx: Ctx): Promise<PosConfig> {
-  const s = await prisma.storeSettings.findUnique({ where: { id: 1 } });
-  return { allowManualDiscount: s?.allowManualDiscount ?? false };
-}
-
-// 收银台可选销售员（P0-3）：所有在职员工
-export async function listPosStaff(_args: unknown, _ctx: Ctx): Promise<PosStaff[]> {
-  const users = await prisma.user.findMany({
-    where: { active: true },
-    orderBy: { createdAt: "asc" },
-    select: { id: true, name: true, role: true },
-  });
-  return users.map((u) => ({ id: u.id, name: u.name, role: u.role }));
-}
-
-// 校验并解析销售员：非法/停用时回退当前登录人（结算归属提成）
-async function resolveStaffId(
-  staffId: string | null | undefined,
-  ctx: Ctx
-): Promise<string | null> {
-  if (!staffId) return ctx.userId;
-  const user = await prisma.user.findUnique({
-    where: { id: staffId },
-    select: { id: true, active: true },
-  });
-  if (!user || !user.active) return null;
-  return user.id;
-}
-
 export async function settleOrder(args: SettleOrderInput, ctx: Ctx): Promise<SettleActionResult> {
   if (!ctx.userId) return { ok: false, error: "未登录" };
 
@@ -313,33 +299,29 @@ export async function settleOrder(args: SettleOrderInput, ctx: Ctx): Promise<Set
     return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
   }
 
-  // P0-T1 权限：BOSS 恒可手动折扣/抹零；STAFF 仅在 allowManualDiscount 开启时可用，
-  // 否则忽略入参（UI 层同时隐藏入口，此处为服务端兜底）。
-  let lines = parsed.data.lines;
-  let waiveCents = parsed.data.waiveCents ?? 0;
-  if (ctx.role !== "BOSS") {
-    const settings = await prisma.storeSettings.findUnique({ where: { id: 1 } });
-    if (settings?.allowManualDiscount !== true) {
-      lines = lines.map(({ manualDiscount: _manualDiscount, ...rest }) => rest);
-      waiveCents = 0;
+  // 逐行校验销售员（服务项销售员，空 = 老板）
+  const lines: SettleLineInput[] = [];
+  for (const line of parsed.data.lines) {
+    const lineStaffId = await resolveStaffId(line.staffId);
+    if (lineStaffId === undefined) {
+      return { ok: false, error: "销售员不存在或已停用" };
     }
+    lines.push({ ...line, staffId: lineStaffId });
   }
-
-  // P0-3：销售员（用于提成归属），非法时回退当前登录人
-  const staffId = await resolveStaffId(parsed.data.staffId, ctx);
-  if (!staffId) return { ok: false, error: "销售员不存在或已停用" };
+  // 订单级销售员取首个有归属的服务项（用于订单列表/小票展示；均为老板时为空）
+  const orderStaffId =
+    lines.find((l) => l.kind === "SERVICE" && l.staffId)?.staffId ?? null;
 
   try {
-    // P0-T3：自动归属当班员工的 OPEN 班次；未开班则不归属（不阻断结算）
-    const openShift = await getOpenShift(ctx.userId);
     const result: SettleResult = await runSettle({
       memberId: parsed.data.memberId ?? null,
-      staffId,
+      staffId: orderStaffId,
       lines,
-      waiveCents,
+      waiveCents: parsed.data.waiveCents ?? 0,
       // P1-D：优惠券码
       ...(parsed.data.couponCode ? { couponCode: parsed.data.couponCode } : {}),
-      ...(openShift ? { shiftId: openShift.id } : {}),
+      // WS5：待结算订单复用原单
+      ...(parsed.data.orderId ? { orderId: parsed.data.orderId } : {}),
       payments: parsed.data.payments,
     });
     return { ok: true, data: result };
@@ -349,35 +331,43 @@ export async function settleOrder(args: SettleOrderInput, ctx: Ctx): Promise<Set
   }
 }
 
-// ============ 待结算订单（预约签到生成） ============
+// ============ 待结算订单（挂单 / 预约签到统一） ============
 
 export async function listPendingOrders(_args: unknown, _ctx: Ctx): Promise<PendingOrderView[]> {
   const orders = await prisma.order.findMany({
     where: { status: "PENDING" },
     orderBy: { createdAt: "desc" },
-    take: 20,
-    include: { member: { select: { name: true, phone: true } } },
+    take: 50,
+    include: {
+      member: { select: { name: true, phone: true } },
+      items: { select: { quantity: true, unitPrice: true } },
+      appointments: { select: { id: true }, take: 1 },
+    },
   });
   return orders.map((o) => ({
     id: o.id,
     orderNo: o.orderNo,
     memberName: o.member?.name ?? null,
     memberPhone: o.member?.phone ?? null,
-    actualAmount: Number(o.actualAmount),
+    itemCount: o.items.reduce((s, i) => s + i.quantity, 0),
+    totalAmount: o.items.reduce((s, i) => s + Number(i.unitPrice) * i.quantity, 0),
+    source: o.appointments.length > 0 ? "APPOINTMENT" : "HOLD",
     createdAt: o.createdAt.toISOString(),
   }));
 }
 
-// 载入 PENDING 订单进购物车（items 映射 + 会员折扣）
+// 载入 PENDING 订单进购物车：映射明细 + 会员折扣 + 实时库存
 export async function getPendingOrder(args: { orderId: string }, _ctx: Ctx): Promise<PendingOrderData> {
   const order = await prisma.order.findUnique({
     where: { id: args?.orderId },
     include: {
       member: true,
+      appointments: { select: { id: true }, take: 1 },
       items: {
         include: {
           service: { select: { id: true, name: true } },
-          product: { select: { id: true, name: true, stock: true } },
+          product: { select: { id: true, name: true } },
+          sku: { select: { id: true, name: true, stock: true } },
           package: { select: { id: true, packageType: { select: { name: true } } } },
         },
       },
@@ -390,358 +380,221 @@ export async function getPendingOrder(args: { orderId: string }, _ctx: Ctx): Pro
   const settings = await prisma.storeSettings.findUnique({ where: { id: 1 } });
   const member: PosMember | null = m ? toPosMember(m, settings) : null;
 
-  const items: PendingOrderLine[] = order.items.map((i) => {
+  // 套餐购买行（packageTypeId）需单独查套餐类型名称
+  const packageTypeIds = order.items
+    .filter((i) => i.kind === "PACKAGE" && i.packageTypeId)
+    .map((i) => i.packageTypeId as string);
+  const packageTypes = packageTypeIds.length
+    ? await prisma.packageType.findMany({
+        where: { id: { in: packageTypeIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+  const packageTypeNameById = new Map(packageTypes.map((p) => [p.id, p.name]));
+
+  // 商品 / 规格库存
+  const productIds = order.items
+    .filter((i) => i.kind === "PRODUCT" && i.productId)
+    .map((i) => i.productId as string);
+  const products = productIds.length
+    ? await prisma.product.findMany({
+        where: { id: { in: productIds } },
+        select: { id: true, stock: true },
+      })
+    : [];
+  const stockByProduct = new Map(products.map((p) => [p.id, p.stock]));
+
+  // 套餐核销行中商品项的实物库存
+  const redemptionPackageIds = order.items
+    .filter((i) => i.kind === "PACKAGE_REDEMPTION" && i.packageId)
+    .map((i) => i.packageId as string);
+  const redemptionPackages = redemptionPackageIds.length
+    ? await prisma.package.findMany({
+        where: { id: { in: redemptionPackageIds } },
+        include: { packageType: { include: { items: true } } },
+      })
+    : [];
+  const redemptionProductByPackage = new Map<string, string>();
+  for (const pkg of redemptionPackages) {
+    const item = pkg.packageType.items.find((i) => i.kind === "PRODUCT" && i.productId);
+    if (item?.productId) redemptionProductByPackage.set(pkg.id, item.productId);
+  }
+  const redemptionProductIds = [...new Set(redemptionProductByPackage.values())];
+  const redemptionProducts = redemptionProductIds.length
+    ? await prisma.product.findMany({
+        where: { id: { in: redemptionProductIds } },
+        select: { id: true, stock: true },
+      })
+    : [];
+  const stockByRedemptionProduct = new Map(redemptionProducts.map((p) => [p.id, p.stock]));
+
+  const outOfStockLines: number[] = [];
+  const items: PendingOrderLine[] = order.items.map((i, idx) => {
+    const kind =
+      i.kind === "SERVICE" ||
+      i.kind === "PRODUCT" ||
+      i.kind === "BOARDING_FEE" ||
+      i.kind === "PACKAGE" ||
+      i.kind === "PACKAGE_REDEMPTION"
+        ? i.kind
+        : "SERVICE";
     const name =
-      i.service?.name ?? i.product?.name ?? i.package?.packageType.name ?? i.kind;
+      i.service?.name ??
+      i.product?.name ??
+      i.package?.packageType.name ??
+      (i.packageTypeId ? packageTypeNameById.get(i.packageTypeId) ?? null : null) ??
+      (i.kind === "BOARDING_FEE" ? "寄养费用" : i.kind);
+
+    let refId = i.serviceId ?? i.productId ?? i.packageTypeId ?? i.packageId ?? i.id;
+    if (kind === "PACKAGE") refId = i.packageTypeId ?? refId;
+    if (kind === "PACKAGE_REDEMPTION") refId = i.packageId ?? refId;
+
+    let stock: number | undefined;
+    if (kind === "PRODUCT") {
+      const s = i.skuId ? i.sku?.stock : stockByProduct.get(i.productId ?? "");
+      if (s != null) {
+        stock = s;
+        if (s < i.quantity) outOfStockLines.push(idx);
+      }
+    } else if (kind === "PACKAGE_REDEMPTION" && i.redeemKind === "PRODUCT" && i.packageId) {
+      const pid = redemptionProductByPackage.get(i.packageId);
+      const s = pid ? stockByRedemptionProduct.get(pid) : undefined;
+      if (s != null) {
+        stock = s;
+        if (s < i.quantity) outOfStockLines.push(idx);
+      }
+    }
+
     return {
-      kind: i.kind === "SERVICE" ? "SERVICE" : i.kind === "PRODUCT" ? "PRODUCT" : "PACKAGE_REDEMPTION",
-      refId: i.serviceId ?? i.productId ?? i.packageId ?? i.id,
+      kind,
+      refId,
       name,
       unitPriceCents: Math.round(Number(i.unitPrice) * 100),
       quantity: i.quantity,
       ...(i.redeemKind ? { redeemKind: i.redeemKind as "SERVICE" | "PRODUCT" } : {}),
-      ...(i.product?.stock != null ? { stock: i.product.stock } : {}),
-      // P0-4：规格（待结算订单中的商品行）
+      ...(i.staffId ? { staffId: i.staffId } : {}),
+      ...(stock != null ? { stock } : {}),
       ...(i.skuId ? { skuId: i.skuId } : {}),
       ...(i.skuName ? { skuName: i.skuName } : {}),
     };
   });
 
-  return { orderNo: order.orderNo, member, items };
-}
-
-const settlePendingSchema = z.object({
-  orderId: z.string().min(1),
-  // P0-3：销售员
-  staffId: z.string().nullable().optional(),
-  payments: z
-    .array(
-      z.object({
-        method: z.enum(["WECHAT", "ALIPAY", "CASH", "BALANCE"]),
-        cents: z.number().int().nonnegative(),
-      })
-    )
-    .default([]),
-});
-
-export async function settlePendingOrder(
-  args: SettlePendingInput,
-  ctx: Ctx
-): Promise<SettleActionResult> {
-  if (!ctx.userId) return { ok: false, error: "未登录" };
-  const parsed = settlePendingSchema.safeParse(args);
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
-  }
-  const staffId = await resolveStaffId(parsed.data.staffId, ctx);
-  if (!staffId) return { ok: false, error: "销售员不存在或已停用" };
-
-  try {
-    // P0-T3：预约签到订单在收银台结清时，同样归属当班班次
-    const openShift = await getOpenShift(ctx.userId);
-    const result: SettleResult = await runSettlePending({
-      orderId: parsed.data.orderId,
-      staffId,
-      ...(openShift ? { shiftId: openShift.id } : {}),
-      payments: parsed.data.payments,
-    });
-    return { ok: true, data: result };
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : "结算失败";
-    return { ok: false, error: msg };
-  }
-}
-
-// ============ 挂单 / 取单（P0-T2） ============
-
-// 折后金额（手动折扣优先于会员折扣）
-function holdLineCents(item: HoldItemSnapshot): number {
-  const rate = item.manualDiscount ?? item.discount;
-  return Math.round(item.unitPriceCents * rate) * item.quantity;
-}
-
-// 挂单号：HO + yyyyMMdd + - + 当日 3 位序号
-async function nextHoldNo(tx: Tx): Promise<string> {
-  const d = new Date();
-  const date =
-    `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(
-      d.getDate()
-    ).padStart(2, "0")}`;
-  const prefix = `HO${date}-`;
-  const todays = await tx.holdOrder.count({
-    where: { holdNo: { startsWith: prefix } },
-  });
-  return `${prefix}${String(todays + 1).padStart(3, "0")}`;
-}
-
-const holdItemSchema = z.object({
-  kind: z.enum(["SERVICE", "PRODUCT", "BOARDING_FEE", "PACKAGE_REDEMPTION", "PACKAGE"]),
-  refId: z.string(),
-  name: z.string(),
-  unitPriceCents: z.number().int().nonnegative(),
-  quantity: z.number().int().min(1),
-  discount: z.number().min(0).max(1),
-  redeemKind: z.enum(["SERVICE", "PRODUCT"]).optional(),
-  manualDiscount: z.number().min(0.01).max(1).optional(),
-  // P0-4：商品规格
-  skuId: z.string().optional(),
-  skuName: z.string().nullable().optional(),
-});
-
-const holdCreateSchema = z.object({
-  items: z.array(holdItemSchema).min(1, "购物车为空，无法挂单"),
-  waiveCents: z.number().int().nonnegative().optional(),
-  memberId: z.string().nullable().optional(),
-});
-
-export async function createHoldOrder(
-  args: HoldCreateInput,
-  ctx: Ctx
-): Promise<HoldActionResult> {
-  if (!ctx.userId) return { ok: false, error: "未登录" };
-  const parsed = holdCreateSchema.safeParse(args);
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
-  }
-  try {
-    // 抹零不得超过折后合计
-    const totalCents = parsed.data.items.reduce((s, i) => s + holdLineCents(i), 0);
-    const waiveCents = parsed.data.waiveCents ?? 0;
-    if (waiveCents > totalCents) return { ok: false, error: "抹零金额超过订单金额" };
-
-    let memberName: string | null = null;
-    let memberPhone: string | null = null;
-    if (parsed.data.memberId) {
-      const m = await prisma.member.findUnique({
-        where: { id: parsed.data.memberId },
-        select: { name: true, phone: true },
-      });
-      if (!m) return { ok: false, error: "会员不存在" };
-      memberName = m.name;
-      memberPhone = m.phone;
-    }
-
-    // 快照不存展示用 stock（取单时实时查询）
-    const snapshot = parsed.data.items.map((i) => {
-      const item: HoldItemSnapshot = {
-        kind: i.kind,
-        refId: i.refId,
-        name: i.name,
-        unitPriceCents: i.unitPriceCents,
-        quantity: i.quantity,
-        discount: i.discount,
-      };
-      if (i.redeemKind) item.redeemKind = i.redeemKind;
-      if (i.manualDiscount != null) item.manualDiscount = i.manualDiscount;
-      if (i.skuId) item.skuId = i.skuId;
-      if (i.skuName) item.skuName = i.skuName;
-      return item;
-    });
-
-    const hold = await prisma.$transaction(async (tx) => {
-      const holdNo = await nextHoldNo(tx);
-      return await tx.holdOrder.create({
-        data: {
-          holdNo,
-          memberId: parsed.data.memberId ?? null,
-          memberName,
-          memberPhone,
-          items: snapshot as unknown as never,
-          waiveCents,
-          staffId: ctx.userId!,
-          status: "OPEN",
-        },
-      });
-    });
-
-    return { ok: true, data: { id: hold.id, holdNo: hold.holdNo } };
-  } catch (e) {
-    return {
-      ok: false,
-      error: e instanceof Error ? e.message : "挂单失败",
-    };
-  }
-}
-
-export async function listHoldOrders(
-  _args: unknown,
-  _ctx: Ctx
-): Promise<HoldOrderView[]> {
-  const holds = await prisma.holdOrder.findMany({
-    where: { status: "OPEN" },
-    orderBy: { createdAt: "desc" },
-    take: 50,
-  });
-  return holds.map((h) => {
-    const items = (h.items as HoldItemSnapshot[]) ?? [];
-    const totalCents = items.reduce((s, i) => s + holdLineCents(i), 0);
-    return {
-      id: h.id,
-      holdNo: h.holdNo,
-      memberName: h.memberName,
-      memberPhone: h.memberPhone,
-      itemCount: items.reduce((s, i) => s + i.quantity, 0),
-      totalCents,
-      waiveCents: h.waiveCents,
-      createdAt: h.createdAt.toISOString(),
-    };
-  });
-}
-
-// 取单：实时回填库存、按当前会员等级重算折扣由渲染层 store 完成；同时标记 TAKEN。
-export async function getHoldOrder(
-  args: { id: string },
-  _ctx: Ctx
-): Promise<HoldOrderData> {
-  const hold = await prisma.holdOrder.findUnique({ where: { id: args?.id } });
-  if (!hold) throw new Error("挂单不存在");
-  if (hold.status !== "OPEN") throw new Error("该挂单已处理");
-
-  const items = (hold.items as HoldItemSnapshot[]) ?? [];
-
-  // 会员信息（当前权益状态 / 折扣 / 余额）
-  let member: PosMember | null = null;
-  if (hold.memberId) {
-    const [m, settings] = await Promise.all([
-      prisma.member.findUnique({
-        where: { id: hold.memberId },
-      }),
-      prisma.storeSettings.findUnique({ where: { id: 1 } }),
-    ]);
-    if (m) {
-      member = toPosMember(m, settings);
-    }
-  }
-
-  // 实时库存：直接商品行
-  const productIds = [
-    ...new Set(
-      items.filter((i) => i.kind === "PRODUCT").map((i) => i.refId)
-    ),
-  ];
-  const products = await prisma.product.findMany({
-    where: { id: { in: productIds } },
-    select: { id: true, stock: true },
-  });
-  const stockMap = new Map(products.map((p) => [p.id, p.stock]));
-
-  // P0-4：规格库存（有规格的挂单行按 SKU 校验）
-  const skuIds = [
-    ...new Set(
-      items
-        .filter((i) => i.kind === "PRODUCT" && i.skuId)
-        .map((i) => i.skuId as string)
-    ),
-  ];
-  const skus = skuIds.length
-    ? await prisma.productSku.findMany({
-        where: { id: { in: skuIds } },
-        select: { id: true, stock: true },
-      })
-    : [];
-  const skuStockMap = new Map(skus.map((s) => [s.id, s.stock]));
-
-  // 套餐内商品核销行的实物库存（预取全部相关套餐，map 内同步查表，避免逐行异步查询）
-  const pkgItemsCache = new Map<
-    string,
-    { kind: string; productId: string | null }[]
-  >();
-  const pkgProductStock = new Map<string, number>();
-  const redemptionLines = items.filter((i) => i.kind === "PACKAGE_REDEMPTION");
-  if (redemptionLines.length > 0) {
-    const pkgs = await prisma.package.findMany({
-      where: {
-        id: { in: [...new Set(redemptionLines.map((i) => i.refId))] },
-      },
-      include: { packageType: { include: { items: true } } },
-    });
-    for (const pkg of pkgs) {
-      pkgItemsCache.set(
-        pkg.id,
-        pkg.packageType.items.map((i) => ({
-          kind: i.kind,
-          productId: i.productId,
-        }))
-      );
-    }
-    const pkgProductIds = [
-      ...new Set(
-        pkgs
-          .flatMap((p) => p.packageType.items)
-          .filter((i) => i.kind === "PRODUCT" && i.productId)
-          .map((i) => i.productId!)
-      ),
-    ];
-    const pkgProducts = await prisma.product.findMany({
-      where: { id: { in: pkgProductIds } },
-      select: { id: true, stock: true },
-    });
-    for (const p of pkgProducts) pkgProductStock.set(p.id, p.stock);
-  }
-
-  const outOfStockLines: number[] = [];
-  const filled: HoldItemSnapshot[] = items.map((item, idx) => {
-    if (item.kind === "PRODUCT") {
-      const stock = item.skuId
-        ? skuStockMap.get(item.skuId)
-        : stockMap.get(item.refId);
-      if (stock == null) {
-        outOfStockLines.push(idx);
-        return { ...item, stock: 0 };
-      }
-      if (stock < item.quantity) outOfStockLines.push(idx);
-      return { ...item, stock };
-    }
-    if (item.kind === "PACKAGE_REDEMPTION" && item.redeemKind === "PRODUCT") {
-      const pkgItem = pkgItemsCache
-        .get(item.refId)
-        ?.find((i) => i.kind === "PRODUCT" && i.productId);
-      const stock = pkgItem?.productId
-        ? pkgProductStock.get(pkgItem.productId)
-        : undefined;
-      if (stock != null) {
-        if (stock < item.quantity) outOfStockLines.push(idx);
-        return { ...item, stock };
-      }
-    }
-    return item;
-  });
-
-  await prisma.holdOrder.update({
-    where: { id: hold.id },
-    data: { status: "TAKEN", takenAt: new Date() },
-  });
-
   return {
-    id: hold.id,
-    holdNo: hold.holdNo,
-    items: filled,
-    waiveCents: hold.waiveCents,
+    orderId: order.id,
+    orderNo: order.orderNo,
+    source: order.appointments.length > 0 ? "APPOINTMENT" : "HOLD",
     member,
+    items,
     outOfStockLines,
   };
 }
 
-const holdIdSchema = z.object({ id: z.string().min(1) });
+const pendingCreateSchema = z.object({
+  items: z.array(lineSchema).min(1, "购物车为空，无法挂单"),
+  memberId: z.string().nullable().optional(),
+});
 
-export async function cancelHoldOrder(
-  args: { id: string },
-  _ctx: Ctx
-): Promise<HoldActionResult> {
-  const parsed = holdIdSchema.safeParse(args);
-  if (!parsed.success) return { ok: false, error: "参数错误" };
-  try {
-    const result = await prisma.holdOrder.updateMany({
-      where: { id: parsed.data.id, status: "OPEN" },
-      data: { status: "CANCELLED", cancelledAt: new Date() },
-    });
-    if (result.count === 0) return { ok: false, error: "挂单不存在或已处理" };
-    const hold = await prisma.holdOrder.findUnique({
-      where: { id: parsed.data.id },
-      select: { holdNo: true },
-    });
-    return { ok: true, data: { id: parsed.data.id, holdNo: hold!.holdNo } };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "取消挂单失败" };
+// 挂单 = 创建 PENDING 订单：只落明细，不扣库存、不收款、不产生支付记录
+export async function createPendingOrder(
+  args: PendingCreateInput,
+  ctx: Ctx
+): Promise<PendingActionResult> {
+  if (!ctx.userId) return { ok: false, error: "未登录" };
+  const parsed = pendingCreateSchema.safeParse(args);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
   }
+  try {
+    if (parsed.data.memberId) {
+      const member = await prisma.member.findUnique({
+        where: { id: parsed.data.memberId },
+        select: { id: true },
+      });
+      if (!member) return { ok: false, error: "会员不存在" };
+    }
+
+    const items: SettleLineInput[] = [];
+    for (const line of parsed.data.items) {
+      const lineStaffId = await resolveStaffId(line.staffId);
+      if (lineStaffId === undefined) {
+        return { ok: false, error: "销售员不存在或已停用" };
+      }
+      items.push({ ...line, staffId: lineStaffId });
+    }
+
+    const order = await prisma.order.create({
+      data: {
+        orderNo: generateNo("ORD"),
+        memberId: parsed.data.memberId ?? null,
+        status: "PENDING",
+        totalAmount: toYuan(
+          items.reduce((s, i) => s + i.unitPriceCents * i.quantity, 0)
+        ),
+        actualAmount: 0,
+        items: {
+          create: items.map((line) => toPendingItemData(line)),
+        },
+      },
+    });
+    return { ok: true, data: { id: order.id, orderNo: order.orderNo } };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "挂单失败" };
+  }
+}
+
+// 待结算明细：SERVICE/PRODUCT 记外键；PACKAGE 记套餐类型；PACKAGE_REDEMPTION 记已售套餐
+function toPendingItemData(line: SettleLineInput) {
+  const base = {
+    kind: line.kind,
+    quantity: line.quantity,
+    unitPrice: toYuan(line.unitPriceCents),
+    subtotal: toYuan(line.unitPriceCents * line.quantity),
+    ...(line.kind === "SERVICE" && line.staffId ? { staffId: line.staffId } : {}),
+  };
+  switch (line.kind) {
+    case "SERVICE":
+      return { ...base, serviceId: line.refId };
+    case "PRODUCT":
+      return {
+        ...base,
+        productId: line.refId,
+        ...(line.skuId ? { skuId: line.skuId } : {}),
+        ...(line.skuName ? { skuName: line.skuName } : {}),
+      };
+    case "PACKAGE":
+      return { ...base, packageTypeId: line.refId };
+    case "PACKAGE_REDEMPTION":
+      return {
+        ...base,
+        packageId: line.refId,
+        ...(line.redeemKind ? { redeemKind: line.redeemKind } : {}),
+      };
+    default:
+      return base;
+  }
+}
+
+const pendingIdSchema = z.object({ orderId: z.string().min(1) });
+
+// 取消待结算单：PENDING → CANCELLED（无库存 / 资金副作用）
+export async function cancelPendingOrder(
+  args: { orderId: string },
+  _ctx: Ctx
+): Promise<PendingActionResult> {
+  const parsed = pendingIdSchema.safeParse(args);
+  if (!parsed.success) return { ok: false, error: "参数错误" };
+  const result = await prisma.order.updateMany({
+    where: { id: parsed.data.orderId, status: "PENDING" },
+    data: { status: "CANCELLED" },
+  });
+  if (result.count === 0) return { ok: false, error: "订单不存在或已结算" };
+  const order = await prisma.order.findUnique({
+    where: { id: parsed.data.orderId },
+    select: { id: true, orderNo: true },
+  });
+  return { ok: true, data: { id: order!.id, orderNo: order!.orderNo } };
+}
+
+function toYuan(cents: number): number {
+  return cents / 100;
 }

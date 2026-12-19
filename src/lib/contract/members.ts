@@ -70,6 +70,19 @@ export type BalanceLogDetail = {
   createdAt: Date;
 };
 
+// 会员持券（会员详情资产 Tab 展示）
+export type MemberCouponDetail = {
+  id: string;
+  code: string;
+  templateName: string;
+  type: "FIXED_AMOUNT" | "DISCOUNT";
+  threshold: number;
+  value: number;
+  status: "AVAILABLE" | "USED" | "EXPIRED" | "CANCELLED";
+  expiresAt: Date;
+  usedAt: Date | null;
+};
+
 // 会员等级展示信息（读取门店等级配置后返回，前端不再硬编码）
 export type MemberLevelView = {
   key: string;
@@ -107,6 +120,8 @@ export type MemberDetail = {
   createdAt: Date;
   pets: PetDetail[];
   balanceLogs: BalanceLogDetail[];
+  // 优惠券（可用 / 已用 / 已过期 / 已作废）
+  coupons: MemberCouponDetail[];
 };
 
 export type CreateMemberInput = {

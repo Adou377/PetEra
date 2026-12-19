@@ -23,13 +23,12 @@ export function CashierSection() {
   );
 }
 
-type SwitchKey = "reminder" | "discount";
+type SwitchKey = "reminder";
 type SwitchStatus = { tone: "pending" | "saved" | "error"; text: string };
 
 function CashierForm() {
   const { data, mutate } = useSettingsData();
   const [reminderEnabled, setReminderEnabled] = useState(data!.prefs.reminderEnabled);
-  const [allowManualDiscount, setAllowManualDiscount] = useState(data!.prefs.allowManualDiscount);
   const [pendingKey, setPendingKey] = useState<SwitchKey | null>(null);
   const [switchStatus, setSwitchStatus] = useState<Partial<Record<SwitchKey, SwitchStatus>>>({});
 
@@ -52,31 +51,24 @@ function CashierForm() {
 
   const toggle = async (key: SwitchKey, next: boolean) => {
     if (pendingKey) return;
-    const previous = key === "reminder" ? reminderEnabled : allowManualDiscount;
+    const previous = reminderEnabled;
 
     // 乐观更新：先给反馈，失败再回滚，成功不弹 toast
-    if (key === "reminder") setReminderEnabled(next);
-    else setAllowManualDiscount(next);
+    setReminderEnabled(next);
     setPendingKey(key);
     setSwitchStatus((status) => ({ ...status, [key]: { tone: "pending", text: "保存中…" } }));
 
     try {
-      const result = key === "reminder"
-        ? await updatePrefs({ reminderEnabled: next })
-        : await updatePrefs({ allowManualDiscount: next });
+      const result = await updatePrefs({ reminderEnabled: next });
       if (!result.ok) throw new Error(result.error);
 
       mutate((previousData) => ({
         ...previousData,
-        prefs:
-          key === "reminder"
-            ? { ...previousData.prefs, reminderEnabled: next }
-            : { ...previousData.prefs, allowManualDiscount: next },
+        prefs: { ...previousData.prefs, reminderEnabled: next },
       }));
       setSwitchStatus((status) => ({ ...status, [key]: { tone: "saved", text: "已保存" } }));
     } catch (reason) {
-      if (key === "reminder") setReminderEnabled(previous);
-      else setAllowManualDiscount(previous);
+      setReminderEnabled(previous);
       setSwitchStatus((status) => ({
         ...status,
         [key]: {
@@ -148,14 +140,6 @@ function CashierForm() {
             onCheckedChange={(next) => toggle("reminder", next)}
             disabled={pendingKey === "reminder"}
             status={switchStatus.reminder}
-          />
-          <SwitchField
-            label="店员手动折扣 / 抹零"
-            description="开启后，店员可在收银台对单行改折扣、对整单抹零；老板始终拥有该权限。关闭后店员端不显示入口，提交的折扣也会被服务端忽略。"
-            checked={allowManualDiscount}
-            onCheckedChange={(next) => toggle("discount", next)}
-            disabled={pendingKey === "discount"}
-            status={switchStatus.discount}
           />
         </div>
       </SettingsCard>

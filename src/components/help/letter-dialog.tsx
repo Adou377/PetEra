@@ -6,7 +6,6 @@ import { BookOpen, Check } from "lucide-react";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -28,13 +27,12 @@ type LetterDialogProps = {
 export function LetterDialog({ open, onOpenChange, onViewManual }: LetterDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent size="xl">
         <DialogHeader>
           <div className="flex items-center gap-3">
             <BrandIcon className="h-9 w-9 shrink-0" />
             <div>
-              <DialogTitle>致用户的一封信</DialogTitle>
-              <DialogDescription>写在开始使用之前，来自宠纪 PetEra 开发者</DialogDescription>
+              <DialogTitle hint="写在开始使用之前，来自宠纪 PetEra 开发者">致用户的一封信</DialogTitle>
             </div>
           </div>
         </DialogHeader>
@@ -59,9 +57,9 @@ export function LetterDialog({ open, onOpenChange, onViewManual }: LetterDialogP
 }
 
 /**
- * 老板首次登录展示「致用户的一封信」。
+ * 首次登录展示「致用户的一封信」。
  * 已读标记按账号存 localStorage：同一账号只自动弹一次，
- * 之后可从帮助中心的「致用户的一封信」入口重看。员工（STAFF）不弹。
+ * 之后可从帮助中心的「致用户的一封信」入口重看。
  */
 export function BossLetterOnboarding() {
   const { user, loading } = useAuth();
@@ -74,7 +72,7 @@ export function BossLetterOnboarding() {
   const storageKey = user ? `${READ_KEY_PREFIX}.${user.id}` : null;
 
   useEffect(() => {
-    if (loading || !user || user.role !== "BOSS" || !storageKey) return;
+    if (loading || !user || !storageKey) return;
     // 已经主动进入帮助中心的，不再用弹窗打断
     if (pathname.startsWith("/help")) return;
     if (shownInSession.current) return;

@@ -10,11 +10,8 @@ import type {
   UpdateMemberRulesInput,
   StaffView,
   CreateStaffInput,
+  UpdateStaffInput,
   ActionResult,
-  StaffPermissionsView,
-  SetStaffPermissionsInput,
-  AuditLogFilter,
-  AuditLogListResult,
 } from "@/lib/contract/settings";
 
 export type {
@@ -29,14 +26,9 @@ export type {
   UpdateMemberRulesInput,
   StaffView,
   CreateStaffInput,
+  UpdateStaffInput,
   ToggleStaffInput,
   ActionResult,
-  StaffPermissionsView,
-  SetStaffPermissionsInput,
-  AuditLogView,
-  AuditLogFilter,
-  AuditLogListResult,
-  PERMISSION_DEFS,
 } from "@/lib/contract/settings";
 
 export async function getSettings(): Promise<SettingsData> {
@@ -59,6 +51,8 @@ export async function updateMemberRules(input: UpdateMemberRulesInput): Promise<
   return invoke<ActionResult>(Channel.settingsUpdateMemberRules, input);
 }
 
+// ============ 员工名册（非登录账号） ============
+
 export async function listStaff(): Promise<StaffView[]> {
   return invoke<StaffView[]>(Channel.settingsStaffList);
 }
@@ -67,20 +61,10 @@ export async function createStaff(input: CreateStaffInput): Promise<ActionResult
   return invoke<ActionResult>(Channel.settingsStaffCreate, input);
 }
 
+export async function updateStaff(input: UpdateStaffInput): Promise<ActionResult> {
+  return invoke<ActionResult>(Channel.settingsStaffUpdate, input);
+}
+
 export async function toggleStaffActive(id: string, active: boolean): Promise<ActionResult> {
   return invoke<ActionResult>(Channel.settingsStaffToggle, { id, active });
-}
-
-// ============ P1-E：员工细粒度权限 + 审计日志 ============
-
-export async function getStaffPermissions(userId?: string): Promise<StaffPermissionsView[]> {
-  return invoke<StaffPermissionsView[]>(Channel.settingsStaffPermissionsGet, { userId });
-}
-
-export async function setStaffPermissions(input: SetStaffPermissionsInput): Promise<ActionResult> {
-  return invoke<ActionResult>(Channel.settingsStaffPermissionsSet, input);
-}
-
-export async function listAuditLogs(filter?: AuditLogFilter): Promise<AuditLogListResult> {
-  return invoke<AuditLogListResult>(Channel.auditLogList, filter ?? {});
 }

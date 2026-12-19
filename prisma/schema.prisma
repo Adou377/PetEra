@@ -14,11 +14,6 @@ datasource db {
 
 // ============ 枚举 ============
 
-enum UserRole {
-  BOSS
-  STAFF
-}
-
 enum MemberGender {
   MALE
   FEMALE
@@ -115,19 +110,6 @@ enum AppointmentStatus {
   COMPLETED
 }
 
-// P0-T2：挂单状态（OPEN 可取单 / TAKEN 已取单 / CANCELLED 已取消）
-enum HoldStatus {
-  OPEN
-  TAKEN
-  CANCELLED
-}
-
-// 班次状态（P0-T3）
-enum ShiftStatus {
-  OPEN
-  CLOSED
-}
-
 enum StockLogType {
   PURCHASE_IN
   SALE_OUT
@@ -188,22 +170,36 @@ model User {
   // 账号（登录用用户名）；email 字段保留以兼容 better-auth 核心，但 UI 不再展示
   username      String    @unique
 
-  // 业务扩展：员工角色
-  role    UserRole @default(STAFF)
   phone   String?
   active  Boolean  @default(true)
   note    String?
 
   sessions Session[]
   accounts Account[]
+}
 
-  orders          Order[]
-  appointments    Appointment[]
-  boardingRecords Boarding[]
-  holdOrders      HoldOrder[]
-  shifts          Shift[]
-  // P1-E：细粒度权限点
-  permissions     UserPermission[]
+// ============ 员工名册（非登录账号） ============
+// 仅作为业务人员档案：开单选人、预约/寄养指派、提成统计；不参与登录鉴权。
+model Staff {
+  id         String    @id @default(cuid())
+  name       String
+  phone      String?
+  position   String?
+  // 入职日期（选填，后续工资核算预留）
+  hireDate   DateTime?
+  // 月底薪（元，仅录入展示，本期不做核算）
+  baseSalary Decimal   @default(0)
+  active     Boolean   @default(true)
+  note       String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  orders       Order[]
+  orderItems   OrderItem[]
+  appointments Appointment[]
+  boardings    Boarding[]
+
+  @@index([active])
 }
 
 model Session {
@@ -337,7 +333,8 @@ model CardRefundLog {
   // 退卡前已获得等级
   levelBefore      String
   remark           String?
-  staffId          String
+  // 经办员工（员工名册 id；老板本人操作时为空）
+  staffId          String?
   createdAt        DateTime @default(now())
 
   member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
@@ -463,8 +460,6 @@ model Product {
   id                String         @id @default(cuid())
   categoryId        String
   name              String
-  // 兼容旧数据的品牌名称文本；新建商品同时写入 brandId 关联
-  brand             String?
   // 品牌/供应商主数据关联（P0-4，可空兼容旧数据）
   brandId           String?
   supplierId        String?
@@ -524,9 +519,8 @@ model Order {
   id             String      @id @default(cuid())
   orderNo        String      @unique
   memberId       String?
+  // 销售 / 服务人员（员工名册，可空：老板自己开单不关联）
   staffId        String?
-  // 归属班次（P0-T3）：结算时自动注入当班员工的 OPEN 班次；未开班则为空
-  shiftId        String?
   status         OrderStatus @default(PENDING)
   totalAmount    Decimal
   discountAmount Decimal     @default(0)
@@ -546,8 +540,7 @@ model Order {
   updatedAt      DateTime    @updatedAt
 
   member         Member?         @relation(fields: [memberId], references: [id])
-  staff          User?           @relation(fields: [staffId], references: [id])
-  shift          Shift?          @relation(fields: [shiftId], references: [id])
+  staff          Staff?          @relation(fields: [staffId], references: [id])
   items          OrderItem[]
   paymentRecords PaymentRecord[]
   packages       Package[]
@@ -558,7 +551,7 @@ model Order {
 
   @@index([memberId])
   @@index([createdAt])
-  @@index([shiftId])
+  @@index([staffId])
 }
 
 model OrderItem {
@@ -570,10 +563,14 @@ model OrderItem {
   serviceId    String?
   productId    String?
   packageId    String?
+  // PENDING 订单（挂单）中的「套餐购买」行：套餐类型（尚未生成已售 Package，故不走 packageId）
+  packageTypeId String?
   // P0-4：商品规格（可空；无规格商品沿用 productId）
   skuId        String?
   // P0-4：规格名快照（规格删除后仍可展示历史订单）
   skuName      String?
+  // 服务项销售员（员工名册，可空：老板本人服务 / 非服务条目）
+  staffId      String?
   quantity     Int       @default(1)
   unitPrice    Decimal
   subtotal     Decimal
@@ -585,7 +582,10 @@ model OrderItem {
   product Product?    @relation(fields: [productId], references: [id])
   package Package?    @relation(fields: [packageId], references: [id])
   sku     ProductSku? @relation(fields: [skuId], references: [id])
+  staff   Staff?      @relation(fields: [staffId], references: [id], onDelete: SetNull)
   packageRedemptions PackageRedemption[]
+
+  @@index([staffId])
 }
 
 model PaymentRecord {
@@ -598,67 +598,6 @@ model PaymentRecord {
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
-}
-
-// ============ 交班/日结（P0-T3） ============
-
-model Shift {
-  id           String      @id @default(cuid())
-  // 班次号：SH + 日期 + 当日 3 位序号，如 SH20260921-001
-  shiftNo      String      @unique
-  staffId      String
-  openedAt     DateTime    @default(now())
-  closedAt     DateTime?
-  status       ShiftStatus @default(OPEN)
-  // 期初备用金（元，开班时录入）
-  openingFloat Decimal     @default(0)
-  // 期末清点现金（元，关班时录入，可空）
-  closingFloat Decimal?
-  // 关班汇总快照（元）
-  cashSales    Decimal     @default(0)
-  wechatSales  Decimal     @default(0)
-  alipaySales  Decimal     @default(0)
-  balanceSales Decimal     @default(0)
-  orderCount   Int         @default(0)
-  // 本班订单累计退款金额（按订单 refundedAmount 汇总）
-  refundAmount Decimal     @default(0)
-  // 应交现金 = 期初备用金 + 现金销售 - 退款（退款默认从现金抽屉出）
-  cashInDrawer Decimal     @default(0)
-  note         String?
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
-
-  staff  User    @relation(fields: [staffId], references: [id])
-  orders Order[]
-
-  @@index([staffId, status])
-  @@index([openedAt])
-}
-
-// ============ 挂单（暂存购物车快照，不产生订单/库存副作用） ============
-
-model HoldOrder {
-  id          String     @id @default(cuid())
-  // 挂单号：HO + 日期 + 当日序号，如 HO20260921-001
-  holdNo      String     @unique
-  // 会员信息冗余快照（id 不建外键，会员删除不影响挂单记录）
-  memberId    String?
-  memberName  String?
-  memberPhone String?
-  // 购物车明细快照（kind/refId/name/unitPriceCents/quantity/discount/redeemKind/manualDiscount）
-  items       Json
-  // 整单抹零快照（分，T1 接入；取单结算时继续生效）
-  waiveCents  Int        @default(0)
-  staffId     String
-  status      HoldStatus @default(OPEN)
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
-  takenAt     DateTime?
-  cancelledAt DateTime?
-
-  staff User @relation(fields: [staffId], references: [id])
-
-  @@index([status, createdAt])
 }
 
 // ============ 套餐 ============
@@ -761,7 +700,7 @@ model Boarding {
   member Member @relation(fields: [memberId], references: [id])
   pet    Pet    @relation(fields: [petId], references: [id])
   cage   Cage   @relation(fields: [cageId], references: [id])
-  staff  User?  @relation(fields: [staffId], references: [id])
+  staff  Staff? @relation(fields: [staffId], references: [id])
   appointment Appointment? @relation(fields: [appointmentId], references: [id])
   order  Order?  @relation(fields: [orderId], references: [id])
 }
@@ -786,7 +725,7 @@ model Appointment {
 
   member  Member?  @relation(fields: [memberId], references: [id])
   pet     Pet?     @relation(fields: [petId], references: [id])
-  staff   User?    @relation(fields: [staffId], references: [id])
+  staff   Staff?   @relation(fields: [staffId], references: [id])
   service Service? @relation(fields: [serviceId], references: [id])
   cage    Cage?    @relation(fields: [cageId], references: [id])
   order   Order?   @relation(fields: [orderId], references: [id])
@@ -947,32 +886,6 @@ model Coupon {
   @@index([orderId])
 }
 
-// ============ P1-权限与审计（迭代 E） ============
-
-// 细粒度权限点：SQLite 不支持 String[]，用关联表
-model UserPermission {
-  id            String @id @default(cuid())
-  userId        String
-  permissionKey String // 见权限点清单：inventory.manage 等
-  user          User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, permissionKey])
-}
-
-// 操作审计日志：dispatcher 层对写操作信道统一记录（独立事务，不随业务回滚）
-model AuditLog {
-  id         String   @id @default(cuid())
-  userId     String?
-  action     String // 信道名或动作名，如 "order:refund"
-  targetType String?
-  targetId   String?
-  summary    String? // 关键参数摘要（JSON 字符串，脱敏：不记录手机号明文，>200 字符截断）
-  createdAt  DateTime @default(now())
-
-  @@index([createdAt])
-  @@index([userId])
-}
-
 // ============ 系统设置（单例） ============
 
 model StoreSettings {
@@ -984,11 +897,8 @@ model StoreSettings {
   backupDir             String?
   // 寄养默认押金
   boardingDefaultDeposit Decimal  @default(0)
-  printSettings          Json?
   // 智能提醒总开关（关闭后引擎不生成新提醒，已有提醒保留）
   reminderEnabled        Boolean  @default(true)
-  // 允许店员（STAFF）使用手动折扣/抹零；BOSS 不受此开关限制（P0-T1）
-  allowManualDiscount    Boolean  @default(false)
 
   // ===== 会员体系（储值即会员）=====
   // 会员权益有效期（月），充值后按此顺延

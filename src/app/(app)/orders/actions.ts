@@ -45,3 +45,8 @@ export async function refundOrder(
     staffId,
   });
 }
+
+// 待结算订单取消（PENDING → CANCELLED）
+export async function cancelPendingOrder(orderId: string): Promise<OrderActionResult> {
+  return invoke<OrderActionResult>(Channel.orderCancelPending, { orderId });
+}

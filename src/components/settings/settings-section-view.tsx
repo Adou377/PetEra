@@ -4,7 +4,6 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { AuditLogPanel } from "@/components/settings/audit-log-panel";
 import { StoragePanel } from "@/components/settings/storage-panel";
 import { StoreSection } from "@/components/settings/sections/store-section";
 import { CashierSection } from "@/components/settings/sections/cashier-section";
@@ -18,7 +17,7 @@ import {
   type SettingsSectionId,
 } from "@/components/settings/settings-nav";
 
-/** 子页内容分发：audit / storage 直接复用原面板，其余为搬家后的独立子页 */
+/** 子页内容分发：storage 直接复用原面板，其余为搬家后的独立子页 */
 export function SettingsSectionView({ section }: { section: string }) {
   if (!isSettingsSectionId(section)) {
     return <UnknownSection section={section} />;
@@ -38,8 +37,6 @@ function renderSection(section: SettingsSectionId) {
       return <MemberLevelsSection />;
     case "staff":
       return <StaffSection />;
-    case "audit":
-      return <AuditLogPanel />;
     case "storage":
       return <StoragePanel />;
     default:

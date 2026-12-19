@@ -8,7 +8,6 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -292,8 +291,8 @@ export function Catalog({ catalog }: { catalog: PosCatalog }) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>选择规格</DialogTitle>
-            <DialogDescription>{skuProduct?.name}</DialogDescription>
           </DialogHeader>
+          <p className="-mt-2 text-caption text-muted-foreground">{skuProduct?.name}</p>
           <div className="space-y-1.5">
             {skuProduct?.skus.map((s) => {
               const soldOut = s.stock <= 0;

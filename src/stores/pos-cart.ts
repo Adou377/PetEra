@@ -24,6 +24,12 @@ export type CartItem = {
   stock?: number; // 商品当前库存（用于限制数量/缺货标记）
   // 手动折扣率（T1：存在时覆盖会员折扣；挂单快照取单后继续生效）
   manualDiscount?: number;
+  // 当次修改原价（单位分；undefined 表示使用 unitPriceCents 标准价）
+  customUnitPriceCents?: number;
+  // 直接指定最终单价（分；存在时忽略折扣计算）
+  finalPriceCents?: number;
+  // 服务项销售员（员工名册 id；null/undefined = 老板）
+  staffId?: string | null;
   // PACKAGE_REDEMPTION：被核销的套餐内项目类型（kind 为 PACKAGE_REDEMPTION 时必需）
   redeemKind?: "SERVICE" | "PRODUCT";
   // P0-4：商品规格（有规格的商品同 refId 不同规格视为不同行）
@@ -58,12 +64,9 @@ type PosCartState = {
   payments: PaymentEntry[];
   editingPayment: boolean; // 支付面板是否展开
   lastOrderNo: string | null;
-  // 当前载入的待结算订单（预约签到生成），结算时走 settlePendingOrder
+  // 当前载入的待结算订单（挂单 / 预约签到统一模型），结算时传 orderId
   pendingOrderId: string | null;
   pendingOrderNo: string | null;
-  // 当前取单载入的挂单（结算走普通 settleOrder，结算后挂单已为 TAKEN）
-  holdId: string | null;
-  holdNo: string | null;
   // 整单抹零（分，T1）
   waiveCents: number;
 
@@ -76,6 +79,9 @@ type PosCartState = {
   increment: (lineId: string) => void;
   decrement: (lineId: string) => void;
   setLineManualDiscount: (lineId: string, rate: number | null) => void;
+  setLineOriginalPrice: (lineId: string, cents: number | null) => void;
+  setLineFinalPrice: (lineId: string, cents: number | null) => void;
+  setLineStaff: (lineId: string, staffId: string | null) => void;
   setWaiveCents: (cents: number) => void;
   clear: () => void;
 
@@ -85,18 +91,9 @@ type PosCartState = {
     orderNo: string;
     member: PosMember | null;
     items: (Omit<CartItem, "lineId" | "discount">)[];
+    waiveCents?: number;
   }) => void;
   clearPendingOrder: () => void;
-
-  // 挂单取单
-  loadHoldOrder: (o: {
-    holdId: string;
-    holdNo: string;
-    member: PosMember | null;
-    waiveCents?: number;
-    items: (Omit<CartItem, "lineId" | "discount">)[];
-  }) => void;
-  clearHoldOrder: () => void;
 
   // 支付
   setPayments: (payments: PaymentEntry[]) => void;
@@ -127,8 +124,6 @@ export const usePosCart = create<PosCartState>((set) => ({
   lastOrderNo: null,
   pendingOrderId: null,
   pendingOrderNo: null,
-  holdId: null,
-  holdNo: null,
   waiveCents: 0,
 
   setMember: (m) => {
@@ -161,6 +156,7 @@ export const usePosCart = create<PosCartState>((set) => ({
                 }
               : i
           ),
+          payments: [],
         };
       }
       const newItem: CartItem = {
@@ -169,11 +165,14 @@ export const usePosCart = create<PosCartState>((set) => ({
         quantity: 1,
         discount: discountFor(item, s.member),
       };
-      return { items: [...s.items, newItem] };
+      return { items: [...s.items, newItem], payments: [] };
     }),
 
   removeItem: (lineId) =>
-    set((s) => ({ items: s.items.filter((i) => i.lineId !== lineId) })),
+    set((s) => ({
+      items: s.items.filter((i) => i.lineId !== lineId),
+      payments: [],
+    })),
 
   increment: (lineId) =>
     set((s) => ({
@@ -188,6 +187,7 @@ export const usePosCart = create<PosCartState>((set) => ({
             }
           : i
       ),
+      payments: [],
     })),
 
   decrement: (lineId) =>
@@ -196,6 +196,7 @@ export const usePosCart = create<PosCartState>((set) => ({
         .map((i) =>
           i.lineId === lineId ? { ...i, quantity: Math.max(1, i.quantity - 1) } : i
         ),
+      payments: [],
     })),
 
   clear: () =>
@@ -203,11 +204,10 @@ export const usePosCart = create<PosCartState>((set) => ({
       items: [],
       payments: [],
       member: null,
+      editingPayment: false,
       lastOrderNo: null,
       pendingOrderId: null,
       pendingOrderNo: null,
-      holdId: null,
-      holdNo: null,
       waiveCents: 0,
     }),
 
@@ -225,6 +225,47 @@ export const usePosCart = create<PosCartState>((set) => ({
       payments: [],
     })),
 
+  setLineOriginalPrice: (lineId, cents) =>
+    set((s) => ({
+      items: s.items.map((i) => {
+        if (i.lineId !== lineId) return i;
+        const next =
+          cents == null || !Number.isFinite(cents)
+            ? undefined
+            : Math.max(0, Math.round(cents));
+        return {
+          ...i,
+          customUnitPriceCents:
+            next === undefined || next === i.unitPriceCents ? undefined : next,
+        };
+      }),
+      payments: [],
+    })),
+
+  setLineFinalPrice: (lineId, cents) =>
+    set((s) => ({
+      items: s.items.map((i) =>
+        i.lineId === lineId
+          ? {
+              ...i,
+              finalPriceCents:
+                cents == null || !Number.isFinite(cents)
+                  ? undefined
+                  : Math.max(0, Math.round(cents)),
+            }
+          : i
+      ),
+      payments: [],
+    })),
+
+  setLineStaff: (lineId, staffId) =>
+    set((s) => ({
+      items: s.items.map((i) =>
+        i.lineId === lineId ? { ...i, staffId } : i
+      ),
+      payments: [],
+    })),
+
   setWaiveCents: (cents) =>
     set({
       waiveCents: Number.isFinite(cents) ? Math.max(0, Math.round(cents)) : 0,
@@ -233,37 +274,7 @@ export const usePosCart = create<PosCartState>((set) => ({
 
   loadPendingOrder: (o) =>
     set(() => {
-      // 载入待结算订单：会员 + 按当前等级算折扣 + 清空旧支付分配
-      const items: CartItem[] = o.items.map((item) => ({
-        ...item,
-        lineId: lineKey(item.kind, item.refId, item.redeemKind, item.skuId),
-        quantity: item.quantity ?? 1,
-        discount: discountFor(item, o.member),
-      }));
-      return {
-        member: o.member,
-        items,
-        payments: [],
-        pendingOrderId: o.orderId,
-        pendingOrderNo: o.orderNo,
-        holdId: null,
-        holdNo: null,
-        waiveCents: 0,
-      };
-    }),
-
-  clearPendingOrder: () =>
-    set({
-      pendingOrderId: null,
-      pendingOrderNo: null,
-      items: [],
-      payments: [],
-      member: null,
-    }),
-
-  loadHoldOrder: (o) =>
-    set(() => {
-      // 取单：会员折扣按当前等级重算；manualDiscount 快照继续生效
+      // 载入待结算订单（挂单 / 预约签到）：会员 + 按当前等级算折扣 + 清空旧支付分配
       const items: CartItem[] = o.items.map((item) => ({
         ...item,
         lineId: lineKey(item.kind, item.refId, item.redeemKind, item.skuId),
@@ -274,22 +285,21 @@ export const usePosCart = create<PosCartState>((set) => ({
         member: o.member,
         items,
         payments: [],
-        pendingOrderId: null,
-        pendingOrderNo: null,
-        holdId: o.holdId,
-        holdNo: o.holdNo,
+        pendingOrderId: o.orderId,
+        pendingOrderNo: o.orderNo,
         waiveCents: o.waiveCents ?? 0,
       };
     }),
 
-  clearHoldOrder: () =>
+  clearPendingOrder: () =>
     set({
-      holdId: null,
-      holdNo: null,
-      waiveCents: 0,
+      pendingOrderId: null,
+      pendingOrderNo: null,
       items: [],
       payments: [],
       member: null,
+      editingPayment: false,
+      waiveCents: 0,
     }),
 
   setPayments: (payments) => set({ payments }),
@@ -310,10 +320,23 @@ function discountFor(
   return 1;
 }
 
-// 折后金额（分）：手动折扣优先于会员折扣
-export function lineFinalCents(item: CartItem): number {
+// 当次改价后的原价单价（分）：未改价时取标准价
+export function lineBaseUnitCents(
+  item: Pick<CartItem, "unitPriceCents" | "customUnitPriceCents">
+): number {
+  return item.customUnitPriceCents ?? item.unitPriceCents;
+}
+
+// 折后单价（分）：直接指定最终价优先，其次手动折扣，最后会员折扣
+export function lineFinalUnitCents(item: CartItem): number {
+  if (item.finalPriceCents != null) return item.finalPriceCents;
   const rate = item.manualDiscount ?? item.discount;
-  return Math.round(item.unitPriceCents * rate) * item.quantity;
+  return Math.round(lineBaseUnitCents(item) * rate);
+}
+
+// 折后金额（分）
+export function lineFinalCents(item: CartItem): number {
+  return lineFinalUnitCents(item) * item.quantity;
 }
 
 // 整单抹零方式：
@@ -333,7 +356,7 @@ export function useCartTotals() {
   const waiveCentsRaw = usePosCart((s) => s.waiveCents);
 
   const rawTotalCents = items.reduce(
-    (s, i) => s + i.unitPriceCents * i.quantity,
+    (s, i) => s + lineBaseUnitCents(i) * i.quantity,
     0
   );
   const discountTotalCents = items.reduce((s, i) => s + lineFinalCents(i), 0);

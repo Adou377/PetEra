@@ -13,8 +13,7 @@ import {
 // 寄养管理核心逻辑（设计文档 §3.5）
 // - 入住登记：校验笼位空闲，创建 Boarding 记录，笼位置占用，关联预约置完成
 // - 自动计费：按入住/离店自然日计费（当天入住当天离店 = 1 天）
-// - 离店结算：押金抵充费用（DEPOSIT），不足部分补付，押金多退到会员余额；
-//   寄养按最终实付（含押金抵扣）计成长值（§2.5），笼位释放为空闲
+// - 离店结算：押金抵充费用（DEPOSIT），不足部分补付，押金多退到会员余额；笼位释放为空闲
 // 本模块所有写操作均 throw Error（由 action 层 catch 转 {ok,error}），
 // 保证事务在异常时正常回滚。
 
@@ -34,7 +33,7 @@ export async function checkInBoarding(input: {
   memberId: string;
   petId: string;
   cageId: string;
-  staffId: string;
+  staffId: string | null;
   appointmentId?: string;
   checkInAt: Date;
   expectedCheckOutAt: Date;
@@ -181,7 +180,6 @@ export type CheckOutResult = {
 // 复用 settleOrderTx 记账，保证「钱已扣 + 笼位已释放 + boarding 已关闭」原子一致。
 export async function checkOutBoarding(input: {
   boardingId: string;
-  staffId: string;
   actualCheckOutAt: Date;
   discountCents: number;
   extraFeeCents: number;
@@ -215,8 +213,8 @@ export async function checkOutBoarding(input: {
 
     // 1. 生成寄养结算订单（复用 settleOrderTx，在本事务内）：
     //    - BOARDING_FEE 一条，金额 = 总费用（押金抵充 + 补付）
-    //    - DEPOSIT 记录押金抵充部分（settleOrderTx 中非 BALANCE 均计入成长值，符合 §2.5）
-    //    - 补付部分按现金方式计成长值
+    //    - DEPOSIT 记录押金抵充部分
+    //    - 补付部分按现金方式
     let orderId: string | null = null;
     if (totalCents > 0) {
       const payments = [
@@ -225,7 +223,7 @@ export async function checkOutBoarding(input: {
       ];
       const result = await settleOrderTx(tx, {
         memberId: boarding.memberId,
-        staffId: input.staffId,
+        staffId: boarding.staffId,
         lines: [
           {
             kind: "BOARDING_FEE",

@@ -66,7 +66,7 @@ export async function getAppointmentFormData(
       orderBy: { name: "asc" },
       select: { id: true, name: true, standardPrice: true, durationMin: true },
     }),
-    prisma.user.findMany({
+    prisma.staff.findMany({
       where: { active: true },
       orderBy: { name: "asc" },
       select: { id: true, name: true },
@@ -161,9 +161,9 @@ export async function createAppointment(
 // 签到转化（设计文档 §3.6）：委托 lib/appointment.ts 的记账逻辑
 export async function checkInAppointment(
   args: { appointmentId: string },
-  ctx: Ctx
+  _ctx: Ctx
 ): Promise<AppointmentCheckInResult> {
-  return checkInAppointmentLogic(args.appointmentId, ctx.userId!);
+  return checkInAppointmentLogic(args.appointmentId);
 }
 
 // 更新预约状态（确认 / 完成 / 取消）

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { Check, X, Scissors, Home as HomeIcon } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,7 +28,7 @@ export function NewAppointmentDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent size="xl">
         {open && <AppointmentForm onCreated={onCreated} onOpenChange={onOpenChange} />}
       </DialogContent>
     </Dialog>
@@ -132,8 +132,7 @@ function AppointmentForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>新建预约</DialogTitle>
-        <DialogDescription>选择会员、项目与时间段，默认状态为待确认</DialogDescription>
+        <DialogTitle hint="选择会员、项目与时间段；创建后的预约默认待确认">新建预约</DialogTitle>
       </DialogHeader>
 
       <div className="space-y-4">

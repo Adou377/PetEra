@@ -248,6 +248,7 @@ export async function previewCoupon(
     .safeParse(args);
   if (!parsed.success) return { ok: false, error: "参数错误" };
 
+  await syncExpiredCoupons();
   const coupon = await prisma.coupon.findUnique({
     where: { code: parsed.data.code.trim().toUpperCase() },
     include: { template: true },
@@ -257,7 +258,7 @@ export async function previewCoupon(
   const now = new Date();
   if (coupon.status !== "AVAILABLE") return { ok: false, error: "优惠券不可用（已使用或作废）" };
   if (coupon.expiresAt < now) return { ok: false, error: "优惠券已过期" };
-  if (coupon.template.status !== "ON_SALE") return { ok: false, error: "该优惠券已停用" };
+  // D3：模板停用后存量券仍可核销
   if (now < coupon.template.startAt) return { ok: false, error: "券活动尚未开始" };
   if (coupon.memberId && coupon.memberId !== parsed.data.memberId) {
     return { ok: false, error: "该优惠券不适用于当前会员" };
@@ -287,14 +288,103 @@ export async function previewCoupon(
   };
 }
 
-// ============ 券列表（筛选：模板/状态/会员） ============
+// ============ 券状态同步 / 作废 ============
+
+// 过期券自动从 AVAILABLE 置为 EXPIRED（启动、列表、预校验、结算前均可调用，幂等）
+export async function syncExpiredCoupons(): Promise<number> {
+  const result = await prisma.coupon.updateMany({
+    where: { status: "AVAILABLE", expiresAt: { lt: new Date() } },
+    data: { status: "EXPIRED" },
+  });
+  return result.count;
+}
+
+// 手动作废：仅 AVAILABLE 可作废，作废后不可核销
+export async function cancelCoupon(
+  args: { couponId: string },
+  _ctx: Ctx
+): Promise<ActionResult> {
+  const parsed = z.object({ couponId: z.string().min(1) }).safeParse(args);
+  if (!parsed.success) return { ok: false, error: "参数错误" };
+  const result = await prisma.coupon.updateMany({
+    where: { id: parsed.data.couponId, status: "AVAILABLE" },
+    data: { status: "CANCELLED" },
+  });
+  if (result.count === 0) return { ok: false, error: "券不存在或已不可作废" };
+  return { ok: true };
+}
+
+// 会员持券（收银台选会员后展示可用券）
+export async function memberCoupons(
+  args: { memberId: string; includeUnavailable?: boolean },
+  _ctx: Ctx
+): Promise<CouponView[]> {
+  const memberId = args?.memberId;
+  if (!memberId) return [];
+  await syncExpiredCoupons();
+  const coupons = await prisma.coupon.findMany({
+    where: {
+      memberId,
+      ...(args.includeUnavailable ? {} : { status: "AVAILABLE" }),
+    },
+    orderBy: { expiresAt: "asc" },
+    take: 50,
+    include: {
+      template: { select: { name: true, type: true, threshold: true, value: true } },
+      member: { select: { name: true } },
+    },
+  });
+  const orderIds = [...new Set(coupons.map((c) => c.orderId).filter(Boolean))] as string[];
+  const orders = orderIds.length
+    ? await prisma.order.findMany({
+        where: { id: { in: orderIds } },
+        select: { id: true, orderNo: true },
+      })
+    : [];
+  const orderNoById = new Map(orders.map((o) => [o.id, o.orderNo]));
+  return coupons.map((c) => ({
+    id: c.id,
+    code: c.code,
+    templateName: c.template.name,
+    type: c.template.type,
+    threshold: Number(c.template.threshold),
+    value: Number(c.template.value),
+    memberId: c.memberId,
+    memberName: c.member?.name ?? null,
+    status: c.status,
+    orderId: c.orderId,
+    orderNo: c.orderId ? orderNoById.get(c.orderId) ?? null : null,
+    issuedAt: c.issuedAt.toISOString(),
+    usedAt: c.usedAt ? c.usedAt.toISOString() : null,
+    expiresAt: c.expiresAt.toISOString(),
+  }));
+}
+
+// ============ 券列表（筛选：模板/状态/会员/关键词） ============
 
 export async function listCoupons(args: ListCouponsInput, _ctx: Ctx): Promise<ListCouponsResult> {
+  await syncExpiredCoupons();
   const status = args?.status && args.status !== "ALL" ? args.status : undefined;
+  const keyword = args?.keyword?.trim();
   const where: Prisma.CouponWhereInput = {
     ...(args?.templateId ? { templateId: args.templateId } : {}),
     ...(status ? { status: status as Prisma.CouponWhereInput["status"] } : {}),
     ...(args?.memberId ? { memberId: args.memberId } : {}),
+    ...(keyword
+      ? {
+          OR: [
+            { code: { contains: keyword } },
+            {
+              member: {
+                OR: [
+                  { name: { contains: keyword } },
+                  { phone: { contains: keyword } },
+                ],
+              },
+            },
+          ],
+        }
+      : {}),
   };
 
   const [coupons, total] = await Promise.all([

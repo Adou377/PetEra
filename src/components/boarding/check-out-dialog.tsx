@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { LogOut, X } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -117,17 +117,17 @@ export function CheckOutDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent size="md">
         {data && (
           <>
             <DialogHeader>
-              <DialogTitle>离店结算</DialogTitle>
-              <DialogDescription>
-                {data.boardingNo} · {data.petName}（{data.memberName}）· {data.cageCode}
-              </DialogDescription>
+              <DialogTitle hint="确认离店时间与补付方式；结算完成后笼位自动释放">离店结算</DialogTitle>
             </DialogHeader>
 
             <div className="space-y-4">
+              <p className="text-caption text-muted-foreground">
+                {data.boardingNo} · {data.petName}（{data.memberName}）· {data.cageCode}
+              </p>
               {/* 计费明细 */}
               <div className="rounded-xl bg-secondary/60 p-3">
                 <div className="space-y-1.5 text-caption">

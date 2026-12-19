@@ -19,6 +19,7 @@ import {
 import { toast } from "sonner";
 import { springDefault } from "@/lib/design/motion";
 import { cn } from "@/lib/utils";
+import { Th, Td } from "@/components/ui/table";
 import {
   listPackageTypes,
   listSoldPackages,
@@ -413,17 +414,6 @@ function RedemptionsTab() {
 
 // ============ 表格辅助 ============
 
-function Th({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return (
-    <th className={cn("px-4 py-2.5 text-label font-medium text-muted-foreground", className)}>
-      {children}
-    </th>
-  );
-}
-
-function Td({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return <td className={cn("px-4 py-3 text-body", className)}>{children}</td>;
-}
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString("zh-CN", {

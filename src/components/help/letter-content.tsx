@@ -32,13 +32,6 @@ export function LetterContent({ className }: { className?: string }) {
         已经能用的功能不会因为没付费而收回。它能不能继续变好，取决于它是否真的帮到了你。
       </p>
 
-      <div className="rounded-xl bg-primary-soft/70 px-4 py-3 text-[14px] leading-6 text-foreground">
-        如果有一天，它确实帮你省下了时间、理清了账，或者让你少漏掉一个该回访的客人，
-        而你也愿意表达一点心意，可以在右上角找到「支持宠纪」。金额随心，
-        不赞助也完全不影响任何功能与更新。这不是交易，更像你路过一家小店，
-        觉得它做得还不错，于是说了一声「加油」。
-      </div>
-
       <p>
         手册后面写的是具体怎么用。有看不懂的地方，先照着做一遍；做顺了，再按自己的习惯调整。
         系统是工具，店才是你的。

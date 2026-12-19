@@ -113,48 +113,6 @@
   --sidebar-ring: #ff8a5b;
 }
 
-.dark {
-  /* 深色 · 夜间收银（UI 设计文档 §2.1） */
-  --background: #1e1b18;
-  --foreground: #f5f0e8;
-  --card: #2a2622;
-  --card-foreground: #f5f0e8;
-  --popover: #2a2622;
-  --popover-foreground: #f5f0e8;
-  --primary: #ff8a5b; /* 珊瑚橙，深底上更亮 */
-  --primary-foreground: #ffffff;
-  --primary-soft: #4a3329; /* 深珊瑚强调底 */
-  --primary-hover: #ffa07a;
-  --secondary: #332e29;
-  --secondary-foreground: #f5f0e8;
-  --muted: #332e29;
-  --muted-foreground: #b5aca0;
-  --accent: #4a3329;
-  --accent-foreground: #f5f0e8;
-  --destructive: #e87060;
-  --destructive-foreground: #ffffff;
-  --success: #6fb98c;
-  --warning: #f0b45a;
-  --info: #85a5d4;
-  --border: rgba(245, 240, 232, 0.15);
-  --input: rgba(245, 240, 232, 0.22);
-  --ring: #ff8a5b;
-  --chart-1: #ff8a5b;
-  --chart-2: #6fb98c;
-  --chart-3: #85a5d4;
-  --chart-4: #c793cb;
-  --chart-5: #f0b45a;
-  --radius: 0.625rem;
-  --sidebar: #2a2622;
-  --sidebar-foreground: #f5f0e8;
-  --sidebar-primary: #ff8a5b;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #38312b;
-  --sidebar-accent-foreground: #f5f0e8;
-  --sidebar-border: rgba(245, 240, 232, 0.12);
-  --sidebar-ring: #ff8a5b;
-}
-
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -208,10 +166,6 @@
 .material {
   background: rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(20px) saturate(180%);
-}
-
-.dark .material {
-  background: rgba(30, 27, 24, 0.78);
 }
 
 @media (prefers-reduced-transparency: reduce) {

@@ -24,12 +24,7 @@ export type MemberLevelConfig = {
   boardingDiscount: number;
 };
 
-export type MemberLevel = MemberLevelConfig & {
-  // 每次最多抵扣余额（分），null = 不限制
-  maxDeductPerOrder: number | null;
-  // 该等级有效期（月），null = 使用门店全局 memberValidMonths
-  validMonths: number | null;
-};
+export type MemberLevel = MemberLevelConfig;
 
 // 内置默认等级（设置项未配置 / 配置损坏时使用，也是旧库的初始四项）
 export const LEVELS: MemberLevel[] = [
@@ -41,8 +36,6 @@ export const LEVELS: MemberLevel[] = [
     serviceDiscount: 1,
     productDiscount: 1,
     boardingDiscount: 1,
-    maxDeductPerOrder: null,
-    validMonths: null,
   },
   {
     key: "SILVER",
@@ -52,8 +45,6 @@ export const LEVELS: MemberLevel[] = [
     serviceDiscount: 0.95,
     productDiscount: 0.98,
     boardingDiscount: 0.98,
-    maxDeductPerOrder: null,
-    validMonths: 12,
   },
   {
     key: "GOLD",
@@ -63,8 +54,6 @@ export const LEVELS: MemberLevel[] = [
     serviceDiscount: 0.9,
     productDiscount: 0.95,
     boardingDiscount: 0.95,
-    maxDeductPerOrder: null,
-    validMonths: 12,
   },
   {
     key: "DIAMOND",
@@ -74,8 +63,6 @@ export const LEVELS: MemberLevel[] = [
     serviceDiscount: 0.85,
     productDiscount: 0.9,
     boardingDiscount: 0.9,
-    maxDeductPerOrder: null,
-    validMonths: 12,
   },
 ];
 
@@ -107,8 +94,6 @@ function defaultLevelFor(key: string): MemberLevel {
     serviceDiscount: 1,
     productDiscount: 1,
     boardingDiscount: 1,
-    maxDeductPerOrder: null,
-    validMonths: null,
   };
 }
 

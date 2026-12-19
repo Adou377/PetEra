@@ -6,7 +6,6 @@ import { useState } from "react"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
@@ -33,7 +32,7 @@ type PromptDialogProps = {
 function PromptDialog({ open, onOpenChange, ...formProps }: PromptDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm">
+      <DialogContent size="sm">
         {/* 关闭即卸载，重新打开时自然重置输入与错误，无需在 effect 中同步 state */}
         {open && <PromptForm {...formProps} onOpenChange={onOpenChange} />}
       </DialogContent>
@@ -80,8 +79,7 @@ function PromptForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        {description && <DialogDescription>{description}</DialogDescription>}
+        <DialogTitle hint={description}>{title}</DialogTitle>
       </DialogHeader>
       <form
         className="space-y-4"

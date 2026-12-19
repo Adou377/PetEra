@@ -1,8 +1,10 @@
-// 启动链：迁移 → 引导数据 → 智能提醒扫描 → 审计日志清理。
+// 启动链：迁移 → 引导数据 → 智能提醒扫描 → 券 / 套餐过期状态同步。
 // 仅本地 SQLite 模式执行；远程数据源（预留）由服务端管理，跳过本地启动链。
 import { runMigrations } from "@/lib/db/migrate";
 import { ensureBootstrapData } from "@/lib/db/seed";
 import { scanReminders } from "@/lib/reminders";
+import { syncExpiredCoupons } from "./marketing";
+import { syncExpiredPackages } from "./packages";
 import { getPrisma, getRuntime } from "./runtime";
 
 export async function runStartup(opts: { demo?: boolean; log?: (msg: string) => void } = {}): Promise<void> {
@@ -45,16 +47,16 @@ export async function runStartup(opts: { demo?: boolean; log?: (msg: string) => 
     log(`智能提醒扫描失败：${e instanceof Error ? e.message : String(e)}`);
   }
 
-  // 4. 审计日志清理（仅保留近 90 天，与 UI tabs 上限对齐；幂等）
+  // 4. 过期券 / 过期套餐状态同步（幂等：AVAILABLE→EXPIRED、ACTIVE→EXPIRED）
   try {
-    const prisma = getPrisma();
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - 90);
-    const result = await prisma.auditLog.deleteMany({ where: { createdAt: { lt: cutoff } } });
-    if (result.count > 0) {
-      log(`审计日志清理：删除 ${result.count} 条超 90 天记录`);
+    const [expiredCoupons, expiredPackages] = await Promise.all([
+      syncExpiredCoupons(),
+      syncExpiredPackages(),
+    ]);
+    if (expiredCoupons > 0 || expiredPackages > 0) {
+      log(`过期状态同步：券 ${expiredCoupons} 张，套餐 ${expiredPackages} 份`);
     }
   } catch (e) {
-    log(`审计日志清理失败：${e instanceof Error ? e.message : String(e)}`);
+    log(`过期状态同步失败：${e instanceof Error ? e.message : String(e)}`);
   }
 }

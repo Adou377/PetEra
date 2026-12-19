@@ -8,6 +8,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { Th, Td } from "@/components/ui/table";
 import {
   DataTableBody,
   DataTableShell,
@@ -225,7 +226,7 @@ export function InventoryPage() {
                         <Td>
                           <div className="font-medium">{p.name}</div>
                           <div className="text-caption text-muted-foreground">
-                            {[p.brandName ?? p.brand, p.spec].filter(Boolean).join(" · ") || "—"}
+                            {[p.brandName, p.spec].filter(Boolean).join(" · ") || "—"}
                             {p.skus.length > 0 ? ` · ${p.skus.length} 个规格` : ""}
                             {p.barcode ? ` · 条码 ${p.barcode}` : ""}
                           </div>
@@ -461,14 +462,3 @@ function logTypeLabel(type: string): string {
   return map[type] ?? type;
 }
 
-function Th({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return (
-    <th className={cn("px-4 py-2.5 text-label font-medium text-muted-foreground", className)}>
-      {children}
-    </th>
-  );
-}
-
-function Td({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return <td className={cn("px-4 py-3 text-body", className)}>{children}</td>;
-}

@@ -16,7 +16,17 @@ import type {
 
 // ============ 套餐类型管理 ============
 
+// 过期套餐自动置为 EXPIRED（启动 / 列表时调用，幂等）
+export async function syncExpiredPackages(): Promise<number> {
+  const result = await prisma.package.updateMany({
+    where: { status: "ACTIVE", expiresAt: { lt: new Date() } },
+    data: { status: "EXPIRED" },
+  });
+  return result.count;
+}
+
 export async function listPackageTypes(_args: unknown, _ctx: Ctx): Promise<PackageTypeView[]> {
+  await syncExpiredPackages();
   const types = await prisma.packageType.findMany({
     orderBy: { createdAt: "asc" },
     include: {
@@ -130,6 +140,7 @@ export async function togglePackageStatus(
 // ============ 已售套餐 ============
 
 export async function listSoldPackages(_args: unknown, _ctx: Ctx): Promise<SoldPackageView[]> {
+  await syncExpiredPackages();
   const packages = await prisma.package.findMany({
     orderBy: { purchasedAt: "desc" },
     include: {

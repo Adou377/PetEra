@@ -70,9 +70,8 @@ export async function listProducts(_args: unknown, _ctx: Ctx): Promise<ProductVi
       categoryId: p.categoryId,
       categoryName: p.category.name,
       name: p.name,
-      brand: p.brand,
       brandId: p.brandId,
-      brandName: p.brandRef?.name ?? p.brand ?? null,
+      brandName: p.brandRef?.name ?? null,
       supplierId: p.supplierId,
       supplierName: p.supplier?.name ?? null,
       spec: p.spec,
@@ -212,7 +211,6 @@ const createSkuSchema = z.object({
 const createProductSchema = z.object({
   categoryId: z.string().min(1, "请选择分类"),
   name: z.string().min(1, "商品名称必填").max(40),
-  brand: z.string().max(30).optional().nullable(),
   brandId: z.string().optional().nullable(),
   supplierId: z.string().optional().nullable(),
   spec: z.string().max(50).optional().nullable(),
@@ -256,7 +254,6 @@ export async function createProduct(args: CreateProductInput, _ctx: Ctx): Promis
         data: {
           categoryId: d.categoryId,
           name: d.name,
-          brand: d.brand || null,
           brandId: d.brandId || null,
           supplierId: d.supplierId || null,
           spec: d.spec || null,
@@ -565,7 +562,7 @@ export async function listBatches(args: { productId?: string }, _ctx: Ctx): Prom
 // ============ P1-B：盘点 ============
 
 // 创建盘点单：快照全部启售商品账面数（bookQty = 当前 stock，actualQty 默认 = bookQty）
-export async function createStocktake(args: { remark?: string }, ctx: Ctx): Promise<ActionResult> {
+export async function createStocktake(args: { remark?: string }, _ctx: Ctx): Promise<ActionResult> {
   const remark = (args?.remark ?? "").trim() || undefined;
   try {
     const stocktakeNo = await nextStocktakeNo();
@@ -579,7 +576,7 @@ export async function createStocktake(args: { remark?: string }, ctx: Ctx): Prom
         stocktakeNo,
         status: "DRAFT",
         remark,
-        staffId: ctx.userId,
+        staffId: undefined,
         items: {
           create: products.map((p) => ({
             productId: p.id,
@@ -852,7 +849,7 @@ export async function listStocktakes(
   ]);
   const staffIds = [...new Set(list.map((s) => s.staffId).filter(Boolean))] as string[];
   const staffs = staffIds.length
-    ? await prisma.user.findMany({ where: { id: { in: staffIds } }, select: { id: true, name: true } })
+    ? await prisma.staff.findMany({ where: { id: { in: staffIds } }, select: { id: true, name: true } })
     : [];
   const staffNameById = new Map(staffs.map((u) => [u.id, u.name]));
 
@@ -889,7 +886,7 @@ export async function getStocktakeDetail(args: { stocktakeId: string }, _ctx: Ct
   });
   if (!st) throw new Error("盘点单不存在");
   const staffs = st.staffId
-    ? await prisma.user.findUnique({ where: { id: st.staffId }, select: { name: true } })
+    ? await prisma.staff.findUnique({ where: { id: st.staffId }, select: { name: true } })
     : null;
   return {
     id: st.id,

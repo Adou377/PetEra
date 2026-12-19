@@ -10,7 +10,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -250,7 +249,7 @@ export function CageManageDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm">
+      <DialogContent size="sm">
         {open && <CageForm onCreated={onCreated} onOpenChange={onOpenChange} />}
       </DialogContent>
     </Dialog>
@@ -284,8 +283,7 @@ function CageForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>新增笼位</DialogTitle>
-        <DialogDescription>编号需唯一，规格影响可选宠物体型</DialogDescription>
+        <DialogTitle hint="笼位编号需唯一；规格用于笼位看板分组展示">新增笼位</DialogTitle>
       </DialogHeader>
       <div className="space-y-4">
         <div>

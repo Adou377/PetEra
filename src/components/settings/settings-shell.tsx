@@ -3,9 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { ArrowLeft, Lock } from "lucide-react";
-import { buttonVariants } from "@/components/ui/button";
-import { useAuth } from "@/providers/auth-provider";
 import { cn } from "@/lib/utils";
 import {
   SETTINGS_NAV_ITEMS,
@@ -22,20 +19,13 @@ import {
 
 /**
  * 系统设置外壳：页内左侧二级导航 + 当前子页标题/说明。
- * - 侧栏只保留「系统设置」一个入口，7 个子页在页内平铺（不再分组）
+ * - 侧栏只保留「系统设置」一个入口，6 个子页在页内平铺（不再分组）
  * - Provider 与未保存保护挂在 layout 层，切换子页时不重复拉取、不丢守卫状态
  */
 export function SettingsShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { user } = useAuth();
   const section = resolveSettingsSection(pathname);
   const activeItem = findSettingsSection(section);
-  const canManageSettings =
-    user?.role === "BOSS" || (user?.permissions ?? []).includes("settings.manage");
-
-  if (user && !canManageSettings) {
-    return <SettingsPermissionDenied />;
-  }
 
   return (
     <UnsavedGuardProvider>
@@ -90,24 +80,5 @@ function SectionLink({ item, active }: { item: SettingsNavItem; active: boolean 
     >
       {item.label}
     </Link>
-  );
-}
-
-function SettingsPermissionDenied() {
-  return (
-    <div className="max-w-xl rounded-xl bg-card p-6 ring-1 ring-foreground/10">
-      <div className="flex items-center gap-2 text-title">
-        <Lock className="h-4 w-4 text-muted-foreground" />
-        没有系统设置权限
-      </div>
-      <p className="mt-2 text-caption leading-relaxed text-muted-foreground">
-        当前账号未被授予「系统设置」权限。请使用老板账号，或让老板在
-        「系统设置 → 员工与权限」中为本账号开启「系统设置」。
-      </p>
-      <Link href="/dashboard" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-4 w-fit")}>
-        <ArrowLeft className="h-3.5 w-3.5" />
-        返回经营看板
-      </Link>
-    </div>
   );
 }

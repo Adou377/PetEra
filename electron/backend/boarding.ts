@@ -115,7 +115,7 @@ export async function getCheckInFormData(_args: unknown, _ctx: Ctx): Promise<Che
       orderBy: { code: "asc" },
       select: { id: true, code: true, size: true },
     }),
-    prisma.user.findMany({
+    prisma.staff.findMany({
       where: { active: true },
       orderBy: { name: "asc" },
       select: { id: true, name: true },
@@ -175,6 +175,7 @@ const checkInSchema = z.object({
   memberId: z.string().min(1, "请选择会员"),
   petId: z.string().min(1, "请选择宠物"),
   cageId: z.string().min(1, "请选择笼位"),
+  staffId: z.string().nullable().optional(),
   appointmentId: z.string().nullable().optional(),
   checkInAt: z.string().min(1),
   expectedCheckOutAt: z.string().min(1),
@@ -186,7 +187,7 @@ const checkInSchema = z.object({
 
 export async function checkInBoarding(
   args: CheckInBoardingInput,
-  ctx: Ctx
+  _ctx: Ctx
 ): Promise<CheckInBoardingResult> {
   const parsed = checkInSchema.safeParse(args);
   if (!parsed.success) {
@@ -204,7 +205,7 @@ export async function checkInBoarding(
       memberId: d.memberId,
       petId: d.petId,
       cageId: d.cageId,
-      staffId: ctx.userId!,
+      staffId: d.staffId ?? null,
       appointmentId: d.appointmentId ?? undefined,
       checkInAt,
       expectedCheckOutAt,
@@ -324,7 +325,7 @@ const checkOutSchema = z.object({
 
 export async function checkOutBoarding(
   args: CheckOutBoardingInput,
-  ctx: Ctx
+  _ctx: Ctx
 ): Promise<CheckOutBoardingResult> {
   const parsed = checkOutSchema.safeParse(args);
   if (!parsed.success) {
@@ -339,7 +340,6 @@ export async function checkOutBoarding(
   try {
     const r = await runCheckOutBoarding({
       boardingId: d.boardingId,
-      staffId: ctx.userId!,
       actualCheckOutAt,
       discountCents: d.discountCents,
       extraFeeCents: d.extraFeeCents,

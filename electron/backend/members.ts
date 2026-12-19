@@ -154,6 +154,13 @@ export async function getMemberDetail(args: { memberId: string }, _ctx: Ctx): Pr
         balanceLogs: {
           orderBy: { createdAt: "desc" },
         },
+        coupons: {
+          orderBy: { issuedAt: "desc" },
+          take: 100,
+          include: {
+            template: { select: { name: true, type: true, threshold: true, value: true } },
+          },
+        },
         orders: {
           orderBy: { createdAt: "desc" },
           take: 5,
@@ -175,10 +182,22 @@ export async function getMemberDetail(args: { memberId: string }, _ctx: Ctx): Pr
     balance,
     giftBalance,
     accumulatedDiscount,
+    coupons,
     ...rest
   } = row;
   return {
     ...toSerializable(rest),
+    coupons: coupons.map((c) => ({
+      id: c.id,
+      code: c.code,
+      templateName: c.template.name,
+      type: c.template.type,
+      threshold: Number(c.template.threshold),
+      value: Number(c.template.value),
+      status: c.status,
+      expiresAt: c.expiresAt,
+      usedAt: c.usedAt,
+    })),
     memberLevel,
     levelLabel: level.label,
     level: {
@@ -263,7 +282,6 @@ const addBalanceSchema = z.object({
 
 export async function addBalanceAction(args: AddBalanceInput, ctx: Ctx): Promise<AddBalanceResult> {
   if (!ctx.userId) return { ok: false, error: "未登录" };
-  // 仅老板可操作储值（信道注册时以 permission: member.balance 拦截，此处兜底）
 
   const parsed = addBalanceSchema.safeParse(args);
   if (!parsed.success) {
@@ -273,7 +291,8 @@ export async function addBalanceAction(args: AddBalanceInput, ctx: Ctx): Promise
   try {
     const result = await addBalance({
       memberId: parsed.data.memberId,
-      staffId: ctx.userId,
+      // 老板本人不建员工档案，资产流水不关联员工
+      staffId: null,
       amountCents: parsed.data.amountCents,
       giftCents: parsed.data.giftCents,
       remark: parsed.data.remark,
@@ -319,7 +338,7 @@ export async function refundCard(
     const result = await refundMemberCard({
       memberId: parsed.data.memberId,
       refundMethod: parsed.data.refundMethod,
-      staffId: ctx.userId,
+      staffId: null,
       remark: parsed.data.remark,
     });
     return { ok: true, ...result };

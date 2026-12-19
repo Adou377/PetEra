@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Search, Plus, LogOut, Bell, Clock, X, HeartHandshake } from "lucide-react";
+import { Search, Plus, LogOut, Bell, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
@@ -11,26 +11,19 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { useAuth } from "@/providers/auth-provider";
 import { toast } from "sonner";
 import { SearchPalette } from "@/components/layout/search-palette";
 import { listReminders } from "@/app/(app)/reminders/actions";
-import { currentShift } from "@/app/(app)/shifts/actions";
-import { ShiftDialog } from "@/components/shift/shift-dialog";
-import { SponsorDialog } from "@/components/help/sponsor-dialog";
 
 export function Topbar() {
   const router = useRouter();
   const { user, signOut } = useAuth();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [shiftOpen, setShiftOpen] = useState(false);
-  const [sponsorOpen, setSponsorOpen] = useState(false);
 
-  const name = user?.name || "员工";
-  const isBoss = user?.role === "BOSS";
+  const name = user?.name || "老板";
 
   const handleSignOut = async () => {
     await signOut();
@@ -60,22 +53,7 @@ export function Topbar() {
           新建会员
         </Button>
 
-        <ShiftEntry onOpen={() => setShiftOpen(true)} />
-
         <ReminderBell />
-
-        {/* 支持宠纪：仅老板可见，低调入口，不打扰日常操作 */}
-        {isBoss && (
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setSponsorOpen(true)}
-            title="支持宠纪"
-            className="text-muted-foreground hover:text-primary"
-          >
-            <HeartHandshake className="h-4 w-4" />
-          </Button>
-        )}
 
         <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-card px-2.5 py-1.5">
           <Avatar className="h-7 w-7">
@@ -97,18 +75,14 @@ export function Topbar() {
         </Button>
       </div>
 
-      <ShiftDialog open={shiftOpen} onOpenChange={setShiftOpen} />
-
-      {isBoss && <SponsorDialog open={sponsorOpen} onOpenChange={setSponsorOpen} />}
-
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent className="max-w-sm">
+        <DialogContent size="sm">
           <DialogHeader>
-            <DialogTitle>确认退出登录</DialogTitle>
-            <DialogDescription>
-              退出后将返回登录页，如需继续使用请重新登录。
-            </DialogDescription>
+            <DialogTitle>退出登录</DialogTitle>
           </DialogHeader>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            退出后将返回登录页，如需继续使用请重新登录。
+          </p>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setConfirmOpen(false)}>
               <X className="h-4 w-4" />
@@ -166,49 +140,6 @@ function ReminderBell() {
           {count > 99 ? "99+" : count}
         </span>
       )}
-    </Button>
-  );
-}
-
-// 交班入口：显示当前班次状态（绿点=进行中，灰=未开班），点击打开交班面板
-function ShiftEntry({ onOpen }: { onOpen: () => void }) {
-  const [shiftNo, setShiftNo] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    const load = () =>
-      currentShift()
-        .then((s) => {
-          if (alive) setShiftNo(s?.shiftNo ?? null);
-        })
-        .catch(() => {});
-    load();
-    const timer = setInterval(load, 60_000);
-    // 交班弹窗关闭后立即刷新（自定义事件由 ShiftDialog 触发）
-    const onChanged = () => load();
-    window.addEventListener("shift:changed", onChanged);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-      window.removeEventListener("shift:changed", onChanged);
-    };
-  }, []);
-
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      onClick={onOpen}
-      title={shiftNo ? `当前班次 ${shiftNo}，点击交班` : "当前未开班，点击开班"}
-      className="gap-1.5"
-    >
-      <span
-        className={`h-2 w-2 rounded-full ${
-          shiftNo ? "bg-success" : "bg-muted-foreground/40"
-        }`}
-      />
-      <Clock className="h-3.5 w-3.5" />
-      {shiftNo ? "交班" : "未开班"}
     </Button>
   );
 }

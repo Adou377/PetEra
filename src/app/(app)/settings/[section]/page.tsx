@@ -5,7 +5,7 @@ import {
   findSettingsSection,
 } from "@/components/settings/settings-nav";
 
-// 静态导出：只生成注册表中的 7 个子页，其余路径不参与预渲染
+// 静态导出：只生成注册表中的 6 个子页，其余路径不参与预渲染
 export const dynamicParams = false;
 
 export function generateStaticParams() {

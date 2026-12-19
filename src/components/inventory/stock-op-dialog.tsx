@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Check, X } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -86,15 +86,15 @@ export function StockOpDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm">
+      <DialogContent size="sm">
         <DialogHeader>
-          <DialogTitle>{meta.title} · {product.name}</DialogTitle>
-          <DialogDescription>
-            {meta.desc}
-            {currentSku ? ` · 规格 ${currentSku.name}` : ""}，当前库存 {currentStock}
-          </DialogDescription>
+          <DialogTitle hint={meta.desc}>{meta.title} · {product.name}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
+          <p className="text-caption text-muted-foreground">
+            当前库存 {currentStock}
+            {currentSku ? ` · 规格 ${currentSku.name}` : ""}
+          </p>
           {hasSkus && (
             <div>
               <Label>规格</Label>
@@ -211,10 +211,11 @@ export function ThresholdDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm">
+      <DialogContent size="sm">
         <DialogHeader>
-          <DialogTitle>预警阈值 · {product.name}</DialogTitle>
-          <DialogDescription>库存低于该值时在看板与列表高亮提醒</DialogDescription>
+          <DialogTitle hint="库存低于或等于该值时，在看板与商品列表高亮，并生成库存预警提醒；设为 0 表示不提醒">
+            预警阈值 · {product.name}
+          </DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div>

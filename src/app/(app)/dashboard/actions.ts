@@ -2,20 +2,26 @@
 // 原函数体已迁移至 electron/backend/dashboard.ts，此处通过 IPC 调用主进程。
 import { invoke } from "@/lib/ipc/client";
 import { Channel } from "@/lib/ipc/channels";
-import type { DashboardData, WeeklyReport, ExportGoodsRow } from "@/lib/contract/dashboard";
+import type { DashboardData, DashboardRangeInput, ExportGoodsRow } from "@/lib/contract/dashboard";
 
-export type { DashboardData, WeeklyReport, ExportGoodsRow } from "@/lib/contract/dashboard";
+export type {
+  DashboardData,
+  DashboardProfit,
+  DashboardRange,
+  DashboardRangeInput,
+  DashboardRangePreset,
+  ExportGoodsRow,
+} from "@/lib/contract/dashboard";
 
-export async function getDashboardDataAction(): Promise<DashboardData> {
-  return invoke<DashboardData>(Channel.dashboardOverview);
+export async function getDashboardDataAction(
+  range?: DashboardRangeInput
+): Promise<DashboardData> {
+  return invoke<DashboardData>(Channel.dashboardOverview, range);
 }
 
-// P1-F：经营周报
-export async function getWeeklyReport(): Promise<WeeklyReport> {
-  return invoke<WeeklyReport>(Channel.dashboardWeeklyReport);
-}
-
-// P1-F：导出商品销售汇总
-export async function getExportGoodsSummary(days = 7): Promise<ExportGoodsRow[]> {
-  return invoke<ExportGoodsRow[]>(Channel.dashboardExportGoods, { days });
+// P1-F：导出商品销售汇总（按所选时间范围）
+export async function getExportGoodsSummary(
+  range?: DashboardRangeInput
+): Promise<ExportGoodsRow[]> {
+  return invoke<ExportGoodsRow[]>(Channel.dashboardExportGoods, range);
 }

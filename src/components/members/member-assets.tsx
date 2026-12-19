@@ -2,13 +2,12 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { motion } from "motion/react";
-import { Check, CreditCard, Wallet, X } from "lucide-react";
+import { Check, Copy, CreditCard, Ticket, Wallet, X } from "lucide-react";
 import { springDefault } from "@/lib/design/motion";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -199,6 +198,89 @@ export function MemberAssets({ member }: { member: MemberDetail }) {
           </motion.div>
         ))}
       </div>
+
+      {/* 优惠券：可用 / 已用 / 已过期或作废 */}
+      <MemberCoupons coupons={member.coupons} />
+    </div>
+  );
+}
+
+function MemberCoupons({ coupons }: { coupons: MemberDetail["coupons"] }) {
+  const groups = [
+    {
+      key: "AVAILABLE",
+      label: "可用",
+      list: coupons.filter((c) => c.status === "AVAILABLE"),
+    },
+    {
+      key: "USED",
+      label: "已用",
+      list: coupons.filter((c) => c.status === "USED"),
+    },
+    {
+      key: "ENDED",
+      label: "已过期 / 已作废",
+      list: coupons.filter((c) => c.status === "EXPIRED" || c.status === "CANCELLED"),
+    },
+  ];
+  if (coupons.length === 0) {
+    return (
+      <div className="rounded-xl border border-border/60 bg-card p-4 text-caption text-muted-foreground">
+        该会员暂无优惠券。
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-xl border border-border/60 bg-card p-4">
+      <div className="mb-2 flex items-center gap-1.5 text-label text-muted-foreground">
+        <Ticket className="h-3.5 w-3.5" />
+        优惠券
+      </div>
+      <div className="space-y-3">
+        {groups.map((group) =>
+          group.list.length === 0 ? null : (
+            <div key={group.key}>
+              <div className="mb-1.5 text-caption text-muted-foreground">
+                {group.label}（{group.list.length}）
+              </div>
+              <div className="space-y-1">
+                {group.list.map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex items-center justify-between gap-2 rounded-lg bg-secondary/50 px-3 py-1.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-body">
+                        {c.templateName} ·{" "}
+                        {c.type === "FIXED_AMOUNT"
+                          ? `减 ¥${c.value.toFixed(2)}`
+                          : `${(c.value / 10).toFixed(1).replace(/\.0$/, "")}折`}
+                        {c.threshold > 0 ? `（满 ¥${c.threshold.toFixed(0)}）` : ""}
+                      </div>
+                      <div className="tabular text-[11px] text-muted-foreground">
+                        券码 {c.code} · 有效期至 {new Date(c.expiresAt).toLocaleDateString("zh-CN")}
+                      </div>
+                    </div>
+                    {c.status === "AVAILABLE" ? (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(c.code);
+                          toast.success(`已复制券码 ${c.code}`);
+                        }}
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        复制
+                      </Button>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )
+        )}
+      </div>
     </div>
   );
 }
@@ -252,12 +334,11 @@ function StorageDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm">
+      <DialogContent size="sm">
         <DialogHeader>
-          <DialogTitle>储值 · {memberName}</DialogTitle>
-          <DialogDescription>
-            单笔充值本金决定会员等级，有效期内充值顺延到期日
-          </DialogDescription>
+          <DialogTitle hint="单笔充值本金决定会员等级；有效期内充值会顺延到期日">
+            储值 · {memberName}
+          </DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div>
@@ -375,12 +456,9 @@ function RefundCardDialog({
         onOpenChange(v);
       }}
     >
-      <DialogContent className="max-w-sm">
+      <DialogContent size="sm">
         <DialogHeader>
-          <DialogTitle>退卡结算</DialogTitle>
-          <DialogDescription>
-            退卡后余额清零、会员等级注销，操作将记入审计日志
-          </DialogDescription>
+          <DialogTitle hint="退卡后余额清零、会员等级注销，操作不可撤销">退卡结算</DialogTitle>
         </DialogHeader>
         {error ? (
           <p className="text-caption text-destructive">{error}</p>

@@ -1,5 +1,38 @@
 // 经营看板模块契约：渲染进程 wrapper 与主进程 handler 共享的纯类型（仅类型，编译期擦除）
-// 形状与 src/lib/dashboard.ts 中的各返回类型保持一致（字段手动展开，无 zod / runtime 依赖）。
+// 渲染进程与主进程共用，避免类型漂移。
+
+// 时间范围预设：自然周期（整月/整季/整年）；month 为任意指定自然月；custom 为自定义起止日期
+export type DashboardRangePreset =
+  | "thisMonth"
+  | "lastMonth"
+  | "thisQuarter"
+  | "thisYear"
+  | "month"
+  | "custom";
+
+// 看板查询时间范围（渲染进程传入主进程）
+export type DashboardRangeInput = {
+  preset: DashboardRangePreset;
+  /** 指定月份 yyyy-MM（preset=month 时必填） */
+  month?: string;
+  /** 自定义开始日期 yyyy-MM-dd（preset=custom 时必填） */
+  start?: string;
+  /** 自定义结束日期 yyyy-MM-dd（preset=custom 时必填，含当天） */
+  end?: string;
+};
+
+// 趋势图统计粒度：按日 / 按周（自然周）/ 按月（自然月）
+export type TrendGranularity = "day" | "week" | "month";
+
+// 主进程解析后的时间范围（供前端展示）
+export type DashboardRange = {
+  preset: DashboardRangePreset;
+  label: string; // 本月 / 上月 / 本季度 / 本年 / 2026年11月 / 自定义区间
+  periodLabel: string; // 2026年12月 / 2026年第4季度 / 2026年 / 自定义区间
+  startLabel: string; // yyyy-MM-dd
+  endLabel: string; // yyyy-MM-dd
+  days: number; // 覆盖自然日数
+};
 
 export type TodayOverview = {
   todayRevenue: number; // 今日营收（元）
@@ -49,27 +82,16 @@ export type CommissionSummary = {
   commission: number; // 提成合计（元）
 };
 
-// P1-F：经营周报（近 7 天）
-export type WeeklyReport = {
-  startLabel: string;
-  endLabel: string;
+// 利润指标（口径与财务报表一致）
+export type DashboardProfit = {
   revenue: number;
-  orderCount: number;
-  orderTotal: number;
-  serviceOrderCount: number;
-  avgOrderValue: number;
-  mix: RevenueMixPoint[];
-  topServices: SalesRankItem[];
-  topProducts: SalesRankItem[];
-  newMembers: number;
-  storageTotal: number;
-  stockWarningCount: number;
-  expiryWarningCount: number;
-  commissionTotal: number;
   productCost: number;
+  costEstimated: boolean;
   expense: number;
   profit: number;
-  costEstimated: boolean;
+  avgOrderValue: number;
+  grossMargin: number; // 0-1
+  orderCount: number; // 含服务条目的订单数（客单价分母）
 };
 
 // P1-F：导出商品销售汇总行
@@ -83,16 +105,21 @@ export type ExportGoodsRow = {
 };
 
 export type DashboardData = {
+  range: DashboardRange;
   overview: TodayOverview;
-  revenueTrend7: TrendPoint[];
-  revenueTrend30: TrendPoint[];
+  profit: DashboardProfit;
+  revenueTrend: TrendPoint[];
+  trendGranularity: TrendGranularity;
   revenueMix: RevenueMixPoint[];
   memberLevels: LevelStat[];
-  monthlyNewMembers: number;
+  newMembers: number; // 所选区间新增会员数
+  storageTotal: number; // 所选区间储值总额（元）
+  orderCount: number; // 所选区间有效订单数（未全额退款）
   topStored: TopStorageMember[];
   serviceRanking: SalesRankItem[];
   productRanking: SalesRankItem[];
   stockWarnings: StockWarningItem[];
   packageRates: PackageRedemptionStat[];
   commission: CommissionSummary[];
+  commissionTotal: number; // 所选区间提成合计（元）
 };

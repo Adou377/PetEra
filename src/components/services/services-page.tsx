@@ -15,6 +15,7 @@ import {
 } from "@/components/layout/list-page";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { Th, Td } from "@/components/ui/table";
 import {
   listServices,
   listServiceCategories,
@@ -240,14 +241,3 @@ export function ServicesPage() {
   );
 }
 
-function Th({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return (
-    <th className={cn("px-4 py-2.5 text-label font-medium text-muted-foreground", className)}>
-      {children}
-    </th>
-  );
-}
-
-function Td({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return <td className={cn("px-4 py-3 text-body", className)}>{children}</td>;
-}

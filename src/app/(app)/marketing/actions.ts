@@ -8,6 +8,7 @@ import type {
   IssueCouponInput,
   IssueCouponResult,
   ClaimCouponInput,
+  CouponView,
   ListCouponsInput,
   ListCouponsResult,
   PreviewCouponInput,
@@ -59,4 +60,20 @@ export async function previewCoupon(
   input: PreviewCouponInput
 ): Promise<PreviewCouponResult> {
   return invoke<PreviewCouponResult>(Channel.marketingPreviewCoupon, input);
+}
+
+// 作废券（AVAILABLE → CANCELLED）
+export async function cancelCoupon(couponId: string): Promise<ActionResult> {
+  return invoke<ActionResult>(Channel.marketingCancelCoupon, { couponId });
+}
+
+// 会员持券（收银台选会员后展示可用券）
+export async function memberCoupons(
+  memberId: string,
+  includeUnavailable = false
+): Promise<CouponView[]> {
+  return invoke<CouponView[]>(Channel.marketingMemberCoupons, {
+    memberId,
+    includeUnavailable,
+  });
 }

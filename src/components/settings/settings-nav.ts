@@ -7,7 +7,6 @@ export const SETTINGS_SECTION_IDS = [
   "member-rules",
   "member-levels",
   "staff",
-  "audit",
   "storage",
 ] as const;
 
@@ -21,10 +20,7 @@ export type SettingsNavItem = {
 };
 
 /**
- * 7 个子页平铺为单一列表：
- * - 数量在 7 个以内，一次扫描即可看完，分组标题反而打断阅读
- * - 现有「门店 / 会员 / 员工 / 数据」的归组牵强（审计日志不属于员工，备份单独成组只剩 1 项）
- * - 顺序按日常使用频率排列，而不是按概念分类
+ * 6 个子页平铺为单一列表，顺序按日常使用频率排列。
  */
 export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
   {
@@ -35,7 +31,7 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
   {
     id: "cashier",
     label: "收银与提醒",
-    description: "收银台的店员操作权限、启动提醒与寄养默认押金。",
+    description: "启动提醒与寄养默认押金。",
   },
   {
     id: "member-rules",
@@ -49,13 +45,8 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
   },
   {
     id: "staff",
-    label: "员工与权限",
-    description: "员工账号的创建、启停与各模块权限点。",
-  },
-  {
-    id: "audit",
-    label: "审计日志",
-    description: "关键写操作的留痕记录，用于事后追溯。",
+    label: "员工名册",
+    description: "员工档案与岗位信息，用于开单选人、预约/寄养指派与提成统计；不创建登录账号。",
   },
   {
     id: "storage",

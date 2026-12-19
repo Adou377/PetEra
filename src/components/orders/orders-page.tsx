@@ -6,7 +6,7 @@ import { Download, Search, Undo2, ReceiptText, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -22,12 +22,14 @@ import {
 } from "@/components/layout/list-page";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { Th, Td } from "@/components/ui/table";
 import { ordersToCsv, downloadCsv, nowStamp, fmtDateTime } from "@/lib/export-csv";
 import {
   listOrders,
   getOrderDetail,
   getOrderReceipt,
   refundOrder,
+  cancelPendingOrder,
 } from "@/app/(app)/orders/actions";
 import type { OrderView, OrderDetailView, OrderReceipt } from "@/app/(app)/orders/actions";
 import { ReceiptDialog } from "./receipt-dialog";
@@ -443,6 +445,35 @@ function OrderDetailSheet({
                 </div>
               </div>
 
+              {/* 待结算订单：取消（PENDING → CANCELLED，无库存 / 资金副作用） */}
+              {detail.status === "PENDING" && (
+                <div className="rounded-xl border border-warning/30 bg-warning/5 p-4">
+                  <div className="text-body font-medium">待结算订单</div>
+                  <p className="mt-1 text-caption text-muted-foreground">
+                    该订单尚未收款。可在收银台取单结算，或在此取消；取消后订单标记为「已取消」，不产生库存与资金副作用。
+                  </p>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    className="mt-3"
+                    onClick={async () => {
+                      if (!window.confirm(`确认取消待结算单 ${detail.orderNo}？取消后不可恢复。`)) return;
+                      const r = await cancelPendingOrder(detail.id);
+                      if (r.ok) {
+                        toast.success("待结算单已取消");
+                        onRefunded();
+                        onOpenChange(false);
+                      } else {
+                        toast.error(r.error);
+                      }
+                    }}
+                  >
+                    <X className="h-4 w-4" />
+                    取消待结算单
+                  </Button>
+                </div>
+              )}
+
               {/* 退款区 */}
               {detail.status === "PAID" && (
                 <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4">
@@ -519,12 +550,11 @@ function RefundDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm">
+      <DialogContent size="sm">
         <DialogHeader>
-          <DialogTitle>退款 · {detail.orderNo}</DialogTitle>
-          <DialogDescription>
-            实付 ¥{maxYuan.toFixed(2)}。全额退款将订单标记为已退款
-          </DialogDescription>
+          <DialogTitle hint="全额退款会把订单标记为已退款；余额支付的部分按退款比例退回储值余额">
+            退款 · {detail.orderNo}
+          </DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div>
@@ -542,7 +572,7 @@ function RefundDialog({
               className="tabular"
             />
             <p className="mt-1 text-caption text-muted-foreground">
-              余额支付的金额将退回会员储值余额
+              本单实付 ¥{maxYuan.toFixed(2)}；余额支付的部分按退款比例退回储值余额
             </p>
           </div>
           <div className="flex justify-end gap-2 pt-1">
@@ -592,14 +622,3 @@ function formatTime(iso: string) {
   });
 }
 
-function Th({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return (
-    <th className={cn("px-4 py-2.5 text-label font-medium text-muted-foreground", className)}>
-      {children}
-    </th>
-  );
-}
-
-function Td({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return <td className={cn("px-4 py-3 text-body", className)}>{children}</td>;
-}

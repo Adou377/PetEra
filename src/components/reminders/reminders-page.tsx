@@ -38,7 +38,6 @@ import type {
   ReminderType,
   ReminderStatus,
 } from "@/app/(app)/reminders/actions";
-import { useAuth } from "@/providers/auth-provider";
 import { useBackend } from "@/lib/ipc/use-backend";
 
 const TYPE_META: Record<
@@ -101,8 +100,6 @@ function jumpTarget(r: ReminderView): { href: string; label: string } | null {
 }
 
 export function RemindersPage() {
-  const { user } = useAuth();
-  const isBoss = user?.role === "BOSS";
   const [filter, setFilter] = useState<ReminderStatus | "ALL">("PENDING");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = usePageSize();
@@ -177,12 +174,10 @@ export function RemindersPage() {
             </TabsList>
           </Tabs>
 
-          {isBoss && (
-            <Button variant="outline" onClick={handleScan} disabled={scanning}>
-              <RefreshCw className={scanning ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-              {scanning ? "扫描中…" : "立即扫描"}
-            </Button>
-          )}
+          <Button variant="outline" onClick={handleScan} disabled={scanning}>
+            <RefreshCw className={scanning ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+            {scanning ? "扫描中…" : "立即扫描"}
+          </Button>
         </ListPageToolbar>
       </ListPageHeader>
 

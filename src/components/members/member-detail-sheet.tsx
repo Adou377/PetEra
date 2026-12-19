@@ -32,6 +32,19 @@ export type MemberDetail = {
   createdAt: string;
   pets: PetDetail[];
   balanceLogs: BalanceLogDetail[];
+  coupons: MemberCouponDetail[];
+};
+
+export type MemberCouponDetail = {
+  id: string;
+  code: string;
+  templateName: string;
+  type: "FIXED_AMOUNT" | "DISCOUNT";
+  threshold: number;
+  value: number;
+  status: "AVAILABLE" | "USED" | "EXPIRED" | "CANCELLED";
+  expiresAt: string;
+  usedAt: string | null;
 };
 
 export type PetDetail = {
@@ -127,6 +140,11 @@ export function MemberDetailSheet() {
           balanceLogs: data.balanceLogs.map((l) => ({
             ...l,
             createdAt: l.createdAt.toISOString(),
+          })),
+          coupons: data.coupons.map((c) => ({
+            ...c,
+            expiresAt: c.expiresAt.toISOString(),
+            usedAt: c.usedAt?.toISOString() ?? null,
           })),
         });
         setLoadedId(memberId);

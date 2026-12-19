@@ -23,7 +23,7 @@ const addExpenseSchema = z.object({
   remark: z.string().max(200).optional(),
 });
 
-export async function addExpense(args: AddExpenseInput, ctx: Ctx): Promise<AddExpenseResult> {
+export async function addExpense(args: AddExpenseInput, _ctx: Ctx): Promise<AddExpenseResult> {
   const parsed = addExpenseSchema.safeParse(args);
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "参数错误" };
@@ -37,7 +37,7 @@ export async function addExpense(args: AddExpenseInput, ctx: Ctx): Promise<AddEx
         amount: toYuan(toCents(d.amount)),
         occurredAt: d.occurredAt ? new Date(d.occurredAt) : new Date(),
         remark: d.remark || undefined,
-        staffId: ctx.userId,
+        staffId: undefined,
       },
     });
     return { id: exp.id };
@@ -75,7 +75,7 @@ export async function listExpenses(
   ]);
   const staffIds = [...new Set(expenses.map((e) => e.staffId).filter(Boolean))] as string[];
   const staffs = staffIds.length
-    ? await prisma.user.findMany({ where: { id: { in: staffIds } }, select: { id: true, name: true } })
+    ? await prisma.staff.findMany({ where: { id: { in: staffIds } }, select: { id: true, name: true } })
     : [];
   const nameById = new Map(staffs.map((u) => [u.id, u.name]));
 

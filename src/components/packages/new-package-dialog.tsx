@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { Check, Plus, X, Scissors, Boxes } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -51,7 +51,7 @@ export function NewPackageDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent size="lg">
         {open && (
           <PackageForm
             formData={formData}
@@ -134,8 +134,9 @@ function PackageForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>新建套餐</DialogTitle>
-        <DialogDescription>定义次卡或组合套餐，售出后自动挂到会员名下</DialogDescription>
+        <DialogTitle hint="定义次卡或组合套餐；售出后自动挂到会员名下，在收银台核销">
+          新建套餐
+        </DialogTitle>
       </DialogHeader>
 
       <div className="space-y-4">

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { isValidAccount } from "@/lib/account";
+import { ForgotPasswordDialog } from "@/components/auth/forgot-password-dialog";
 
 // 两个面板同格叠放，隐藏面板由 globals.css 中的 [data-login-panels] 规则保持参与布局
 const panelClassName =
@@ -40,6 +41,7 @@ export function LoginForm() {
   const [regPassword, setRegPassword] = useState("");
   const [pending, setPending] = useState(false);
   const [fieldError, setFieldError] = useState<FieldError | null>(null);
+  const [forgotOpen, setForgotOpen] = useState(false);
 
   // 面板自然高度：容器高度跟随当前 Tab，切换时用 CSS 过渡平滑变化，不预留空白
   const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
@@ -191,6 +193,17 @@ export function LoginForm() {
                 autoComplete="current-password"
               />
             </div>
+            {hasAccounts === true && (
+              <div className="-mt-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setForgotOpen(true)}
+                  className="text-xs text-primary transition-colors hover:underline"
+                >
+                  忘记密码？
+                </button>
+              </div>
+            )}
             <Button type="submit" className="w-full" disabled={pending}>
               <LogIn className="h-4 w-4" />
               {pending ? "登录中…" : "登录"}
@@ -209,13 +222,13 @@ export function LoginForm() {
               <p className="text-xs text-muted-foreground">
                 首次注册将创建老板账号，并完成门店初始化
                 <br />
-                店员账号请在登录后由老板在“设置 → 员工账号”中创建
+                系统只有老板一个登录账号，员工请在“设置 → 员工名册”中维护
               </p>
             ) : hasAccounts === true ? (
               <p className="text-xs text-muted-foreground">
                 门店已初始化，注册通道已关闭。
                 <br />
-                如需新增账号，请由老板登录后在“设置 → 员工账号”中创建。
+                忘记密码可在登录页点击「忘记密码」重置。
               </p>
             ) : null}
             <div>
@@ -288,6 +301,12 @@ export function LoginForm() {
           </form>
         </TabsContent>
       </div>
+
+      <ForgotPasswordDialog
+        open={forgotOpen}
+        onOpenChange={setForgotOpen}
+        defaultAccount={username}
+      />
     </Tabs>
   );
 }

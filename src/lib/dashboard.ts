@@ -2,6 +2,24 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import { getLevelByKey, resolveLevels } from "@/lib/member-level";
+import type {
+  CommissionSummary,
+  DashboardData,
+  DashboardProfit,
+  DashboardRange,
+  DashboardRangeInput,
+  DashboardRangePreset,
+  ExportGoodsRow,
+  LevelStat,
+  PackageRedemptionStat,
+  RevenueMixPoint,
+  SalesRankItem,
+  StockWarningItem,
+  TodayOverview,
+  TopStorageMember,
+  TrendGranularity,
+  TrendPoint,
+} from "@/lib/contract/dashboard";
 
 // 经营数据看板聚合（设计文档 §3.8）
 // 全部在 JS 侧聚合（Decimal → Number），金额输出为元（number）
@@ -19,27 +37,181 @@ function dateKey(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-// 近 n 个自然日数组（含今天）
-function recentDays(n: number): Date[] {
-  const days: Date[] = [];
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+// ============ 时间范围解析（自然周期：本月/上月/本季度/本年/指定月份/自定义） ============
+
+// 自定义区间最长跨度（自然日）
+const MAX_CUSTOM_DAYS = 366;
+
+function isRangePreset(value: unknown): value is DashboardRangePreset {
+  return (
+    value === "thisMonth" ||
+    value === "lastMonth" ||
+    value === "thisQuarter" ||
+    value === "thisYear" ||
+    value === "month" ||
+    value === "custom"
+  );
+}
+
+// 解析 yyyy-MM-dd 为本地自然日 0 点；非法日期返回 null
+function parseDateLabel(value: string | undefined): Date | null {
+  if (!value) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]) - 1;
+  const d = Number(m[3]);
+  const date = new Date(y, mo, d);
+  if (date.getFullYear() !== y || date.getMonth() !== mo || date.getDate() !== d) return null;
+  return date;
+}
+
+// 解析 yyyy-MM；非法月份返回 null
+function parseMonthLabel(value: string | undefined): { y: number; m0: number } | null {
+  if (!value) return null;
+  const m = /^(\d{4})-(\d{2})$/.exec(value);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const m0 = Number(m[2]) - 1;
+  if (m0 < 0 || m0 > 11) return null;
+  return { y, m0 };
+}
+
+// 自然月信息：start 含、end 不含（次月 1 日 0 点）、lastDay 为当月最后一天
+function monthMeta(y: number, m0: number) {
+  const start = new Date(y, m0, 1);
+  const end = new Date(y, m0 + 1, 1);
+  const lastDay = new Date(y, m0 + 1, 0);
+  const days = lastDay.getDate();
+  return { start, end, lastDay, days, periodLabel: `${y}年${m0 + 1}月` };
+}
+
+export function resolveDashboardRange(input?: DashboardRangeInput): {
+  start: Date; // 含（自然日 0 点）
+  end: Date; // 不含（结束日次日 0 点）
+  range: DashboardRange;
+} {
+  const rawPreset = input?.preset;
+  const preset: DashboardRangePreset = isRangePreset(rawPreset) ? rawPreset : "thisMonth";
   const today = dayStart(new Date());
-  for (let i = n - 1; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - i);
-    days.push(d);
+
+  if (preset === "custom") {
+    const start = parseDateLabel(input?.start);
+    const endDay = parseDateLabel(input?.end);
+    if (!start || !endDay) throw new Error("请选择完整的开始和结束日期");
+    if (start.getTime() > endDay.getTime()) throw new Error("开始日期不能晚于结束日期");
+    const days = Math.round((endDay.getTime() - start.getTime()) / 86400000) + 1;
+    if (days > MAX_CUSTOM_DAYS) throw new Error(`自定义区间最长支持 ${MAX_CUSTOM_DAYS} 天`);
+    const end = new Date(endDay);
+    end.setDate(end.getDate() + 1);
+    return {
+      start,
+      end,
+      range: {
+        preset,
+        label: "自定义区间",
+        periodLabel: "自定义区间",
+        startLabel: dateKey(start),
+        endLabel: dateKey(endDay),
+        days,
+      },
+    };
   }
-  return days;
+
+  if (preset === "month") {
+    const parsed = parseMonthLabel(input?.month);
+    if (!parsed) throw new Error("请选择要查看的月份");
+    const m = monthMeta(parsed.y, parsed.m0);
+    return {
+      start: m.start,
+      end: m.end,
+      range: {
+        preset,
+        label: m.periodLabel,
+        periodLabel: m.periodLabel,
+        startLabel: dateKey(m.start),
+        endLabel: dateKey(m.lastDay),
+        days: m.days,
+      },
+    };
+  }
+
+  if (preset === "thisMonth" || preset === "lastMonth") {
+    const anchor =
+      preset === "lastMonth"
+        ? new Date(today.getFullYear(), today.getMonth() - 1, 1)
+        : today;
+    const m = monthMeta(anchor.getFullYear(), anchor.getMonth());
+    return {
+      start: m.start,
+      end: m.end,
+      range: {
+        preset,
+        label: preset === "thisMonth" ? "本月" : "上月",
+        periodLabel: m.periodLabel,
+        startLabel: dateKey(m.start),
+        endLabel: dateKey(m.lastDay),
+        days: m.days,
+      },
+    };
+  }
+
+  if (preset === "thisQuarter") {
+    const y = today.getFullYear();
+    const q = Math.floor(today.getMonth() / 3);
+    const start = new Date(y, q * 3, 1);
+    const end = new Date(y, q * 3 + 3, 1);
+    const lastDay = new Date(y, q * 3 + 3, 0);
+    const days = Math.round((end.getTime() - start.getTime()) / 86400000);
+    return {
+      start,
+      end,
+      range: {
+        preset,
+        label: "本季度",
+        periodLabel: `${y}年第${q + 1}季度`,
+        startLabel: dateKey(start),
+        endLabel: dateKey(lastDay),
+        days,
+      },
+    };
+  }
+
+  // thisYear
+  const y = today.getFullYear();
+  const start = new Date(y, 0, 1);
+  const end = new Date(y + 1, 0, 1);
+  const lastDay = new Date(y, 11, 31);
+  const days = Math.round((end.getTime() - start.getTime()) / 86400000);
+  return {
+    start,
+    end,
+    range: {
+      preset: "thisYear",
+      label: "本年",
+      periodLabel: `${y}年`,
+      startLabel: dateKey(start),
+      endLabel: dateKey(lastDay),
+      days,
+    },
+  };
+}
+
+// 趋势图粒度：月类按日、季度按自然周、年度按自然月；自定义按跨度自动选择
+export function trendGranularityFor(preset: DashboardRangePreset, days: number): TrendGranularity {
+  if (preset === "thisMonth" || preset === "lastMonth" || preset === "month") return "day";
+  if (preset === "thisQuarter") return "week";
+  if (preset === "thisYear") return "month";
+  if (days <= 31) return "day";
+  if (days <= 180) return "week";
+  return "month";
 }
 
 // ============ 实时概览 ============
-
-export type TodayOverview = {
-  todayRevenue: number; // 今日营收（元）
-  todayOrders: number; // 今日客流量（含服务条目的订单数）
-  boardingOccupancy: number; // 寄养占用率 0-100
-  stockWarning: number; // 库存预警商品数
-  expiryWarning: number; // P1-B：临期/过期商品数（任一批次 ≤90 天或已过期）
-};
 
 export async function getTodayOverview(): Promise<TodayOverview> {
   const start = dayStart(new Date());
@@ -87,73 +259,90 @@ export async function getTodayOverview(): Promise<TodayOverview> {
   return { todayRevenue, todayOrders, boardingOccupancy, stockWarning, expiryWarning };
 }
 
-// ============ 趋势 ============
+// ============ 趋势（按区间长度自动选择日/周/月粒度） ============
 
-export type TrendPoint = { label: string; value: number };
+type TrendOrder = { createdAt: Date; amount: number };
 
-export async function getRevenueTrend(days: number): Promise<TrendPoint[]> {
-  const start = dayStart(new Date());
-  start.setDate(start.getDate() - (days - 1));
-  const end = new Date(start.getTime() + days * 86400000);
+function buildRevenueTrend(
+  orders: TrendOrder[],
+  start: Date,
+  end: Date,
+  granularity: TrendGranularity
+): TrendPoint[] {
+  if (end.getTime() <= start.getTime()) return [];
 
-  const orders = await prisma.order.findMany({
-    where: { status: "PAID", createdAt: { gte: start, lt: end } },
-    select: { actualAmount: true, createdAt: true },
-  });
-
-  const buckets = new Map<string, number>();
-  for (const d of recentDays(days)) {
-    buckets.set(dateKey(d), 0);
-  }
-  for (const o of orders) {
-    const key = dateKey(o.createdAt);
-    if (buckets.has(key)) {
-      buckets.set(key, buckets.get(key)! + Number(o.actualAmount));
+  // 按日
+  if (granularity === "day") {
+    const keys: string[] = [];
+    const labels: string[] = [];
+    const sums = new Map<string, number>();
+    const days = Math.round((end.getTime() - start.getTime()) / 86400000);
+    for (let i = 0; i < days; i++) {
+      const d = new Date(start);
+      d.setDate(d.getDate() + i);
+      const k = dateKey(d);
+      keys.push(k);
+      labels.push(`${d.getMonth() + 1}/${d.getDate()}`);
+      sums.set(k, 0);
     }
+    for (const o of orders) {
+      const k = dateKey(o.createdAt);
+      if (sums.has(k)) sums.set(k, sums.get(k)! + o.amount);
+    }
+    return keys.map((k, i) => ({ label: labels[i], value: Math.round(sums.get(k) ?? 0) }));
   }
 
-  return recentDays(days).map((d) => ({
-    label: `${d.getMonth() + 1}/${d.getDate()}`,
-    value: Math.round(buckets.get(dateKey(d)) ?? 0),
+  // 按周（自然周：周一至周日，首尾按区间裁剪）
+  if (granularity === "week") {
+    const buckets: { start: number; end: number; label: string; sum: number }[] = [];
+    let cursor = new Date(start);
+    while (cursor.getTime() < end.getTime()) {
+      const dow = (cursor.getDay() + 6) % 7; // 周一 = 0
+      const nextMonday = new Date(cursor);
+      nextMonday.setDate(nextMonday.getDate() + (7 - dow));
+      const bucketEnd = nextMonday.getTime() < end.getTime() ? nextMonday : end;
+      buckets.push({
+        start: cursor.getTime(),
+        end: bucketEnd.getTime(),
+        label: `${cursor.getMonth() + 1}/${cursor.getDate()}`,
+        sum: 0,
+      });
+      cursor = new Date(bucketEnd);
+    }
+    for (const o of orders) {
+      const t = o.createdAt.getTime();
+      const b = buckets.find((x) => t >= x.start && t < x.end);
+      if (b) b.sum += o.amount;
+    }
+    return buckets.map((b) => ({ label: b.label, value: Math.round(b.sum) }));
+  }
+
+  // 按月（自然月）
+  const months: { key: string; y: number; m: number; sum: number }[] = [];
+  const cursor = new Date(start.getFullYear(), start.getMonth(), 1);
+  const lastDay = new Date(end.getTime() - 1);
+  while (cursor.getTime() <= lastDay.getTime()) {
+    months.push({
+      key: `${cursor.getFullYear()}-${cursor.getMonth()}`,
+      y: cursor.getFullYear(),
+      m: cursor.getMonth() + 1,
+      sum: 0,
+    });
+    cursor.setMonth(cursor.getMonth() + 1);
+  }
+  const byKey = new Map(months.map((m) => [m.key, m]));
+  for (const o of orders) {
+    const b = byKey.get(`${o.createdAt.getFullYear()}-${o.createdAt.getMonth()}`);
+    if (b) b.sum += o.amount;
+  }
+  const crossYear = months.length > 1 && months[0].y !== months[months.length - 1].y;
+  return months.map((m) => ({
+    label: crossYear ? `${String(m.y).slice(2)}/${m.m}` : `${m.m}月`,
+    value: Math.round(m.sum),
   }));
 }
 
-// ============ 收入占比（服务/商品/寄养） ============
-
-export type RevenueMix = { label: string; value: number }[];
-
-export async function getRevenueMix(days: number): Promise<RevenueMix> {
-  const start = dayStart(new Date());
-  start.setDate(start.getDate() - (days - 1));
-
-  const orderItems = await prisma.orderItem.findMany({
-    where: { order: { status: "PAID", createdAt: { gte: start } } },
-    select: { kind: true, subtotal: true },
-  });
-
-  const totals = {
-    服务: 0,
-    商品: 0,
-    寄养: 0,
-    套餐: 0,
-  };
-  for (const item of orderItems) {
-    const v = Number(item.subtotal);
-    if (item.kind === "SERVICE") totals.服务 += v;
-    else if (item.kind === "PRODUCT") totals.商品 += v;
-    else if (item.kind === "BOARDING_FEE") totals.寄养 += v;
-    else if (item.kind === "PACKAGE") totals.套餐 += v;
-    // PACKAGE_REDEMPTION 核销不计费（subtotal 为 0），自然忽略
-  }
-
-  return Object.entries(totals)
-    .map(([label, value]) => ({ label, value: Math.round(value * 100) / 100 }))
-    .filter((x) => x.value > 0);
-}
-
 // ============ 会员分析 ============
-
-export type LevelStat = { label: string; count: number };
 
 export async function getMemberLevelStats(): Promise<LevelStat[]> {
   const [members, settings] = await Promise.all([
@@ -172,19 +361,7 @@ export async function getMemberLevelStats(): Promise<LevelStat[]> {
     .map((label) => ({ label, count: buckets.get(label)! }));
 }
 
-export async function getMonthlyNewMembers(): Promise<number> {
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  return prisma.member.count({ where: { createdAt: { gte: monthStart } } });
-}
-
 // 储值金额 Top10 会员（按储值充值流水聚合，金额为分）
-export type TopStorageMember = {
-  name: string;
-  phone: string;
-  total: number; // 累计储值本金（元）
-};
-
 export async function getTopStoredMembers(limit = 10): Promise<TopStorageMember[]> {
   const logs = await prisma.balanceLog.findMany({
     where: { type: "RECHARGE" },
@@ -210,18 +387,19 @@ export async function getTopStoredMembers(limit = 10): Promise<TopStorageMember[
     .slice(0, limit);
 }
 
-// ============ 商品/服务排行 ============
+// ============ 商品/服务排行（按所选时间范围） ============
 
-export type SalesRankItem = {
-  id: string;
-  name: string;
-  quantity: number;
-};
-
-export async function getServiceRanking(limit = 5): Promise<SalesRankItem[]> {
+export async function getServiceRanking(
+  start: Date,
+  end: Date,
+  limit = 5
+): Promise<SalesRankItem[]> {
   const grouped = await prisma.orderItem.groupBy({
     by: ["serviceId"],
-    where: { serviceId: { not: null }, order: { status: "PAID" } },
+    where: {
+      serviceId: { not: null },
+      order: { status: "PAID", createdAt: { gte: start, lt: end } },
+    },
     _sum: { quantity: true },
     orderBy: { _sum: { quantity: "desc" } },
     take: limit,
@@ -239,10 +417,17 @@ export async function getServiceRanking(limit = 5): Promise<SalesRankItem[]> {
   }));
 }
 
-export async function getProductRanking(limit = 5): Promise<SalesRankItem[]> {
+export async function getProductRanking(
+  start: Date,
+  end: Date,
+  limit = 5
+): Promise<SalesRankItem[]> {
   const grouped = await prisma.orderItem.groupBy({
     by: ["productId"],
-    where: { productId: { not: null }, order: { status: "PAID" } },
+    where: {
+      productId: { not: null },
+      order: { status: "PAID", createdAt: { gte: start, lt: end } },
+    },
     _sum: { quantity: true },
     orderBy: { _sum: { quantity: "desc" } },
     take: limit,
@@ -259,13 +444,6 @@ export async function getProductRanking(limit = 5): Promise<SalesRankItem[]> {
     quantity: g._sum.quantity ?? 0,
   }));
 }
-
-export type StockWarningItem = {
-  id: string;
-  name: string;
-  stock: number;
-  threshold: number;
-};
 
 export async function getStockWarnings(): Promise<StockWarningItem[]> {
   const products = await prisma.product.findMany({
@@ -284,13 +462,6 @@ export async function getStockWarnings(): Promise<StockWarningItem[]> {
 }
 
 // ============ 套餐核销率 ============
-
-export type PackageRedemptionStat = {
-  name: string;
-  sold: number;
-  redeemed: number;
-  rate: number; // 0-100
-};
 
 export async function getPackageRedemptionRate(): Promise<PackageRedemptionStat[]> {
   const packageTypes = await prisma.packageType.findMany({
@@ -332,252 +503,16 @@ export async function getPackageRedemptionRate(): Promise<PackageRedemptionStat[
     });
 }
 
-// ============ 员工提成（设计文档 §3.2/§3.9） ============
+// ============ 导出商品销售汇总（按所选时间范围） ============
 
-export type CommissionSummary = {
-  staffId: string;
-  staffName: string;
-  serviceCount: number; // 服务单数
-  revenue: number; // 服务实收合计（元）
-  commission: number; // 提成合计（元）
-};
-
-// 按员工聚合已支付订单中的 SERVICE 行：
-// FIXED = commissionFixed × quantity；PERCENT = subtotal × commissionRate
-export async function getCommissionSummary(days = 30): Promise<CommissionSummary[]> {
-  const start = dayStart(new Date());
-  start.setDate(start.getDate() - (days - 1));
-
+export async function getExportGoodsSummary(input?: DashboardRangeInput): Promise<ExportGoodsRow[]> {
+  const { start, end } = resolveDashboardRange(input);
   const items = await prisma.orderItem.findMany({
     where: {
-      kind: "SERVICE",
-      serviceId: { not: null },
-      order: { status: "PAID", createdAt: { gte: start } },
+      kind: "PRODUCT",
+      productId: { not: null },
+      order: { status: "PAID", createdAt: { gte: start, lt: end } },
     },
-    select: {
-      quantity: true,
-      subtotal: true,
-      service: {
-        select: {
-          commissionType: true,
-          commissionRate: true,
-          commissionFixed: true,
-        },
-      },
-      order: { select: { staffId: true, staff: { select: { name: true } } } },
-    },
-  });
-
-  const buckets = new Map<
-    string,
-    { name: string; serviceCount: number; revenue: number; commission: number }
-  >();
-
-  for (const item of items) {
-    const staffId = item.order.staffId;
-    if (!staffId) continue;
-    const svc = item.service;
-    if (!svc) continue;
-
-    const bucket =
-      buckets.get(staffId) ?? {
-        name: item.order.staff?.name ?? "未知",
-        serviceCount: 0,
-        revenue: 0,
-        commission: 0,
-      };
-    bucket.serviceCount += item.quantity;
-    bucket.revenue += Number(item.subtotal);
-
-    if (svc.commissionType === "FIXED" && svc.commissionFixed !== null) {
-      bucket.commission += Number(svc.commissionFixed) * item.quantity;
-    } else if (svc.commissionType === "PERCENT" && svc.commissionRate !== null) {
-      bucket.commission += Number(item.subtotal) * (Number(svc.commissionRate) / 100);
-    }
-
-    buckets.set(staffId, bucket);
-  }
-
-  return [...buckets.entries()]
-    .map(([staffId, b]) => ({
-      staffId,
-      staffName: b.name,
-      serviceCount: b.serviceCount,
-      revenue: Math.round(b.revenue * 100) / 100,
-      commission: Math.round(b.commission * 100) / 100,
-    }))
-    .sort((a, b) => b.commission - a.commission);
-}
-
-// ============ P1-F：经营周报（近 7 天，按需生成不落库） ============
-
-export type WeeklyReport = {
-  startLabel: string; // yyyy-MM-dd
-  endLabel: string;
-  revenue: number; // 实收
-  orderCount: number; // 订单数（status=PAID 且未全额退款）
-  orderTotal: number; // 订单数（含已退，展示用）
-  serviceOrderCount: number; // 含服务条目的订单数
-  avgOrderValue: number; // 客单价
-  mix: RevenueMix;
-  topServices: SalesRankItem[];
-  topProducts: SalesRankItem[];
-  newMembers: number; // 新增会员数
-  storageTotal: number; // 储值总额（元）
-  stockWarningCount: number; // 库存预警商品数
-  expiryWarningCount: number; // 临期/过期商品数
-  commissionTotal: number; // 提成合计（元）
-  // P1-C：利润指标（口径同财务报表）
-  productCost: number;
-  expense: number;
-  profit: number;
-  costEstimated: boolean;
-};
-
-export async function getWeeklyReport(): Promise<WeeklyReport> {
-  const end = dayStart(new Date());
-  end.setDate(end.getDate() + 1);
-  const start = new Date(end);
-  start.setDate(start.getDate() - 7);
-  const now = dayStart(new Date());
-
-  const [paidOrders, items, newMembers, storageLogs, products, expenses, commissionItems] =
-    await Promise.all([
-      // 已支付订单（含 items，用于客单价/占比/利润成本）
-      prisma.order.findMany({
-        where: { status: "PAID", createdAt: { gte: start, lt: end } },
-        select: {
-          actualAmount: true,
-          refundedAmount: true,
-          totalAmount: true,
-          items: { select: { kind: true, quantity: true, subtotal: true, costPrice: true, product: { select: { costPrice: true } } } },
-        },
-      }),
-      prisma.orderItem.findMany({
-        where: { kind: "PRODUCT", order: { status: "PAID", createdAt: { gte: start, lt: end } } },
-        select: { quantity: true, costPrice: true, product: { select: { costPrice: true } } },
-      }),
-      prisma.member.count({ where: { createdAt: { gte: start, lt: end } } }),
-      prisma.balanceLog.findMany({
-        where: { type: "RECHARGE", createdAt: { gte: start, lt: end } },
-        select: { amount: true },
-      }),
-      prisma.product.findMany({
-        select: { stock: true, warningThreshold: true, batches: { select: { expiryDate: true } } },
-      }),
-      prisma.expense.findMany({ where: { occurredAt: { gte: start, lt: end } }, select: { amount: true } }),
-      // 提成（FIXED/PERCENT）
-      prisma.orderItem.findMany({
-        where: {
-          kind: "SERVICE",
-          serviceId: { not: null },
-          order: { status: "PAID", createdAt: { gte: start, lt: end } },
-        },
-        select: {
-          quantity: true,
-          subtotal: true,
-          service: { select: { commissionType: true, commissionRate: true, commissionFixed: true } },
-        },
-      }),
-    ]);
-
-  const validOrders = paidOrders.filter((o) => Number(o.refundedAmount) < Number(o.totalAmount));
-  const revenue = validOrders.reduce((s, o) => s + Number(o.actualAmount), 0);
-  const serviceOrderCount = validOrders.filter((o) => o.items.some((i) => i.kind === "SERVICE")).length;
-  const avgOrderValue = serviceOrderCount > 0 ? revenue / serviceOrderCount : 0;
-
-  // 收入占比
-  const mixTotals = { 服务: 0, 商品: 0, 寄养: 0, 套餐: 0 };
-  for (const o of validOrders) {
-    for (const i of o.items) {
-      const v = Number(i.subtotal);
-      if (i.kind === "SERVICE") mixTotals.服务 += v;
-      else if (i.kind === "PRODUCT") mixTotals.商品 += v;
-      else if (i.kind === "BOARDING_FEE") mixTotals.寄养 += v;
-      else if (i.kind === "PACKAGE") mixTotals.套餐 += v;
-    }
-  }
-  const mix: RevenueMix = Object.entries(mixTotals)
-    .map(([label, value]) => ({ label, value: Math.round(value * 100) / 100 }))
-    .filter((x) => x.value > 0);
-
-  // 商品成本（costPrice 快照优先；null → 当前进价估算）
-  let productCost = 0;
-  let costEstimated = false;
-  for (const it of items) {
-    let unit = it.costPrice;
-    if (unit === null) {
-      unit = it.product?.costPrice ?? null;
-      if (unit !== null) costEstimated = true;
-    }
-    if (unit !== null) productCost += Number(unit) * it.quantity;
-  }
-  const expense = expenses.reduce((s, e) => s + Number(e.amount), 0);
-  const profit = revenue - productCost - expense;
-
-  // 提成合计
-  let commissionTotal = 0;
-  for (const it of commissionItems) {
-    const svc = it.service;
-    if (!svc) continue;
-    if (svc.commissionType === "FIXED" && svc.commissionFixed !== null) {
-      commissionTotal += Number(svc.commissionFixed) * it.quantity;
-    } else if (svc.commissionType === "PERCENT" && svc.commissionRate !== null) {
-      commissionTotal += Number(it.subtotal) * (Number(svc.commissionRate) / 100);
-    }
-  }
-
-  const stockWarningCount = products.filter(
-    (p) => p.stock <= p.warningThreshold && p.warningThreshold > 0
-  ).length;
-  const nowMs = now.getTime();
-  const expiryWarningCount = products.filter((p) =>
-    p.batches.some((b) => b.expiryDate && b.expiryDate.getTime() - nowMs <= 90 * 86400000)
-  ).length;
-
-  return {
-    startLabel: start.toISOString().slice(0, 10),
-    endLabel: end.toISOString().slice(0, 10),
-    revenue: Math.round(revenue * 100) / 100,
-    orderCount: validOrders.length,
-    orderTotal: paidOrders.length,
-    serviceOrderCount,
-    avgOrderValue: Math.round(avgOrderValue * 100) / 100,
-    mix,
-    topServices: await getServiceRanking(5),
-    topProducts: await getProductRanking(5),
-    newMembers,
-    // BalanceLog.amount 为分，转元
-    storageTotal: Math.round(storageLogs.reduce((s, l) => s + l.amount, 0)) / 100,
-    stockWarningCount,
-    expiryWarningCount,
-    commissionTotal: Math.round(commissionTotal * 100) / 100,
-    productCost: Math.round(productCost * 100) / 100,
-    expense: Math.round(expense * 100) / 100,
-    profit: Math.round(profit * 100) / 100,
-    costEstimated,
-  };
-}
-
-// ============ P1-F：导出商品销售汇总（近 7 天 / 全量） ============
-
-export type ExportGoodsRow = {
-  name: string;
-  barcode: string | null;
-  quantity: number;
-  sales: number; // 金额（元）
-  cost: number; // 成本（元，快照优先/当前进价估算）
-  grossProfit: number;
-};
-
-export async function getExportGoodsSummary(days = 7): Promise<ExportGoodsRow[]> {
-  const end = dayStart(new Date());
-  end.setDate(end.getDate() + 1);
-  const start = new Date(end);
-  start.setDate(start.getDate() - days);
-
-  const items = await prisma.orderItem.findMany({
-    where: { kind: "PRODUCT", productId: { not: null }, order: { status: "PAID", createdAt: { gte: start, lt: end } } },
     select: {
       productId: true,
       quantity: true,
@@ -586,7 +521,10 @@ export async function getExportGoodsSummary(days = 7): Promise<ExportGoodsRow[]>
       product: { select: { name: true, barcode: true, costPrice: true } },
     },
   });
-  const buckets = new Map<string, { name: string; barcode: string | null; quantity: number; sales: number; cost: number }>();
+  const buckets = new Map<
+    string,
+    { name: string; barcode: string | null; quantity: number; sales: number; cost: number }
+  >();
   for (const it of items) {
     if (!it.product) continue;
     const key = it.productId!;
@@ -606,58 +544,200 @@ export async function getExportGoodsSummary(days = 7): Promise<ExportGoodsRow[]>
   return [...buckets.values()]
     .map((b) => ({
       ...b,
-      sales: Math.round(b.sales * 100) / 100,
-      cost: Math.round(b.cost * 100) / 100,
-      grossProfit: Math.round((b.sales - b.cost) * 100) / 100,
+      sales: round2(b.sales),
+      cost: round2(b.cost),
+      grossProfit: round2(b.sales - b.cost),
     }))
     .sort((a, b) => b.sales - a.sales);
 }
 
-// ============ 看板数据总装 ============
+// ============ 看板数据总装（按所选时间范围） ============
 
-export type DashboardData = {
-  overview: TodayOverview;
-  revenueTrend7: TrendPoint[];
-  revenueTrend30: TrendPoint[];
-  revenueMix: RevenueMix;
-  memberLevels: LevelStat[];
-  monthlyNewMembers: number;
-  topStored: TopStorageMember[];
-  serviceRanking: SalesRankItem[];
-  productRanking: SalesRankItem[];
-  stockWarnings: StockWarningItem[];
-  packageRates: PackageRedemptionStat[];
-  commission: CommissionSummary[];
-};
+export async function getDashboardData(input?: DashboardRangeInput): Promise<DashboardData> {
+  const { start, end, range } = resolveDashboardRange(input);
 
-export async function getDashboardData(): Promise<DashboardData> {
-  const [overview, revenueTrend7, revenueTrend30, revenueMix, memberLevels, monthlyNewMembers, topStored, serviceRanking, productRanking, stockWarnings, packageRates, commission] =
-    await Promise.all([
-      getTodayOverview(),
-      getRevenueTrend(7),
-      getRevenueTrend(30),
-      getRevenueMix(30),
-      getMemberLevelStats(),
-      getMonthlyNewMembers(),
-      getTopStoredMembers(),
-      getServiceRanking(),
-      getProductRanking(),
-      getStockWarnings(),
-      getPackageRedemptionRate(),
-      getCommissionSummary(30),
-    ]);
-  return {
+  const [
     overview,
-    revenueTrend7,
-    revenueTrend30,
+    memberLevels,
+    topStored,
+    serviceRanking,
+    productRanking,
+    stockWarnings,
+    packageRates,
+    paidOrders,
+    newMembers,
+    storageLogs,
+    expenses,
+  ] = await Promise.all([
+    getTodayOverview(),
+    getMemberLevelStats(),
+    getTopStoredMembers(),
+    getServiceRanking(start, end),
+    getProductRanking(start, end),
+    getStockWarnings(),
+    getPackageRedemptionRate(),
+    prisma.order.findMany({
+      where: { status: "PAID", createdAt: { gte: start, lt: end } },
+      select: {
+        actualAmount: true,
+        refundedAmount: true,
+        totalAmount: true,
+        createdAt: true,
+        staffId: true,
+        staff: { select: { name: true } },
+        items: {
+          select: {
+            kind: true,
+            quantity: true,
+            subtotal: true,
+            costPrice: true,
+            staffId: true,
+            staff: { select: { name: true } },
+            product: { select: { costPrice: true } },
+            service: {
+              select: { commissionType: true, commissionRate: true, commissionFixed: true },
+            },
+          },
+        },
+      },
+    }),
+    prisma.member.count({ where: { createdAt: { gte: start, lt: end } } }),
+    prisma.balanceLog.findMany({
+      where: { type: "RECHARGE", createdAt: { gte: start, lt: end } },
+      select: { amount: true },
+    }),
+    prisma.expense.findMany({
+      where: { occurredAt: { gte: start, lt: end } },
+      select: { amount: true },
+    }),
+  ]);
+
+  // 有效订单：已支付且未全额退款
+  const validOrders = paidOrders.filter((o) => Number(o.refundedAmount) < Number(o.totalAmount));
+  const revenue = validOrders.reduce((s, o) => s + Number(o.actualAmount), 0);
+  const serviceOrderCount = validOrders.filter((o) =>
+    o.items.some((i) => i.kind === "SERVICE")
+  ).length;
+  const avgOrderValue = serviceOrderCount > 0 ? revenue / serviceOrderCount : 0;
+
+  // 收入构成
+  const mixTotals = { 服务: 0, 商品: 0, 寄养: 0, 套餐: 0 };
+  for (const o of validOrders) {
+    for (const i of o.items) {
+      const v = Number(i.subtotal);
+      if (i.kind === "SERVICE") mixTotals.服务 += v;
+      else if (i.kind === "PRODUCT") mixTotals.商品 += v;
+      else if (i.kind === "BOARDING_FEE") mixTotals.寄养 += v;
+      else if (i.kind === "PACKAGE") mixTotals.套餐 += v;
+    }
+  }
+  const revenueMix: RevenueMixPoint[] = Object.entries(mixTotals)
+    .map(([label, value]) => ({ label, value: round2(value) }))
+    .filter((x) => x.value > 0);
+
+  // 商品成本（costPrice 快照优先；null → 当前进价估算）
+  let productCost = 0;
+  let costEstimated = false;
+  for (const o of paidOrders) {
+    for (const i of o.items) {
+      if (i.kind !== "PRODUCT") continue;
+      let unit = i.costPrice;
+      if (unit === null) {
+        unit = i.product?.costPrice ?? null;
+        if (unit !== null) costEstimated = true;
+      }
+      if (unit !== null) productCost += Number(unit) * i.quantity;
+    }
+  }
+
+  const expense = expenses.reduce((s, e) => s + Number(e.amount), 0);
+  const profitValue = revenue - productCost - expense;
+  const grossMargin = revenue > 0 ? (revenue - productCost) / revenue : 0;
+
+  // 员工提成：条目级销售员优先（历史订单回退订单级）；空 = 老板，不参与提成
+  const commissionBuckets = new Map<
+    string,
+    { staffId: string; staffName: string; serviceCount: number; revenue: number; commission: number }
+  >();
+  let commissionTotal = 0;
+  for (const o of paidOrders) {
+    const perItemStaff = o.items.some((i) => i.staffId != null);
+    for (const i of o.items) {
+      if (i.kind !== "SERVICE" || !i.service) continue;
+      const svc = i.service;
+      let itemCommission = 0;
+      if (svc.commissionType === "FIXED" && svc.commissionFixed !== null) {
+        itemCommission = Number(svc.commissionFixed) * i.quantity;
+      } else if (svc.commissionType === "PERCENT" && svc.commissionRate !== null) {
+        itemCommission = Number(i.subtotal) * (Number(svc.commissionRate) / 100);
+      }
+      commissionTotal += itemCommission;
+
+      const staffId = perItemStaff ? i.staffId : o.staffId;
+      if (!staffId) continue;
+      const bucket = commissionBuckets.get(staffId) ?? {
+        staffId,
+        staffName: i.staff?.name ?? o.staff?.name ?? "未知",
+        serviceCount: 0,
+        revenue: 0,
+        commission: 0,
+      };
+      bucket.serviceCount += i.quantity;
+      bucket.revenue += Number(i.subtotal);
+      bucket.commission += itemCommission;
+      commissionBuckets.set(staffId, bucket);
+    }
+  }
+  const commission: CommissionSummary[] = [...commissionBuckets.values()]
+    .map((b) => ({
+      staffId: b.staffId,
+      staffName: b.staffName,
+      serviceCount: b.serviceCount,
+      revenue: round2(b.revenue),
+      commission: round2(b.commission),
+    }))
+    .sort((a, b) => b.commission - a.commission);
+
+  const profit: DashboardProfit = {
+    revenue: round2(revenue),
+    productCost: round2(productCost),
+    costEstimated,
+    expense: round2(expense),
+    profit: round2(profitValue),
+    avgOrderValue: round2(avgOrderValue),
+    grossMargin: Math.round(grossMargin * 10000) / 10000,
+    orderCount: serviceOrderCount,
+  };
+
+  const trendGranularity = trendGranularityFor(range.preset, range.days);
+  // 当前周期（本月/本季度/本年）趋势仅统计到今日，避免未来日期显示为 0
+  const todayEnd = new Date(dayStart(new Date()).getTime() + 86400000);
+  const trendEnd = end.getTime() < todayEnd.getTime() ? end : todayEnd;
+  const revenueTrend = buildRevenueTrend(
+    validOrders.map((o) => ({ createdAt: o.createdAt, amount: Number(o.actualAmount) })),
+    start,
+    trendEnd,
+    trendGranularity
+  );
+
+  return {
+    range,
+    overview,
+    profit,
+    revenueTrend,
+    trendGranularity,
     revenueMix,
     memberLevels,
-    monthlyNewMembers,
+    newMembers,
+    // BalanceLog.amount 为分，转元
+    storageTotal: Math.round(storageLogs.reduce((s, l) => s + l.amount, 0)) / 100,
+    orderCount: validOrders.length,
     topStored,
     serviceRanking,
     productRanking,
     stockWarnings,
     packageRates,
     commission,
+    commissionTotal: round2(commissionTotal),
   };
 }

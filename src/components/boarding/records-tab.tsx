@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Pagination, usePageSize } from "@/components/ui/pagination";
 import { cn } from "@/lib/utils";
+import { Th, Td } from "@/components/ui/table";
 import {
   DataTableBody,
   DataTableFooter,
@@ -177,17 +178,6 @@ function StatusBadge({ status }: { status: "CHECKED_IN" | "CHECKED_OUT" }) {
   return <Badge className={cn("rounded-md", m.cls)}>{m.label}</Badge>;
 }
 
-function Th({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return (
-    <th className={cn("px-4 py-2.5 text-label font-medium text-muted-foreground", className)}>
-      {children}
-    </th>
-  );
-}
-
-function Td({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return <td className={cn("px-4 py-3 text-body", className)}>{children}</td>;
-}
 
 function formatDateTime(iso: string) {
   return new Date(iso).toLocaleString("zh-CN", {

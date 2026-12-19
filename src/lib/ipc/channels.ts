@@ -7,6 +7,10 @@ export const Channel = {
   // 注册制：注册（首次注册=老板，后续=店员本地账号） + 机器是否已初始化
   authRegister: "auth:register",
   authCheckInitialized: "auth:checkInitialized",
+  // 账号安全：忘记密码（本地重置码，免登录）
+  authRequestPasswordReset: "auth:requestPasswordReset",
+  authResetPassword: "auth:resetPassword",
+  authOpenResetFolder: "auth:openResetFolder",
 
   // 会员
   memberList: "member:list",
@@ -28,19 +32,16 @@ export const Channel = {
 
   // 收银台
   posCatalog: "pos:catalog",
-  posConfig: "pos:config",
-  // P0-3：收银台可选销售员
+  // 可选销售员（员工名册）
   posStaffList: "pos:staffList",
   posSearchMembers: "pos:searchMembers",
   posMemberPackages: "pos:memberPackages",
   posSettleOrder: "pos:settleOrder",
+  // 待结算（挂单 / 预约签到统一入口）
   posListPending: "pos:listPendingOrders",
   posGetPending: "pos:getPendingOrder",
-  posSettlePending: "pos:settlePendingOrder",
-  posHoldCreate: "pos:holdCreate",
-  posHoldList: "pos:holdList",
-  posHoldGet: "pos:holdGet",
-  posHoldCancel: "pos:holdCancel",
+  posPendingCreate: "pos:pendingCreate",
+  posPendingCancel: "pos:pendingCancel",
 
   // 库存
   inventoryList: "inventory:list",
@@ -89,6 +90,8 @@ export const Channel = {
   orderList: "order:list",
   orderDetail: "order:detail",
   orderRefund: "order:refund",
+  // 待结算订单取消（PENDING → CANCELLED）
+  orderCancelPending: "order:cancelPending",
   // P0-1：电子小票
   orderReceipt: "order:receipt",
 
@@ -117,8 +120,7 @@ export const Channel = {
 
   // 看板
   dashboardOverview: "dashboard:overview",
-  // P1-F：经营周报 / 导出数据
-  dashboardWeeklyReport: "dashboard:weeklyReport",
+  // P1-F：导出数据
   dashboardExportGoods: "dashboard:exportGoods",
 
   // P1-C：财务
@@ -136,6 +138,9 @@ export const Channel = {
   marketingClaimCoupon: "marketing:claimCoupon",
   marketingListCoupons: "marketing:listCoupons",
   marketingPreviewCoupon: "marketing:previewCoupon",
+  // 券作废 / 会员持券（收银台可用券）
+  marketingCancelCoupon: "marketing:cancelCoupon",
+  marketingMemberCoupons: "marketing:memberCoupons",
 
   // 系统设置
   settingsGet: "settings:get",
@@ -143,14 +148,11 @@ export const Channel = {
   settingsUpdateBilling: "settings:updateBilling",
   settingsStaffList: "settings:staffList",
   settingsStaffCreate: "settings:staffCreate",
+  settingsStaffUpdate: "settings:staffUpdate",
   settingsStaffToggle: "settings:staffToggle",
   settingsUpdatePrefs: "settings:updatePrefs",
   // 会员体系规则（储值即会员）
   settingsUpdateMemberRules: "settings:updateMemberRules",
-  // P1-E：员工细粒度权限 + 审计日志
-  settingsStaffPermissionsGet: "settings:staffPermissionsGet",
-  settingsStaffPermissionsSet: "settings:staffPermissionsSet",
-  auditLogList: "auditLog:list",
 
   // 全局搜索
   searchGlobal: "search:global",
@@ -160,13 +162,6 @@ export const Channel = {
   reminderMarkDone: "reminder:markDone",
   reminderDismiss: "reminder:dismiss",
   reminderScan: "reminder:scan",
-
-  // 交班/日结（P0-T3）
-  shiftCurrent: "shift:current",
-  shiftOpen: "shift:open",
-  shiftClose: "shift:close",
-  shiftList: "shift:list",
-  shiftGet: "shift:get",
 
   // 数据存储（本地库信息 / 备份 / 恢复）
   storageInfo: "storage:info",

@@ -2,20 +2,17 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { motion } from "motion/react";
-import { Wallet, Check, BadgeCheck, Coins, Ticket, X, UserRound } from "lucide-react";
+import { Wallet, Check, BadgeCheck, Coins, Ticket, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { SelectField } from "@/components/ui/select-field";
 import { Collapse } from "@/components/ui/collapse";
 import { toast } from "sonner";
-import { usePosCart, useCartTotals, waiveAmountFor } from "@/stores/pos-cart";
-import { settleOrder, settlePendingOrder, listPosStaff } from "@/app/(app)/pos/actions";
-import type { PosStaff } from "@/app/(app)/pos/actions";
-import { previewCoupon } from "@/app/(app)/marketing/actions";
-import type { PreviewCouponResult } from "@/app/(app)/marketing/actions";
+import { usePosCart, useCartTotals, waiveAmountFor, type PaymentEntry } from "@/stores/pos-cart";
+import { settleOrder } from "@/app/(app)/pos/actions";
+import { memberCoupons, previewCoupon } from "@/app/(app)/marketing/actions";
+import type { CouponView, PreviewCouponResult } from "@/app/(app)/marketing/actions";
 import { ReceiptDialog } from "@/components/orders/receipt-dialog";
 import type { OrderReceipt } from "@/lib/contract/orders";
-import { useAuth } from "@/providers/auth-provider";
 import { springSuccess } from "@/lib/design/motion";
 import { cn } from "@/lib/utils";
 
@@ -39,10 +36,9 @@ function sanitizeMoneyInput(value: string): string {
   return `${intPart}.${rest.join("").slice(0, 2)}`;
 }
 
-export function Settlement({ discountAllowed = false }: { discountAllowed?: boolean }) {
+export function Settlement() {
   const { items, member, payments, editingPayment, setEditingPayment, clear, setLastOrderNo, pendingOrderId } =
     usePosCart();
-  const { user } = useAuth();
   const { rawTotalCents, discountTotalCents, savedCents, waiveCents } = useCartTotals();
   const setWaiveCents = usePosCart((s) => s.setWaiveCents);
   const [pending, startTransition] = useTransition();
@@ -50,25 +46,38 @@ export function Settlement({ discountAllowed = false }: { discountAllowed?: bool
   // P0-1：结算成功后的电子小票
   const [receipt, setReceipt] = useState<OrderReceipt | null>(null);
   const [receiptOpen, setReceiptOpen] = useState(false);
-  // P0-3：销售员归属（默认当前登录人）
-  const [staff, setStaff] = useState<PosStaff[]>([]);
-  const [staffId, setStaffId] = useState("");
   // P1-D：优惠券
   const [couponText, setCouponText] = useState("");
   const [coupon, setCoupon] = useState<PreviewCouponResult | null>(null);
+  // 会员可用券（WS1：选中会员后展示可一键使用）
+  const [couponResult, setCouponResult] = useState<{
+    memberId: string;
+    list: CouponView[];
+  } | null>(null);
 
+  // 选中会员后加载其可用券（状态 AVAILABLE 且未过期）
   useEffect(() => {
-    listPosStaff()
+    if (!member?.id) return;
+    const memberId = member.id;
+    let cancelled = false;
+    memberCoupons(memberId)
       .then((list) => {
-        setStaff(list);
-        setStaffId((prev) => prev || user?.id || list[0]?.id || "");
+        if (!cancelled) setCouponResult({ memberId, list });
       })
-      .catch(() => setStaff([]));
-  }, [user?.id]);
+      .catch(() => {
+        if (!cancelled) setCouponResult({ memberId, list: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [member?.id]);
 
+  // 只展示当前所选会员的券；切换会员时旧数据自动失效
+  const availableCoupons =
+    member?.id && couponResult?.memberId === member.id ? couponResult.list : [];
 
-  // 待结算订单（预约签到生成）不支持手动折扣/抹零；抹零仅在权限允许时作用于普通收银
-  const canWaive = discountAllowed && !pendingOrderId;
+  // 整单抹零对普通购物车与待结算单都生效
+  const canWaive = true;
 
   // P1-D：券后应收（券与等级折扣互斥取更优，与 ledger 口径一致：
   // 先取 min(等级折扣价, 仅用券价)，再减抹零）
@@ -93,8 +102,8 @@ export function Settlement({ discountAllowed = false }: { discountAllowed?: bool
     });
 
   // P1-D：使用优惠券（预校验，不落库）
-  const applyCoupon = async () => {
-    const code = couponText.trim();
+  const applyCoupon = async (codeArg?: string) => {
+    const code = (codeArg ?? couponText).trim();
     if (!code) return;
     const r = await previewCoupon({
       code,
@@ -103,6 +112,7 @@ export function Settlement({ discountAllowed = false }: { discountAllowed?: bool
     });
     if (r.ok) {
       setCoupon(r);
+      setCouponText(code);
       toast.success(`券「${r.name}」可用，抵扣 ¥${(r.benefitCents / 100).toFixed(2)}`);
     } else {
       setCoupon(null);
@@ -118,37 +128,37 @@ export function Settlement({ discountAllowed = false }: { discountAllowed?: bool
   const handleSettle = () => {
     if (!canSettle) return;
     startTransition(async () => {
-      const result = pendingOrderId
-        ? await settlePendingOrder({
-            orderId: pendingOrderId,
-            payments,
-            ...(staffId ? { staffId } : {}),
-          })
-        : await settleOrder({
-            memberId: member?.id ?? null,
-            lines: items.map((i) => ({
-              kind: i.kind,
-              refId: i.refId,
-              name: i.name,
-              unitPriceCents: i.unitPriceCents,
-              quantity: i.quantity,
-              discount: i.discount,
-              ...(i.redeemKind ? { redeemKind: i.redeemKind } : {}),
-              ...(i.manualDiscount != null ? { manualDiscount: i.manualDiscount } : {}),
-              ...(i.skuId ? { skuId: i.skuId } : {}),
-            })),
-            ...(staffId ? { staffId } : {}),
-            ...(canWaive && appliedWaiveCents > 0 ? { waiveCents: appliedWaiveCents } : {}),
-            ...(coupon?.ok ? { couponCode: coupon.code } : {}),
-            payments,
-          });
+      const result = await settleOrder({
+        memberId: member?.id ?? null,
+        lines: items.map((i) => ({
+          kind: i.kind,
+          refId: i.refId,
+          name: i.name,
+          // 改原价后的金额作为本次原价快照
+          unitPriceCents: i.customUnitPriceCents ?? i.unitPriceCents,
+          quantity: i.quantity,
+          discount: i.discount,
+          ...(i.redeemKind ? { redeemKind: i.redeemKind } : {}),
+          ...(i.manualDiscount != null ? { manualDiscount: i.manualDiscount } : {}),
+          ...(i.finalPriceCents != null ? { finalPriceCents: i.finalPriceCents } : {}),
+          ...(i.staffId ? { staffId: i.staffId } : {}),
+          ...(i.skuId ? { skuId: i.skuId } : {}),
+          ...(i.skuName ? { skuName: i.skuName } : {}),
+        })),
+        ...(canWaive && appliedWaiveCents > 0 ? { waiveCents: appliedWaiveCents } : {}),
+        ...(coupon?.ok ? { couponCode: coupon.code } : {}),
+        ...(pendingOrderId ? { orderId: pendingOrderId } : {}),
+        payments,
+      });
       if (result.ok) {
         setShowSuccess(true);
-        setLastOrderNo(result.data.orderNo);
-        // P0-1：弹出电子小票，关闭后再清空购物车
+        // P0-1：弹出电子小票；订单已落库，当前购物车与结算状态立即清空
         setReceipt(result.data.receipt);
         setReceiptOpen(true);
-        toast.success(pendingOrderId ? `待结算订单 ${result.data.orderNo} 已结清` : `订单 ${result.data.orderNo} 已入账`);
+        toast.success(pendingOrderId ? `待结算单 ${result.data.orderNo} 已结清` : `订单 ${result.data.orderNo} 已入账`);
+        clear();
+        clearCoupon();
+        setLastOrderNo(result.data.orderNo);
       } else {
         toast.error(result.error);
       }
@@ -169,26 +179,8 @@ export function Settlement({ discountAllowed = false }: { discountAllowed?: bool
 
       {/* 内容区：金额明细/优惠券/支付方式在同一栏内滚动，避免展开时撑高整页 */}
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto pb-1 pr-1 [scrollbar-gutter:stable]">
-      {/* P0-3：销售员归属（用于提成统计） */}
-      <div>
-        <div className="mb-1 flex items-center gap-1 text-label text-muted-foreground">
-          <UserRound className="h-3.5 w-3.5" />
-          销售员
-        </div>
-        <SelectField
-          size="sm"
-          value={staffId}
-          onValueChange={setStaffId}
-          placeholder={staff.length === 0 ? "当前登录人" : "选择销售员"}
-          options={staff.map((s) => ({
-            value: s.id,
-            label: `${s.name}${s.role === "BOSS" ? "（老板）" : ""}`,
-          }))}
-        />
-      </div>
-
       {/* 金额明细 */}
-      <div className="mt-4 space-y-2">
+      <div className="space-y-2">
         <Row label="原价" value={rawTotalCents} />
         {savedCents > 0 && (
           <Row label="优惠" value={-savedCents} accent="text-success" />
@@ -218,25 +210,44 @@ export function Settlement({ discountAllowed = false }: { discountAllowed?: bool
         </div>
       </div>
 
-      {/* P1-D：优惠券输入 */}
-      {!pendingOrderId && (
-        <div className="mt-3">
-          {coupon?.ok ? (
-            <div className="flex items-center justify-between rounded-lg bg-primary-soft px-3 py-2">
-              <span className="flex items-center gap-1.5 text-caption font-medium text-primary">
-                <Ticket className="h-3.5 w-3.5" />
-                {coupon.name} − {coupon.type === "FIXED_AMOUNT" ? "满减" : "折扣"}券
-              </span>
-              <button
-                type="button"
-                onClick={clearCoupon}
-                className="rounded p-1 text-muted-foreground hover:bg-primary/10 hover:text-primary"
-                title="移除券"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ) : (
+      {/* P1-D：优惠券（会员可用券一键使用 + 手动输入券码兜底） */}
+      <div className="mt-3">
+        {coupon?.ok ? (
+          <div className="flex items-center justify-between rounded-lg bg-primary-soft px-3 py-2">
+            <span className="flex items-center gap-1.5 text-caption font-medium text-primary">
+              <Ticket className="h-3.5 w-3.5" />
+              {coupon.name} − {coupon.type === "FIXED_AMOUNT" ? "满减" : "折扣"}券
+            </span>
+            <button
+              type="button"
+              onClick={clearCoupon}
+              className="rounded p-1 text-muted-foreground hover:bg-primary/10 hover:text-primary"
+              title="移除券"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            {availableCoupons.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {availableCoupons.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => void applyCoupon(c.code)}
+                    className="rounded-md border border-primary/30 bg-primary-soft px-2 py-1 text-[11px] font-medium text-primary transition-colors hover:border-primary"
+                    title={`券码 ${c.code}，有效期至 ${c.expiresAt.slice(0, 10)}`}
+                  >
+                    {c.templateName} ·{" "}
+                    {c.type === "FIXED_AMOUNT"
+                      ? `减 ¥${c.value.toFixed(2)}`
+                      : `${(c.value / 10).toFixed(1).replace(/\.0$/, "")}折`}
+                    {c.threshold > 0 ? `（满 ¥${c.threshold.toFixed(0)}）` : ""}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="flex gap-1.5">
               <input
                 type="text"
@@ -253,32 +264,33 @@ export function Settlement({ discountAllowed = false }: { discountAllowed?: bool
                 使用
               </Button>
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        )}
+      </div>
 
       {/* 支付方式 */}
       <div className="mt-4">
         <button
           onClick={() => setEditingPayment(!editingPayment)}
-          className="flex w-full items-center justify-between rounded-xl border border-border/60 bg-card px-3 py-2.5 hover:border-primary/40"
+          className="flex w-full items-center justify-between gap-3 rounded-xl border border-border/60 bg-card px-3 py-2.5 hover:border-primary/40"
         >
-          <div className="flex items-center gap-2 text-body">
-            <Wallet className="h-4 w-4 text-muted-foreground" />
+          <div className="flex shrink-0 items-center gap-2 whitespace-nowrap text-body">
+            <Wallet className="h-4 w-4 shrink-0 text-muted-foreground" />
             支付方式
           </div>
-          <span className="tabular text-caption text-muted-foreground">
-            {payments.length > 0
-              ? payments
-                  .map(
-                    (p) =>
-                      `${METHODS.find((m) => m.key === p.method)?.label ?? ""} ¥${(
-                        p.cents / 100
-                      ).toFixed(2)}`
-                  )
-                  .join(" + ")
-              : "未分配"}
-          </span>
+          {payments.length > 0 ? (
+            <div className="tabular flex min-w-0 flex-col items-end gap-0.5 text-right text-caption text-muted-foreground">
+              {payments.map((p) => (
+                <span key={p.method} className="whitespace-nowrap">
+                  {METHODS.find((m) => m.key === p.method)?.label ?? ""} ¥{(p.cents / 100).toFixed(2)}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <span className="tabular shrink-0 whitespace-nowrap text-caption text-muted-foreground">
+              未分配
+            </span>
+          )}
         </button>
 
         <Collapse open={editingPayment}>
@@ -475,9 +487,21 @@ function PaymentMethodPicker({
 
   const setAmount = (method: PayMethod, cents: number) => {
     const rest = payments.filter((p) => p.method !== method);
-    setPayments(
-      cents > 0 ? [...rest, { method, cents }] : rest
-    );
+    // 单个支付方式不超过应收；组合支付总额也不超过应收，超出部分从其他方式依次扣减
+    const next = Number.isFinite(cents) ? Math.max(0, Math.min(Math.round(cents), settled)) : 0;
+    let overflow = next + rest.reduce((s, p) => s + p.cents, 0) - settled;
+    const adjusted: PaymentEntry[] = [];
+    for (const p of rest) {
+      if (overflow <= 0) {
+        adjusted.push(p);
+      } else if (p.cents <= overflow) {
+        overflow -= p.cents;
+      } else {
+        adjusted.push({ ...p, cents: p.cents - overflow });
+        overflow = 0;
+      }
+    }
+    setPayments(next > 0 ? [...adjusted, { method, cents: next }] : adjusted);
   };
 
   const current = (method: PayMethod) =>
@@ -496,6 +520,7 @@ function PaymentMethodPicker({
             <span className="w-12 text-body">{m.label}</span>
             <PaymentInput
               cents={val}
+              maxCents={settled}
               onCentsChange={(c) => setAmount(m.key, c)}
             />
             <button
@@ -526,9 +551,11 @@ function PaymentMethodPicker({
 
 function PaymentInput({
   cents,
+  maxCents,
   onCentsChange,
 }: {
   cents: number;
+  maxCents: number;
   onCentsChange: (cents: number) => void;
 }) {
   const [text, setText] = useState(cents > 0 ? (cents / 100).toFixed(2) : "");
@@ -548,9 +575,11 @@ function PaymentInput({
 
   const commit = (value: string) => {
     const cleaned = sanitizeMoneyInput(value);
-    setText(cleaned);
     const yuan = parseFloat(cleaned);
-    const c = Number.isNaN(yuan) ? 0 : Math.round(yuan * 100);
+    const rawCents = Number.isNaN(yuan) ? 0 : Math.round(yuan * 100);
+    // 支付金额不得超过当前应收，超出时收敛为应收金额
+    const c = Math.min(rawCents, maxCents);
+    setText(c !== rawCents ? (c / 100).toFixed(2) : cleaned);
     onCentsChange(c);
   };
 

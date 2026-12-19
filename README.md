@@ -1,6 +1,6 @@
 # 宠纪 PetEra
 
-面向宠物店的会员、宠物、服务、商品、订单、套餐、寄养、预约、交班日结、财务费用、优惠券、智能提醒与本地备份的统一经营管理后台（离线单机）。
+面向宠物店的会员、宠物、服务、商品、订单、套餐、寄养、预约、财务费用、优惠券、智能提醒与本地备份的统一经营管理后台（离线单机、单店单老板）。
 
 > 品牌：「宠纪 PetEra」，slogan「宠爱有纪，经营有据」
 
@@ -20,22 +20,23 @@
 
 左侧导航按「收银台 / 经营看板」直达 + 两个业务分组：
 
-| 分组 | 模块 | 路由 | 权限 |
-| --- | --- | --- | --- |
-| 直达 | 收银台 | `/pos` | 全部角色 |
-| 直达 | 经营看板 | `/dashboard` | 全部角色 |
-| 运营中枢 | 会员中心 | `/members` | 全部角色 |
-| 运营中枢 | 订单中心 | `/orders` | 全部角色 |
-| 运营中枢 | 预约管理 | `/appointments` | 全部角色 |
-| 运营中枢 | 寄养管理 | `/boarding` | 全部角色 |
-| 运营中枢 | 班次记录 | `/shifts` | 仅 BOSS |
-| 运营中枢 | 财务管理 | `/finance` | 仅 BOSS |
-| 商品货盘 | 服务管理 | `/services` | 仅 BOSS |
-| 商品货盘 | 库存管理 | `/inventory` | 全部角色 |
-| 商品货盘 | 套餐管理 | `/packages` | 全部角色 |
-| 商品货盘 | 营销中心 | `/marketing` | 仅 BOSS |
-| 直达 | 系统设置 | `/settings` | 全部角色（员工账号仅 BOSS） |
-| — | 全局搜索 | 顶栏命令面板（无独立路由） | 全部角色 |
+| 分组 | 模块 | 路由 |
+| --- | --- | --- |
+| 直达 | 收银台 | `/pos` |
+| 直达 | 经营看板 | `/dashboard` |
+| 运营中枢 | 会员中心 | `/members` |
+| 运营中枢 | 订单中心 | `/orders` |
+| 运营中枢 | 预约管理 | `/appointments` |
+| 运营中枢 | 寄养管理 | `/boarding` |
+| 运营中枢 | 财务管理 | `/finance` |
+| 运营中枢 | 营销中心 | `/marketing` |
+| 商品货盘 | 服务管理 | `/services` |
+| 商品货盘 | 库存管理 | `/inventory` |
+| 商品货盘 | 套餐管理 | `/packages` |
+| 直达 | 系统设置 | `/settings` |
+| — | 全局搜索 | 顶栏命令面板（无独立路由） |
+
+系统设置共 6 个子页：门店信息 / 收银与提醒 / 会员规则 / 等级与折扣 / 员工名册 / 存储与备份。
 
 ## 目录结构
 
@@ -46,9 +47,9 @@ docs/
   research/                   竞品对比研究报告
 
 prisma/
-  schema.prisma               数据模型（会员/宠物/订单/套餐/寄养等）
+  schema.prisma               数据模型（会员/宠物/订单/套餐/寄养/员工名册等）
   migrations/                 迁移历史（桌面端启动时自动应用）
-  seed*.ts                    分阶段种子数据（seed.ts / seed-packages / seed-boarding / seed-appointments / seed-phase5）
+  seed.ts                     CLI 种子入口（演示数据见 src/lib/db/seed.ts）
 
 scripts/
   esbuild-electron.cjs        主进程 + 后端业务打包（esbuild）
@@ -58,12 +59,12 @@ scripts/
 
 electron/
   src/main.ts                 主进程入口（app:// 协议、窗口、启动链）
-  src/ipc.ts                  IPC 分发器（鉴权 / 角色 / 权限点 / 审计日志）
+  src/ipc.ts                  IPC 分发器（鉴权 + handler 路由）
   src/preload.ts              预加载桥（contextIsolation）
   backend/*.ts                桌面端业务层（直连 libSQL，替代 Server Action）：
                               pos / members / orders / packages / boarding / appointments /
-                              services / inventory / marketing / redemption / reminders /
-                              shift / finance / dashboard / settings / storage / search /
+                              services / inventory / marketing / reminders /
+                              finance / dashboard / settings / storage / search /
                               auth-service / startup / runtime / register / serialize /
                               prisma-stub（打包桩）
 
@@ -88,7 +89,7 @@ src/
     design/motion.ts          统一动效常量
     account.ts / appointment.ts / boarding.ts / dashboard.ts / export-csv.ts /
     ledger.ts / member-level.ts /
-    prisma.ts / prisma-factory.ts / reminders.ts / shift.ts /
+    prisma.ts / prisma-factory.ts / reminders.ts /
     utils.ts                  核心业务逻辑（与 electron/backend/*.ts 共用）
   providers/                  React 上下文（auth-provider 登录态 + AuthGuard）
   stores/                     Zustand 客户端状态（pos-cart、member-detail）
@@ -111,7 +112,7 @@ npm run mac:dev             # macOS
 
 > 本项目不支持浏览器启动：页面没有独立后端，纯浏览器无 IPC，业务调用会报"仅支持桌面版"。
 
-桌面端首次启动会自动执行启动链：**迁移 → 引导数据 → 智能提醒扫描 → 审计日志清理**（见 `electron/backend/startup.ts`），无需手动建库。
+桌面端首次启动会自动执行启动链：**迁移 → 引导数据 → 智能提醒扫描 → 过期券 / 套餐状态同步**（见 `electron/backend/startup.ts`），无需手动建库。
 
 需要改动数据模型时（CLI 场景）：
 
@@ -125,23 +126,23 @@ npx prisma db seed
 
 > 桌面端运行不依赖 `.env.local`：启动时在 userData 目录生成数据库，并自动生成 `BETTER_AUTH_SECRET`。`.env.local` 仅 CLI 脚本 / Prisma 命令需要。
 
-进入登录页。**首次使用请在「注册」Tab 注册老板账号**（手机号或邮箱 + 密码，仅格式校验不发验证码）。注册与登录两个 Tab 始终并排显示，避免单 Tab 被拉宽；门店初始化完成后，「注册」Tab 仍然可见但后端会拒绝新注册（提示"本店已初始化…"），店员（STAFF）账号统一由老板在「设置 → 员工账号」中创建并分配权限。
+进入登录页。**首次使用请在「注册」Tab 注册老板账号**（手机号或邮箱 + 密码，仅格式校验不发验证码）。门店初始化完成后注册通道关闭（提示“本店已初始化，请使用老板账号登录”）；系统只保留这一个登录账号，员工改为「设置 → 员工名册」中的非登录档案。
 
 ## 核心业务约定
 
 - **金额**：内部一律用「分」（Int）运算，落库转 `Decimal(10,2)`，避免浮点误差。
 - **会员等级**：由「单笔充值本金」判定并落库（`Member.memberLevel`）；等级数量、名称、门槛与折扣由 `StoreSettings.memberLevelConfig` 配置，按门槛升序评级；服务 / 商品分别打折，套餐与寄养按原价。
-- **订单**：`Order` + `OrderItem` + `PaymentRecord`，支持服务 / 商品 / 寄养费 / 套餐核销 / 套餐购买混合结算；支持挂单/取单。
+- **订单**：`Order` + `OrderItem` + `PaymentRecord`，支持服务 / 商品 / 寄养费 / 套餐核销 / 套餐购买混合结算；挂单与预约签到统一为 `PENDING` 订单，在收银台「待结算」列表取单结算。
 - **退款**：`Order.refundedAmount` 累计追踪，部分退款时校验「已退 + 本次 ≤ 实付」，避免超额退款；退货回库写 `RETURN_IN` 日志。
 - **寄养**：押金抵充费用（`DEPOSIT`），多退到会员余额；离店结算与记账在同一事务内完成，保证「钱 / 笼位 / 记录」一致。
 - **并发**：库存扣减用条件 `updateMany`（`where stock >= quantity`），避免超卖。
-- **审计**：写操作信道成功后统一写 `AuditLog`（独立事务，不随业务回滚），仅保留近 90 天。
+- **品牌**：商品只使用 `brandId` 关联 `Brand` 主数据，不再维护自由文本品牌。
 
-## 鉴权与角色
+## 鉴权与账号
 
 - 客户端守卫：`src/app/(app)/layout.tsx` 包 `AuthGuard`（`providers/auth-provider.tsx`），未登录 `router.replace("/login")`。
-- 主进程鉴权：IPC dispatcher 统一校验登录（`auth.user.id → ctx.userId`）；角色 / 权限点在信道注册时声明（`registerChannel(..., { role: "BOSS", permission: "..." })`），业务内也可用 `ctx.role` / `ctx.permissions` 判断。
-- 角色：`BOSS`（老板，可退款、手动折扣、查看全部班次与财务等）、`STAFF`（员工，默认）。role 缺失时降级为 `STAFF`；BOSS 恒通过权限点校验，STAFF 需 `UserPermission` 含对应 key。
+- 主进程鉴权：IPC dispatcher 统一校验登录（`auth.user.id → ctx.userId`）；登录后即拥有全部业务功能，不再区分角色与权限点。
+- 账号：只有老板一个登录账号；忘记密码时在登录页点击「忘记密码」，系统会把一次性重置码写入本地数据目录，读取文件并设置新密码，成功后全部旧会话失效。员工是「设置 → 员工名册」中的业务档案，不参与登录。
 
 ## 脚本
 
@@ -161,7 +162,7 @@ npm run mac:dir            # macOS 未打包目录（release/mac*）
 npm run mac:build          # macOS 安装包 dmg + zip（release/）
 ```
 
-> 提醒扫描由桌面端启动时自动执行（见 `electron/backend/startup.ts`），也可在「设置 → 偏好设置」中控制。
+> 提醒扫描由桌面端启动时自动执行（见 `electron/backend/startup.ts`），也可在「设置 → 收银与提醒」中控制。
 
 ## Electron 桌面端
 

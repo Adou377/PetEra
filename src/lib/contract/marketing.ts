@@ -64,6 +64,8 @@ export type ListCouponsInput = {
   templateId?: string;
   status?: string; // AVAILABLE / USED / EXPIRED / CANCELLED / ALL
   memberId?: string;
+  // 券码 / 会员姓名 / 手机号
+  keyword?: string;
   skip?: number;
   take?: number;
 };

@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { User, Plus, Minus, X, Package, Search, BadgePercent, Check } from "lucide-react";
+import { User, UserRound, Plus, Minus, X, Package, Search, BadgePercent, Check, PencilLine } from "lucide-react";
 import { Popover } from "@base-ui/react/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { usePosCart } from "@/stores/pos-cart";
-import { searchMembers, getMemberPackages } from "@/app/(app)/pos/actions";
-import type { PosMember, PosPackage } from "@/app/(app)/pos/actions";
+import { SelectField } from "@/components/ui/select-field";
+import { usePosCart, lineBaseUnitCents, lineFinalUnitCents } from "@/stores/pos-cart";
+import { searchMembers, getMemberPackages, listPosStaff } from "@/app/(app)/pos/actions";
+import type { PosMember, PosPackage, PosStaff } from "@/app/(app)/pos/actions";
 
 const KIND_LABEL: Record<string, string> = {
   SERVICE: "服务",
@@ -18,11 +19,31 @@ const KIND_LABEL: Record<string, string> = {
   PACKAGE: "套餐",
 };
 
-export function CartPanel({ discountAllowed = false }: { discountAllowed?: boolean }) {
-  const { items, member, increment, decrement, removeItem, setLineManualDiscount } =
-    usePosCart();
+// 销售员选择中「老板」的哨兵值（实际入车存 null，表示不关联员工）
+const BOSS_STAFF_VALUE = "__boss__";
+
+export function CartPanel() {
+  const {
+    items,
+    member,
+    increment,
+    decrement,
+    removeItem,
+    setLineManualDiscount,
+    setLineOriginalPrice,
+    setLineFinalPrice,
+    setLineStaff,
+  } = usePosCart();
   const pendingOrderNo = usePosCart((s) => s.pendingOrderNo);
   const clearPendingOrder = usePosCart((s) => s.clearPendingOrder);
+  // 服务项销售员候选（员工名册；空值 = 老板）
+  const [staff, setStaff] = useState<PosStaff[]>([]);
+
+  useEffect(() => {
+    listPosStaff()
+      .then(setStaff)
+      .catch(() => setStaff([]));
+  }, []);
 
   return (
     <div className="flex h-full flex-col">
@@ -55,49 +76,107 @@ export function CartPanel({ discountAllowed = false }: { discountAllowed?: boole
           <EmptyCart />
         ) : (
           items.map((item) => {
-            const rate = item.manualDiscount ?? item.discount;
+            const baseUnitCents = lineBaseUnitCents(item);
+            const finalUnitCents = lineFinalUnitCents(item);
+            const hasFinalPrice = item.finalPriceCents != null;
             const canEditDiscount =
-              discountAllowed &&
-              !pendingOrderNo &&
-              (item.kind === "SERVICE" || item.kind === "PRODUCT");
+              item.kind === "SERVICE" || item.kind === "PRODUCT";
+            const canEditPrice = canEditDiscount;
             return (
             <div
               key={item.lineId}
               className="rounded-xl border border-border/60 bg-card p-3 shadow-card"
             >
-              <div className="flex items-center gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                    <span className="shrink-0 whitespace-nowrap rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                      {KIND_LABEL[item.kind]}
-                    </span>
-                    <span className="min-w-0 max-w-fit flex-1 truncate text-body font-medium">
-                      {item.name}
-                    </span>
-                    {item.skuName && (
-                      <span className="shrink-0 whitespace-nowrap rounded-md bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                        {item.skuName}
-                      </span>
-                    )}
-                    {item.manualDiscount != null && (
-                      <span className="shrink-0 whitespace-nowrap rounded-md bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary">
-                        手动 {(item.manualDiscount * 10).toFixed(1).replace(/\.0$/, "")}折
-                      </span>
-                    )}
-                  </div>
-                  <div className="tabular mt-0.5 text-caption text-muted-foreground">
-                    {rate < 1 && (
-                      <span className="text-muted-foreground line-through">
-                        ¥{(item.unitPriceCents / 100).toFixed(2)}
-                      </span>
-                    )}{" "}
-                    ¥{((item.unitPriceCents * rate) / 100).toFixed(2)}
-                    {item.kind === "PACKAGE_REDEMPTION" && " · 套餐划次"}
-                  </div>
-                </div>
+              {/* 名称独占首行，避免与标签、操作按钮争抢宽度导致省略 */}
+              <div className="break-words text-body font-medium leading-snug">
+                {item.name}
+              </div>
 
-                <div className="flex items-center gap-1">
-                  {canEditDiscount && (
+              {/* 辅助信息：类型、价格、规格与改价/折扣标记，空间不足自动换行 */}
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                <span className="shrink-0 whitespace-nowrap rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                  {KIND_LABEL[item.kind]}
+                </span>
+                <span className="tabular inline-flex items-baseline gap-1">
+                  {finalUnitCents !== baseUnitCents && (
+                    <span className="text-caption text-muted-foreground line-through">
+                      ¥{(baseUnitCents / 100).toFixed(2)}
+                    </span>
+                  )}
+                  <span
+                    className={
+                      finalUnitCents !== baseUnitCents
+                        ? "text-body font-semibold text-primary"
+                        : "text-body font-semibold text-foreground"
+                    }
+                  >
+                    ¥{(finalUnitCents / 100).toFixed(2)}
+                  </span>
+                </span>
+                {item.skuName && (
+                  <span className="shrink-0 whitespace-nowrap rounded-md bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    {item.skuName}
+                  </span>
+                )}
+                {item.customUnitPriceCents != null && (
+                  <span className="shrink-0 whitespace-nowrap rounded-md bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                    改原价
+                  </span>
+                )}
+                {hasFinalPrice && (
+                  <span className="shrink-0 whitespace-nowrap rounded-md bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                    指定价
+                  </span>
+                )}
+                {item.manualDiscount != null && !hasFinalPrice && (
+                  <span className="shrink-0 whitespace-nowrap rounded-md bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                    手动 {(item.manualDiscount * 10).toFixed(1).replace(/\.0$/, "")}折
+                  </span>
+                )}
+                {item.kind === "PACKAGE_REDEMPTION" && (
+                  <span className="text-[11px] text-muted-foreground">套餐划次</span>
+                )}
+              </div>
+
+              {/* 底部：销售员 + 操作区；宽度不足时操作区整体换行，不挤压名称 */}
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border/50 pt-2">
+                {item.kind === "SERVICE" && (
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <UserRound className="h-3 w-3 shrink-0 text-muted-foreground" />
+                    <span className="shrink-0 text-[11px] text-muted-foreground">销售员</span>
+                    <SelectField
+                      size="sm"
+                      className="w-32 text-caption"
+                      value={item.staffId ?? BOSS_STAFF_VALUE}
+                      placeholder="老板"
+                      onValueChange={(v) =>
+                        setLineStaff(
+                          item.lineId,
+                          !v || v === BOSS_STAFF_VALUE ? null : v
+                        )
+                      }
+                      options={[
+                        { value: BOSS_STAFF_VALUE, label: "老板" },
+                        ...staff.map((s) => ({
+                          value: s.id,
+                          label: s.position ? `${s.name}（${s.position}）` : s.name,
+                        })),
+                      ]}
+                    />
+                  </div>
+                )}
+
+                <div className="ml-auto flex shrink-0 items-center gap-1">
+                  {canEditPrice && (
+                    <LinePriceButton
+                      baseCents={baseUnitCents}
+                      standardCents={item.unitPriceCents}
+                      finalCents={item.finalPriceCents ?? null}
+                      onSetOriginal={(c) => setLineOriginalPrice(item.lineId, c)}
+                      onSetFinal={(c) => setLineFinalPrice(item.lineId, c)}
+                    />
+                  )}
+                  {canEditDiscount && !hasFinalPrice && (
                     <LineDiscountButton
                       rate={item.manualDiscount ?? null}
                       onApply={(r) => setLineManualDiscount(item.lineId, r)}
@@ -151,7 +230,7 @@ function EmptyCart() {
     <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-12">
       <div className="text-3xl">🧾</div>
       <p className="mt-2 text-caption text-muted-foreground">
-        从左侧添加服务或商品开始开单
+        从右侧添加服务或商品开始开单
       </p>
     </div>
   );
@@ -318,6 +397,213 @@ function LineDiscountButton({
                 onClick={clear}
               >
                 清除
+              </Button>
+            </div>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+// 金额输入清洗：仅保留数字与至多一个小数点，小数最多两位（元）
+function sanitizeMoneyInput(value: string): string {
+  const digits = value.replace(/[^\d.]/g, "");
+  const [rawInt = "", ...rest] = digits.split(".");
+  const intPart = rawInt.replace(/^0+(?=\d)/, "");
+  if (rest.length === 0) return intPart;
+  return `${intPart}.${rest.join("").slice(0, 2)}`;
+}
+
+function parseYuanToCents(value: string): number | null {
+  const cleaned = sanitizeMoneyInput(value).trim();
+  if (!cleaned) return null;
+  const yuan = Number(cleaned);
+  if (!Number.isFinite(yuan) || yuan < 0) return null;
+  return Math.round(yuan * 100);
+}
+
+// 单行改价：可当次修改原价，或直接指定最终单价（折后价，不再参与折扣）
+function LinePriceButton({
+  baseCents,
+  standardCents,
+  finalCents,
+  onSetOriginal,
+  onSetFinal,
+}: {
+  baseCents: number;
+  standardCents: number;
+  finalCents: number | null;
+  onSetOriginal: (cents: number | null) => void;
+  onSetFinal: (cents: number | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [originalText, setOriginalText] = useState("");
+  const [finalText, setFinalText] = useState("");
+  const [error, setError] = useState("");
+  const originalInputRef = useRef<HTMLInputElement>(null);
+  const errorId = useId();
+  const edited = baseCents !== standardCents || finalCents != null;
+
+  useEffect(() => {
+    if (!open) return;
+    const input = originalInputRef.current;
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }, [open]);
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (next) {
+      setOriginalText((baseCents / 100).toFixed(2));
+      setFinalText(finalCents != null ? (finalCents / 100).toFixed(2) : "");
+      setError("");
+    }
+  };
+
+  const applyOriginal = () => {
+    const cents = parseYuanToCents(originalText);
+    if (cents == null) {
+      setError("请输入有效的原价金额");
+      return;
+    }
+    setError("");
+    onSetOriginal(cents === standardCents ? null : cents);
+  };
+
+  const applyFinal = () => {
+    const cents = parseYuanToCents(finalText);
+    if (cents == null) {
+      setError("请输入有效的最终价金额");
+      return;
+    }
+    setError("");
+    onSetFinal(cents);
+  };
+
+  const reset = () => {
+    onSetOriginal(null);
+    onSetFinal(null);
+    setError("");
+    setOpen(false);
+  };
+
+  return (
+    <Popover.Root open={open} onOpenChange={handleOpenChange}>
+      <Popover.Trigger
+        render={
+          <Button
+            variant={edited ? "default" : "outline"}
+            size="icon-xs"
+            title={edited ? "已改价，点击修改或恢复" : "改价"}
+          />
+        }
+      >
+        <PencilLine className="h-3 w-3" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner
+          side="bottom"
+          align="end"
+          sideOffset={6}
+          collisionPadding={8}
+          className="z-[80]"
+        >
+          <Popover.Popup className="w-[280px] max-w-[calc(100vw-16px)] rounded-xl border border-border/60 bg-card p-3 shadow-popover outline-none">
+            <div className="flex items-center justify-between gap-2">
+              <Popover.Title className="text-caption font-medium">
+                改价
+              </Popover.Title>
+              <span className="shrink-0 text-[11px] text-muted-foreground">
+                标准价 ¥{(standardCents / 100).toFixed(2)}
+              </span>
+            </div>
+
+            <div className="mt-2 space-y-1.5">
+              <div className="text-[11px] text-muted-foreground">
+                修改原价（仅本次开单生效，折扣按新原价计算）
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Input
+                  ref={originalInputRef}
+                  value={originalText}
+                  onChange={(e) => {
+                    setOriginalText(e.target.value);
+                    if (error) setError("");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      applyOriginal();
+                    }
+                  }}
+                  inputMode="decimal"
+                  placeholder="原价（元）"
+                  aria-label="修改原价（元）"
+                  aria-invalid={!!error}
+                  aria-describedby={error ? errorId : undefined}
+                  className="tabular h-8 min-w-0 flex-1 text-center text-caption"
+                />
+                <Button size="sm" onClick={applyOriginal}>
+                  <Check className="h-3.5 w-3.5" />
+                  确定
+                </Button>
+              </div>
+            </div>
+
+            <div className="mt-3 space-y-1.5 border-t border-border/60 pt-2">
+              <div className="text-[11px] text-muted-foreground">
+                直接指定最终价（单位折后价，设置后不再参与折扣）
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Input
+                  value={finalText}
+                  onChange={(e) => {
+                    setFinalText(e.target.value);
+                    if (error) setError("");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      applyFinal();
+                    }
+                  }}
+                  inputMode="decimal"
+                  placeholder="最终价（元）"
+                  aria-label="直接指定最终价（元）"
+                  aria-invalid={!!error}
+                  aria-describedby={error ? errorId : undefined}
+                  className="tabular h-8 min-w-0 flex-1 text-center text-caption"
+                />
+                <Button size="sm" onClick={applyFinal}>
+                  <Check className="h-3.5 w-3.5" />
+                  确定
+                </Button>
+              </div>
+            </div>
+
+            {error && (
+              <p id={errorId} role="alert" className="mt-1 text-[11px] text-destructive">
+                {error}
+              </p>
+            )}
+
+            <div className="mt-2 flex items-center justify-between border-t border-border/60 pt-2">
+              <span className="text-[11px] text-muted-foreground">
+                {finalCents != null
+                  ? `最终价 ¥${(finalCents / 100).toFixed(2)}`
+                  : `当前原价 ¥${(baseCents / 100).toFixed(2)}`}
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-[11px]"
+                onClick={reset}
+                disabled={!edited}
+              >
+                恢复标准价
               </Button>
             </div>
           </Popover.Popup>

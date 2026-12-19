@@ -6,7 +6,6 @@ import { Plus } from "lucide-react";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -74,10 +73,9 @@ export function MasterDataDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent size="lg">
         <DialogHeader>
-          <DialogTitle>品牌 / 供应商</DialogTitle>
-          <DialogDescription>维护主数据后，可在新建商品时直接选择</DialogDescription>
+          <DialogTitle hint="维护品牌与供应商后，新建商品时可直接从下拉中选择">品牌 / 供应商</DialogTitle>
         </DialogHeader>
 
         <Tabs defaultValue="brand">

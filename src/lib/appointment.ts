@@ -7,8 +7,7 @@ import { generateNo } from "@/lib/ledger";
 // - 服务预约：签到 → 自动生成待结算的服务订单（PENDING），关联到预约，可在收银台继续结算
 // - 寄养预约：签到 → 状态 CHECKED_IN（第四阶段激活入住流程）
 export async function checkInAppointmentLogic(
-  appointmentId: string,
-  staffId: string
+  appointmentId: string
 ): Promise<{ ok: true; orderId?: string } | { ok: false; error: string }> {
   return await prisma.$transaction(async (tx) => {
     const appt = await tx.appointment.findUnique({ where: { id: appointmentId } });
@@ -31,7 +30,8 @@ export async function checkInAppointmentLogic(
         data: {
           orderNo: generateNo("ORD"),
           memberId: appt.memberId ?? undefined,
-          staffId,
+          // 预约指定的员工即待结算单的销售 / 服务人员
+          staffId: appt.staffId ?? null,
           status: "PENDING",
           totalAmount: service.standardPrice,
           discountAmount: 0,

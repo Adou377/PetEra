@@ -1,5 +1,5 @@
 // 全局搜索业务 handler（迁移自 src/app/(app)/search/actions.ts 服务端函数体）
-// 鉴权统一交给 dispatcher；角色判断改用 ctx.role（商品仅老板可见，与库存页权限一致）。
+// 鉴权统一交给 dispatcher。
 import { prisma } from "@/lib/prisma";
 import type { Ctx } from "../src/ipc";
 import type { SearchResults } from "@/lib/contract/search";
@@ -7,7 +7,7 @@ import type { SearchResults } from "@/lib/contract/search";
 const EMPTY: SearchResults = { members: [], orders: [], products: [] };
 const LIMIT = 5;
 
-export async function globalSearch(args: { query: string }, ctx: Ctx): Promise<SearchResults> {
+export async function globalSearch(args: { query: string }, _ctx: Ctx): Promise<SearchResults> {
   const q = (args?.query ?? "").trim();
   if (!q) return EMPTY;
 
@@ -37,21 +37,25 @@ export async function globalSearch(args: { query: string }, ctx: Ctx): Promise<S
         member: { select: { name: true, phone: true } },
       },
     }),
-    ctx.role === "BOSS"
-      ? prisma.product.findMany({
-          where: {
-            OR: [
-              { name: contains },
-              { brand: contains },
-              { barcode: contains },
-              { spec: contains },
-            ],
-          },
-          take: LIMIT,
-          orderBy: { name: "asc" },
-          select: { id: true, name: true, brand: true, spec: true, barcode: true },
-        })
-      : Promise.resolve([]),
+    prisma.product.findMany({
+      where: {
+        OR: [
+          { name: contains },
+          { brandRef: { name: contains } },
+          { barcode: contains },
+          { spec: contains },
+        ],
+      },
+      take: LIMIT,
+      orderBy: { name: "asc" },
+      select: {
+        id: true,
+        name: true,
+        brandRef: { select: { name: true } },
+        spec: true,
+        barcode: true,
+      },
+    }),
   ]);
 
   return {
@@ -74,7 +78,7 @@ export async function globalSearch(args: { query: string }, ctx: Ctx): Promise<S
       id: p.id,
       label: p.name,
       sublabel:
-        [p.brand, p.spec].filter(Boolean).join(" · ") +
+        [p.brandRef?.name, p.spec].filter(Boolean).join(" · ") +
         (p.barcode ? ` · 条码 ${p.barcode}` : ""),
       href: "/inventory",
     })),

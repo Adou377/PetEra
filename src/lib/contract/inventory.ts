@@ -18,7 +18,6 @@ export type ProductView = {
   categoryId: string;
   categoryName: string;
   name: string;
-  brand: string | null;
   // P0-4：品牌/供应商主数据
   brandId: string | null;
   brandName: string | null;
@@ -93,8 +92,6 @@ export type CreateSkuInput = {
 export type CreateProductInput = {
   categoryId: string;
   name: string;
-  // 兼容旧字段：自由文本品牌（有 brandId 时以主数据为准）
-  brand?: string | null;
   brandId?: string | null;
   supplierId?: string | null;
   spec?: string | null;

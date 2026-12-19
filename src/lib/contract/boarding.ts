@@ -104,6 +104,8 @@ export type CheckInBoardingInput = {
   memberId: string;
   petId: string;
   cageId: string;
+  // 指派员工（员工名册，可空）
+  staffId?: string | null;
   appointmentId?: string | null;
   checkInAt: string;
   expectedCheckOutAt: string;

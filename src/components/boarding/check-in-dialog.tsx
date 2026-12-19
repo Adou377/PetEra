@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { X, CalendarClock } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -30,7 +30,7 @@ export function CheckInDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent size="xl">
         {open && <CheckInForm onCreated={onCreated} onOpenChange={onOpenChange} />}
       </DialogContent>
     </Dialog>
@@ -150,6 +150,7 @@ function CheckInForm({
         memberId: selectedMember.id,
         petId: selectedPetId,
         cageId,
+        staffId: staffId || null,
         appointmentId: presetId || null,
         checkInAt: start.toISOString(),
         expectedCheckOutAt: end.toISOString(),
@@ -170,8 +171,7 @@ function CheckInForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>入住登记</DialogTitle>
-        <DialogDescription>选择会员与宠物、分配笼位，登记后笼位变为占用</DialogDescription>
+        <DialogTitle hint="选择会员与宠物、分配笼位；登记成功后笼位变为占用">入住登记</DialogTitle>
       </DialogHeader>
 
       <div className="space-y-4">

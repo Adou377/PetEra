@@ -111,15 +111,21 @@ export type SettleLineInput = {
   redeemKind?: "SERVICE" | "PRODUCT";
   // 手动折扣率（P0-T1）：存在时覆盖会员折扣，区间 (0,1]
   manualDiscount?: number;
+  // 直接指定最终单价（分）：存在时覆盖折扣计算
+  finalPriceCents?: number;
+  // 服务项销售员（员工名册；空 = 老板）
+  staffId?: string | null;
   // P0-4：商品规格（kind=PRODUCT 且有规格时）
   skuId?: string;
+  // 规格名快照（挂单时写入，取单展示用）
+  skuName?: string | null;
 };
 
-// 收银台可选销售员（P0-3）
+// 收银台可选销售员（员工名册）
 export type PosStaff = {
   id: string;
   name: string;
-  role: "BOSS" | "STAFF";
+  position: string | null;
 };
 
 export type SettlePaymentInput = {
@@ -135,104 +141,60 @@ export type SettleOrderInput = {
   waiveCents?: number;
   // P1-D：优惠券码（可空）
   couponCode?: string;
-  // P0-3：销售员（空则回退为当前登录人）
-  staffId?: string | null;
-};
-
-// 收银台运行所需的门店偏好（所有登录员工可读，与 BOSS 专属的 settings:get 区分）
-export type PosConfig = {
-  // STAFF 是否可手动折扣/抹零（BOSS 恒为 true）
-  allowManualDiscount: boolean;
-};
-
-export type SettlePendingInput = {
-  orderId: string;
-  payments?: SettlePaymentInput[];
-  // P0-3：销售员（空则回退为当前登录人）
-  staffId?: string | null;
+  // 结算已有 PENDING 订单（挂单 / 预约签到）
+  orderId?: string;
 };
 
 export type SettleActionResult =
   | { ok: true; data: SettleResult }
   | { ok: false; error: string };
 
+// 待结算订单来源：挂单 / 预约签到
+export type PendingOrderSource = "HOLD" | "APPOINTMENT";
+
 export type PendingOrderView = {
   id: string;
   orderNo: string;
   memberName: string | null;
   memberPhone: string | null;
-  actualAmount: number;
+  itemCount: number;
+  // 当前明细合计（元，折前）
+  totalAmount: number;
+  source: PendingOrderSource;
   createdAt: string;
 };
 
 export type PendingOrderLine = {
-  kind: "SERVICE" | "PRODUCT" | "PACKAGE_REDEMPTION";
+  kind: "SERVICE" | "PRODUCT" | "BOARDING_FEE" | "PACKAGE_REDEMPTION" | "PACKAGE";
   refId: string;
   name: string;
   unitPriceCents: number;
   quantity: number;
   redeemKind?: "SERVICE" | "PRODUCT";
   stock?: number;
+  // 服务项销售员（员工名册；空 = 老板）
+  staffId?: string | null;
   // P0-4：商品规格
   skuId?: string;
   skuName?: string | null;
 };
 
 export type PendingOrderData = {
+  orderId: string;
   orderNo: string;
+  source: PendingOrderSource;
   member: PosMember | null;
   items: PendingOrderLine[];
-};
-
-// ============ 挂单 / 取单（P0-T2） ============
-
-export type HoldItemSnapshot = {
-  kind: "SERVICE" | "PRODUCT" | "BOARDING_FEE" | "PACKAGE_REDEMPTION" | "PACKAGE";
-  refId: string;
-  name: string;
-  unitPriceCents: number;
-  quantity: number;
-  // 挂单时的会员折扣率（取单时按当前会员等级重算）
-  discount: number;
-  redeemKind?: "SERVICE" | "PRODUCT";
-  // P0-4：商品规格（取单查询时按 SKU 回填库存）
-  skuId?: string;
-  // 规格名快照（取单后购物车展示用）
-  skuName?: string | null;
-  // 取单查询时回填的当前库存（展示/缺货标记用）
-  stock?: number;
-  // 手动折扣率快照（T1：取单结算时继续生效，覆盖会员折扣）
-  manualDiscount?: number;
-};
-
-export type HoldOrderView = {
-  id: string;
-  holdNo: string;
-  memberName: string | null;
-  memberPhone: string | null;
-  itemCount: number;
-  // 折后合计（分；不含抹零）
-  totalCents: number;
-  waiveCents: number;
-  createdAt: string;
-};
-
-export type HoldOrderData = {
-  id: string;
-  holdNo: string;
-  items: HoldItemSnapshot[];
-  waiveCents: number;
-  member: PosMember | null;
-  // 取单时库存不足的行序号（items 下标）
+  // 载入时库存不足的行序号（items 下标）
   outOfStockLines: number[];
 };
 
-export type HoldCreateInput = {
-  items: HoldItemSnapshot[];
-  waiveCents?: number;
+// 挂单 = 创建 PENDING Order（不扣库存、不收款）
+export type PendingCreateInput = {
+  items: SettleLineInput[];
   memberId?: string | null;
 };
 
-export type HoldActionResult =
-  | { ok: true; data: { id: string; holdNo: string } }
+export type PendingActionResult =
+  | { ok: true; data: { id: string; orderNo: string } }
   | { ok: false; error: string };

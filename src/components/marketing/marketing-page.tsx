@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Pagination, usePageSize } from "@/components/ui/pagination";
 import {
@@ -27,8 +27,10 @@ import {
   toggleCouponTemplate,
   issueCoupon,
   listCoupons,
+  cancelCoupon,
 } from "@/app/(app)/marketing/actions";
 import { listMembers } from "@/app/(app)/members/actions";
+import { Th, Td } from "@/components/ui/table";
 import type {
   CouponTemplateView,
   CouponView,
@@ -50,6 +52,8 @@ export function MarketingPage() {
   const [templates, setTemplates] = useState<CouponTemplateView[] | null>(null);
   const [coupons, setCoupons] = useState<{ coupons: CouponView[]; total: number } | null>(null);
   const [couponFilter, setCouponFilter] = useState("ALL");
+  const [couponKeyword, setCouponKeyword] = useState("");
+  const [couponTemplateId, setCouponTemplateId] = useState("");
   const [couponPage, setCouponPage] = useState(1);
   const [couponPageSize, setCouponPageSize] = usePageSize();
   const [, startTransition] = useTransition();
@@ -65,12 +69,19 @@ export function MarketingPage() {
       setCoupons(
         await listCoupons({
           status: couponFilter,
+          keyword: couponKeyword.trim() || undefined,
+          templateId: couponTemplateId || undefined,
           skip: (couponPage - 1) * couponPageSize,
           take: couponPageSize,
         })
       );
     });
-  }, [couponFilter, couponPage, couponPageSize]);
+  }, [couponFilter, couponKeyword, couponTemplateId, couponPage, couponPageSize]);
+
+  const reloadAll = useCallback(() => {
+    loadTemplates();
+    loadCoupons();
+  }, [loadTemplates, loadCoupons]);
 
   useEffect(() => {
     loadTemplates();
@@ -97,28 +108,57 @@ export function MarketingPage() {
           </ListPageToolbar>
 
           {tab === "coupons" && (
-            <Tabs
-              value={couponFilter}
-              onValueChange={(v) => {
-                setCouponFilter(v);
-                setCouponPage(1);
-              }}
-            >
-              <TabsList>
-                {(
-                  [
-                    ["ALL", "全部"],
-                    ["AVAILABLE", "可用"],
-                    ["USED", "已用"],
-                    ["EXPIRED", "已过期"],
-                  ] as const
-                ).map(([k, label]) => (
-                  <TabsTrigger key={k} value={k}>
-                    {label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
+            <div className="flex flex-wrap items-center gap-2">
+              <Tabs
+                value={couponFilter}
+                onValueChange={(v) => {
+                  setCouponFilter(v);
+                  setCouponPage(1);
+                }}
+              >
+                <TabsList>
+                  {(
+                    [
+                      ["ALL", "全部"],
+                      ["AVAILABLE", "可用"],
+                      ["USED", "已用"],
+                      ["EXPIRED", "已过期"],
+                      ["CANCELLED", "已作废"],
+                    ] as const
+                  ).map(([k, label]) => (
+                    <TabsTrigger key={k} value={k}>
+                      {label}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Input
+                  value={couponKeyword}
+                  onChange={(e) => {
+                    setCouponKeyword(e.target.value);
+                    setCouponPage(1);
+                  }}
+                  placeholder="搜索券码 / 会员姓名 / 手机号"
+                  className="h-8 w-56"
+                />
+                <select
+                  value={couponTemplateId}
+                  onChange={(e) => {
+                    setCouponTemplateId(e.target.value);
+                    setCouponPage(1);
+                  }}
+                  className="h-8 rounded-lg border border-input bg-card px-2 text-sm outline-none focus:border-primary"
+                >
+                  <option value="">全部模板</option>
+                  {(templates ?? []).map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
           )}
         </ListPageHeader>
 
@@ -174,7 +214,7 @@ export function MarketingPage() {
                       </div>
 
                       <div className="mt-3 flex items-center justify-end gap-2">
-                        <IssueDialog template={t} onDone={loadTemplates} />
+                        <IssueDialog template={t} onDone={reloadAll} />
                         <Button
                           variant="outline"
                           size="sm"
@@ -211,12 +251,14 @@ export function MarketingPage() {
                 <table className="w-full text-left">
                   <thead>
                     <tr className="border-b border-border/60">
-                      <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">券码</th>
-                      <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">模板</th>
-                      <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">优惠</th>
-                      <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">归属会员</th>
-                      <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">状态</th>
-                      <th className="px-4 py-2.5 text-label font-medium text-muted-foreground">有效期至</th>
+                      <Th>券码</Th>
+                      <Th>模板</Th>
+                      <Th>优惠</Th>
+                      <Th>归属会员</Th>
+                      <Th>状态</Th>
+                      <Th>有效期至</Th>
+                      <Th>使用订单 / 时间</Th>
+                      <Th className="text-right">操作</Th>
                     </tr>
                   </thead>
                   <tbody>
@@ -224,21 +266,70 @@ export function MarketingPage() {
                       const st = COUPON_STATUS[c.status];
                       return (
                         <tr key={c.id} className="border-b border-border/40 last:border-0 hover:bg-secondary/40">
-                          <td className="tabular px-4 py-2.5 font-mono text-sm font-semibold">{c.code}</td>
-                          <td className="px-4 py-2.5">{c.templateName}</td>
-                          <td className="tabular px-4 py-2.5 text-caption">
+                          <Td className="tabular font-mono text-sm font-semibold">{c.code}</Td>
+                          <Td>{c.templateName}</Td>
+                          <Td className="tabular text-caption">
                             {c.type === "FIXED_AMOUNT" ? `减 ¥${fmtMoney(c.value)}` : `${c.value}% 折`}
                             {c.threshold > 0 ? ` / 满${fmtMoney(c.threshold)}` : ""}
-                          </td>
-                          <td className="px-4 py-2.5 text-caption">
+                          </Td>
+                          <Td className="text-caption">
                             {c.memberName ?? <span className="text-muted-foreground">未绑定</span>}
-                          </td>
-                          <td className="px-4 py-2.5">
+                          </Td>
+                          <Td>
                             <Badge className={cn("rounded-md", st.cls)}>{st.text}</Badge>
-                          </td>
-                          <td className="tabular px-4 py-2.5 text-caption text-muted-foreground">
+                          </Td>
+                          <Td className="tabular text-caption text-muted-foreground">
                             {new Date(c.expiresAt).toLocaleDateString("zh-CN")}
-                          </td>
+                          </Td>
+                          <Td className="text-caption text-muted-foreground">
+                            {c.orderNo ? (
+                              <div>
+                                <div className="tabular">{c.orderNo}</div>
+                                {c.usedAt ? (
+                                  <div className="tabular text-[11px]">
+                                    {new Date(c.usedAt).toLocaleString("zh-CN")}
+                                  </div>
+                                ) : null}
+                              </div>
+                            ) : (
+                              "—"
+                            )}
+                          </Td>
+                          <Td className="text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                variant="ghost"
+                                size="xs"
+                                onClick={() => {
+                                  void navigator.clipboard.writeText(c.code);
+                                  toast.success(`已复制券码 ${c.code}`);
+                                }}
+                              >
+                                <Copy className="h-3.5 w-3.5" />
+                                复制
+                              </Button>
+                              {c.status === "AVAILABLE" && (
+                                <Button
+                                  variant="ghost"
+                                  size="xs"
+                                  className="text-muted-foreground hover:text-destructive"
+                                  onClick={async () => {
+                                    if (!window.confirm(`确认作废券 ${c.code}？作废后不可核销。`)) return;
+                                    const r = await cancelCoupon(c.id);
+                                    if (r.ok) {
+                                      toast.success("券已作废");
+                                      loadCoupons();
+                                    } else {
+                                      toast.error(r.error);
+                                    }
+                                  }}
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                  作废
+                                </Button>
+                              )}
+                            </div>
+                          </Td>
                         </tr>
                       );
                     })}
@@ -315,10 +406,9 @@ function NewTemplateDialog({ onCreated }: { onCreated: () => void }) {
         新建模板
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent size="md">
           <DialogHeader>
-            <DialogTitle>新建券模板</DialogTitle>
-            <DialogDescription>满减券按固定金额减价；折扣券按百分比折扣（1-99）</DialogDescription>
+            <DialogTitle hint="满减券按固定金额减免；折扣券按百分比折扣（1–99）">新建券模板</DialogTitle>
           </DialogHeader>
           <form onSubmit={submit} className="space-y-3">
             <div>
@@ -430,18 +520,34 @@ function IssueDialog({ template, onDone }: { template: CouponTemplateView; onDon
         发券
       </Button>
       <Dialog open={open} onOpenChange={(v) => !v && close()}>
-        <DialogContent className="max-w-md">
+        <DialogContent size="md">
           <DialogHeader>
-            <DialogTitle>发放券 · {template.name}</DialogTitle>
-            <DialogDescription>
-              已发 {template.issuedCount} / {template.totalCount === -1 ? "不限" : template.totalCount}，有效期至{" "}
-              {new Date(template.endAt).toLocaleDateString("zh-CN")}
-            </DialogDescription>
+            <DialogTitle hint="按模板生成券码，可复制发给会员；绑定会员发券时会校验每人限领">
+              发放券 · {template.name}
+            </DialogTitle>
           </DialogHeader>
+
+          <p className="text-caption text-muted-foreground">
+            已发 {template.issuedCount} / {template.totalCount === -1 ? "不限" : template.totalCount}，有效期至{" "}
+            {new Date(template.endAt).toLocaleDateString("zh-CN")}
+          </p>
 
           {resultCodes ? (
             <div className="space-y-3">
-              <div className="text-caption text-muted-foreground">券码已生成，可复制发给会员：</div>
+              <div className="flex items-center justify-between text-caption text-muted-foreground">
+                <span>券码已生成，可复制发给会员：</span>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(resultCodes.join("\n"));
+                    toast.success(`已复制 ${resultCodes.length} 个券码`);
+                  }}
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  复制全部
+                </Button>
+              </div>
               <div className="max-h-56 space-y-1 overflow-y-auto rounded-xl bg-muted/40 p-3">
                 {resultCodes.map((c) => (
                   <div key={c} className="flex items-center justify-between rounded-lg bg-card px-3 py-1.5">
@@ -469,6 +575,25 @@ function IssueDialog({ template, onDone }: { template: CouponTemplateView; onDon
             </div>
           ) : (
             <div className="space-y-3">
+              {/* 模板摘要：优惠内容 / 门槛 / 有效期 / 已发限量 */}
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted/40 px-3 py-2 text-caption">
+                <span className="text-muted-foreground">
+                  优惠：
+                  {template.type === "FIXED_AMOUNT"
+                    ? `减 ¥${fmtMoney(template.value)}`
+                    : `${template.value}% 折扣`}
+                </span>
+                <span className="text-muted-foreground">
+                  门槛：{template.threshold > 0 ? `满 ¥${fmtMoney(template.threshold)}` : "无门槛"}
+                </span>
+                <span className="text-muted-foreground">
+                  已发 / 限量：{template.issuedCount} /{" "}
+                  {template.totalCount === -1 ? "不限" : template.totalCount}
+                </span>
+                <span className="text-muted-foreground">
+                  有效期至 {new Date(template.endAt).toLocaleDateString("zh-CN")}
+                </span>
+              </div>
               <div>
                 <Label>发放数量</Label>
                 <Input type="number" min={1} max={100} value={count} onChange={(e) => setCount(e.target.value)} />

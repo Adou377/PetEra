@@ -7,7 +7,6 @@ import { Check, ClipboardCopy, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -25,6 +24,12 @@ const METHOD_LABEL: Record<string, string> = {
 
 const yuan = (cents: number) => (cents / 100).toFixed(2);
 
+// 手机号隐私展示：保留前 3 位与后 4 位，中间 4 位用 * 代替
+function maskPhone(phone: string): string {
+  if (phone.length < 8) return phone;
+  return `${phone.slice(0, 3)}****${phone.slice(-4)}`;
+}
+
 function buildReceiptText(r: OrderReceipt): string {
   const lines: string[] = [];
   lines.push(r.storeName);
@@ -33,7 +38,7 @@ function buildReceiptText(r: OrderReceipt): string {
   lines.push(`单号：${r.orderNo}`);
   lines.push(`时间：${new Date(r.createdAt).toLocaleString("zh-CN")}`);
   if (r.staffName) lines.push(`销售员：${r.staffName}`);
-  lines.push(`顾客：${r.memberName ?? "散客"}${r.memberPhone ? `（${r.memberPhone}）` : ""}`);
+  lines.push(`顾客：${r.memberName ?? "散客"}${r.memberPhone ? `（${maskPhone(r.memberPhone)}）` : ""}`);
   lines.push("———————————");
   for (const i of r.items) {
     lines.push(`${i.name}${i.spec ? `（${i.spec}）` : ""} ×${i.quantity}`);
@@ -71,6 +76,15 @@ export function ReceiptDialog({
 }) {
   const [copied, setCopied] = useState(false);
 
+  // 统一关闭入口：无论点击关闭按钮还是 Esc 关闭，都触发 onClosed（结算页用于清空购物车）
+  const handleOpenChange = (v: boolean) => {
+    onOpenChange(v);
+    if (!v) {
+      setCopied(false);
+      onClosed?.();
+    }
+  };
+
   const copy = async () => {
     if (!receipt) return;
     try {
@@ -84,20 +98,10 @@ export function ReceiptDialog({
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(v) => {
-        onOpenChange(v);
-        if (!v) {
-          setCopied(false);
-          onClosed?.();
-        }
-      }}
-    >
-      <DialogContent className="max-w-sm" showCloseButton={false}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent size="sm" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>电子小票</DialogTitle>
-          <DialogDescription>可截图或复制文本发送给顾客</DialogDescription>
+          <DialogTitle hint="可截图或复制文本发送给顾客">电子小票</DialogTitle>
         </DialogHeader>
 
         {receipt && (
@@ -138,7 +142,7 @@ export function ReceiptDialog({
                 <span>顾客</span>
                 <span>
                   {receipt.memberName ?? "散客"}
-                  {receipt.memberPhone ? `（${receipt.memberPhone}）` : ""}
+                  {receipt.memberPhone ? `（${maskPhone(receipt.memberPhone)}）` : ""}
                 </span>
               </div>
             </div>
@@ -225,7 +229,7 @@ export function ReceiptDialog({
         )}
 
         <div className="flex gap-2">
-          <Button variant="outline" className="flex-1" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" className="flex-1" onClick={() => handleOpenChange(false)}>
             <X className="h-3.5 w-3.5" />
             关闭
           </Button>
