@@ -19,25 +19,36 @@ const METHOD_LABEL: Record<string, string> = {
   WECHAT: "微信",
   ALIPAY: "支付宝",
   CASH: "现金",
-  BALANCE: "余额",
+  // 与底部「储值余额」区分：这里表示本单的支付方式，而非账户剩余
+  BALANCE: "储值支付",
   DEPOSIT: "押金",
 };
 
 const yuan = (cents: number) => (cents / 100).toFixed(2);
 
-// 手机号隐私展示：保留前 3 位与后 4 位，中间 4 位用 * 代替
+// 手机号隐私展示：长号保留前 3 后 4，短号一律脱敏，避免明文暴露
 function maskPhone(phone: string): string {
-  if (phone.length < 8) return phone;
-  return `${phone.slice(0, 3)}****${phone.slice(-4)}`;
+  if (!phone) return phone;
+  if (phone.length <= 4) return "*".repeat(phone.length);
+  const head = phone.length >= 11 ? 3 : 2;
+  const tail = phone.length >= 11 ? 4 : 1;
+  return `${phone.slice(0, head)}${"*".repeat(phone.length - head - tail)}${phone.slice(-tail)}`;
+}
+
+// 截图版与复制文本版共用同一时间口径，避免两处展示不一致
+function formatReceiptTime(iso: string): string {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 function buildReceiptText(r: OrderReceipt): string {
   const lines: string[] = [];
   lines.push(r.storeName);
   if (r.storePhone) lines.push(`电话：${r.storePhone}`);
-  lines.push("— 消费小票 —");
+  lines.push("———————————");
   lines.push(`单号：${r.orderNo}`);
-  lines.push(`时间：${new Date(r.createdAt).toLocaleString("zh-CN")}`);
+  lines.push(`时间：${formatReceiptTime(r.createdAt)}`);
   if (r.staffName) lines.push(`销售员：${r.staffName}`);
   lines.push(`顾客：${r.memberName ?? "散客"}${r.memberPhone ? `（${maskPhone(r.memberPhone)}）` : ""}`);
   lines.push("———————————");
@@ -123,7 +134,6 @@ export function ReceiptDialog({
               {receipt.storePhone && (
                 <div className="mt-0.5 text-neutral-500">{receipt.storePhone}</div>
               )}
-              <div className="mt-1 text-neutral-400">消费小票</div>
             </div>
 
             <div className="my-2 border-t border-dashed border-neutral-300" />
@@ -135,14 +145,7 @@ export function ReceiptDialog({
               </div>
               <div className="flex justify-between gap-2">
                 <span>时间</span>
-                <span className="tabular">
-                  {new Date(receipt.createdAt).toLocaleString("zh-CN", {
-                    month: "2-digit",
-                    day: "2-digit",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </span>
+                <span className="tabular">{formatReceiptTime(receipt.createdAt)}</span>
               </div>
               {receipt.staffName && (
                 <div className="flex justify-between gap-2">
@@ -211,6 +214,9 @@ export function ReceiptDialog({
                 <span>实付</span>
                 <span className="tabular">¥{yuan(receipt.actualCents)}</span>
               </div>
+              {receipt.payments.length > 0 && (
+                <div className="pt-1 text-[11px] text-neutral-400">支付方式</div>
+              )}
               {receipt.payments.map((p, idx) => (
                 <div key={`${p.method}-${idx}`} className="flex justify-between text-neutral-500">
                   <span className="pl-2">{METHOD_LABEL[p.method] ?? p.method}</span>

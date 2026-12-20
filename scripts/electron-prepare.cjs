@@ -1,18 +1,27 @@
 /**
  * 打包前资源整理：静态导出产物 + 主进程 bundle + 原生依赖 组装为可分发的 dist/app。
- * 前置：已执行 `next build`（产出 out/）与 `electron:esbuild`（产出 dist/electron/）。
+ * 前置：已执行 `next build`（产出 out/）与 `esbuild:electron`（产出 dist/electron/）。
  *
  * 产物布局：
  *   dist/app/
  *     electron/main.mjs, preload.cjs   ← esbuild 主进程产物（含全部后端业务）
  *     renderer/**                      ← out/ 静态导出产物（生产经 app:// 协议加载）
  *     prisma/migrations/               ← 启动迁移 SQL
- *     node_modules/@libsql/**          ← 原生驱动（sqlite/napi 二进制 + 纯 JS 运行时）
+ *     node_modules/@libsql/**          ← 原生驱动（按目标平台/架构选择 .node 二进制）
  *     node_modules/@prisma/**          ← 运行时依赖白名单（adapter / client runtime）
  *     package.json                     ← main 指向 electron/main.mjs
+ *
+ * 跨平台：通过环境变量 PETERA_TARGET_PLATFORM / PETERA_TARGET_ARCH 指定目标平台/架构。
+ *   未指定时默认取本机 process.platform / process.arch（保持原有行为）。
+ *   原生二进制由 libsql-bins.cjs 负责解析（本机已安装 → npm 缓存 → 自动下载）。
  */
 const fs = require("fs");
 const path = require("path");
+const {
+  LIBSQL_PLATFORM_PKG,
+  resolveLibsqlTargets,
+  ensureLibsqlBinaries,
+} = require("./libsql-bins.cjs");
 
 const webRoot = path.resolve(__dirname, "..");
 const outDir = path.join(webRoot, "dist", "app");
@@ -24,6 +33,9 @@ const PRISMA_RUNTIME_PKGS = [
   "driver-adapter-utils",
   "debug",
 ];
+
+// 所有已知的平台专用包名，拷贝 @libsql 基础 JS 包时需要排除
+const PLATFORM_PKG_NAMES = new Set(Object.values(LIBSQL_PLATFORM_PKG));
 
 function copyDir(src, dest) {
   if (!fs.existsSync(src)) {
@@ -37,6 +49,12 @@ function rmrf(p) {
 }
 
 function main() {
+  const targetPlatform = process.env.PETERA_TARGET_PLATFORM || process.platform;
+  const targetArch = process.env.PETERA_TARGET_ARCH || process.arch;
+  const libsqlTargets = resolveLibsqlTargets(targetPlatform, targetArch);
+
+  console.log(`[prepare] 目标平台：${targetPlatform}-${targetArch}（libsql: ${libsqlTargets.join(", ")}）`);
+
   for (const rel of ["dist/electron/main.mjs", "dist/electron/preload.cjs", "out/index.html"]) {
     if (!fs.existsSync(path.join(webRoot, ...rel.split("/")))) {
       throw new Error(`缺少构建产物：${rel}（请先执行 npm run build 与 npm run esbuild:electron）`);
@@ -64,9 +82,25 @@ function main() {
   console.log("[prepare] 复制 prisma/migrations …");
   copyDir(path.join(webRoot, "prisma", "migrations"), path.join(outDir, "prisma", "migrations"));
 
-  // ---- 原生 / 运行时依赖（esbuild external 的部分） ----
-  console.log("[prepare] 复制 @libsql 运行时依赖 …");
-  copyDir(path.join(webRoot, "node_modules", "@libsql"), path.join(outDir, "node_modules", "@libsql"));
+  // ---- @libsql：JS 包取本机安装，原生二进制按目标平台分别解析 ----
+  const libsqlSrc = path.join(webRoot, "node_modules", "@libsql");
+  const libsqlDest = path.join(outDir, "node_modules", "@libsql");
+  fs.mkdirSync(libsqlDest, { recursive: true });
+
+  console.log("[prepare] 复制 @libsql JS 运行时包 …");
+  for (const name of fs.readdirSync(libsqlSrc)) {
+    if (PLATFORM_PKG_NAMES.has(name)) continue; // 平台二进制单独处理
+    const src = path.join(libsqlSrc, name);
+    if (fs.statSync(src).isDirectory()) {
+      copyDir(src, path.join(libsqlDest, name));
+    }
+  }
+
+  const nativePkgs = ensureLibsqlBinaries(webRoot, libsqlTargets);
+  for (const { pkgName, dir } of nativePkgs) {
+    console.log(`[prepare] 注入 @libsql/${pkgName} 原生二进制 …`);
+    copyDir(dir, path.join(libsqlDest, pkgName));
+  }
 
   for (const pkg of PRISMA_RUNTIME_PKGS) {
     const src = path.join(webRoot, "node_modules", "@prisma", pkg);
@@ -76,6 +110,21 @@ function main() {
   }
 
   const pkg = JSON.parse(fs.readFileSync(path.join(webRoot, "package.json"), "utf8"));
+  const installedVersion = (name) =>
+    JSON.parse(fs.readFileSync(path.join(webRoot, "node_modules", ...name.split("/"), "package.json"), "utf8")).version;
+
+  // 声明 dist/app 实际携带的依赖：electron-builder 的依赖收集器优先在 appDir 内解析，
+  // 否则会回退到项目根 node_modules，把本机平台的 @libsql 二进制打进目标平台安装包。
+  const dependencies = {
+    "@libsql/client": installedVersion("@libsql/client"),
+  };
+  for (const { pkgName, version } of nativePkgs) {
+    dependencies[`@libsql/${pkgName}`] = version;
+  }
+  for (const name of PRISMA_RUNTIME_PKGS) {
+    dependencies[`@prisma/${name}`] = installedVersion(`@prisma/${name}`);
+  }
+
   const appPackageJson = {
     name: "pet-manager-desktop",
     productName: "宠纪 PetEra",
@@ -84,6 +133,7 @@ function main() {
     main: "electron/main.mjs",
     private: true,
     author: pkg.author || "",
+    dependencies,
   };
   fs.writeFileSync(
     path.join(outDir, "package.json"),
@@ -91,34 +141,22 @@ function main() {
     "utf8"
   );
 
-  // @libsql 原生二进制按平台/架构选择（需在目标平台执行过 npm install 才会存在）
-  const LIBSQL_PLATFORM_DIR = {
-    "win32-x64": "win32-x64-msvc",
-    "win32-arm64": "win32-arm64-msvc",
-    "darwin-x64": "darwin-x64",
-    "darwin-arm64": "darwin-arm64",
-    "linux-x64": "linux-x64-gnu",
-    "linux-arm64": "linux-arm64-gnu",
-  };
-  const libsqlPlatformDir = LIBSQL_PLATFORM_DIR[`${process.platform}-${process.arch}`];
-  if (!libsqlPlatformDir) {
-    throw new Error(`不支持的打包平台：${process.platform}-${process.arch}`);
-  }
-
-  // 健康检查
+  // 健康检查（按目标平台校验，而非本机平台）
   const required = [
     "electron/main.mjs",
     "electron/preload.cjs",
     "renderer/index.html",
     "prisma/migrations",
-    `node_modules/@libsql/${libsqlPlatformDir}/index.node`,
     "node_modules/@prisma/client/package.json",
   ];
+  for (const { pkgName } of nativePkgs) {
+    required.push(`node_modules/@libsql/${pkgName}/index.node`);
+  }
   for (const rel of required) {
     const p = path.join(outDir, rel);
     if (!fs.existsSync(p)) {
       const hint = rel.startsWith("node_modules/@libsql/")
-        ? `（提示：@libsql 原生二进制仅存在安装平台，请在 ${process.platform}-${process.arch} 环境执行 npm install 后重新打包）`
+        ? `（提示：目标平台原生二进制未就绪，请检查 npm registry 是否可访问）`
         : "";
       throw new Error(`整理后缺少关键文件：${rel}${hint}`);
     }

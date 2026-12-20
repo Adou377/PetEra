@@ -18,7 +18,6 @@ export async function seedCoreData(db: DB) {
       id: 1,
       storeName: "宠纪宠物店",
       phone: "010-88886666",
-      businessHours: "09:00 - 21:00",
       boardingDefaultDeposit: 200,
     },
   });

@@ -171,12 +171,13 @@ function createWindow(target: string, loadFileMode: boolean) {
     ? path.join(app.getAppPath(), "dist", "electron", "preload.cjs")
     : path.join(appRootOfProd(), "electron", "preload.cjs");
 
-  // 收银台为三栏布局（目录 1fr + 已选清单 360 + 结算 320），加侧边栏/内边距后
-  // 需要约 1366px 才能完整展示，故最小宽度与默认宽度一致
+  // 收银台三栏布局（目录 1fr + 已选清单 360 + 结算 320），加侧边栏/内边距后需约 1366px；
+  // 经营看板/财务页页头需在一行内放下 tabs(6 项) + 日期控件(自定义约 330px) + 统计周期(不换行)，
+  // 合计约需 1500px，故最小宽度与默认宽度取 1500
   mainWindow = new BrowserWindow({
-    width: 1366,
+    width: 1500,
     height: 860,
-    minWidth: 1366,
+    minWidth: 1500,
     minHeight: 700,
     title: "宠纪 PetEra",
     backgroundColor: "#f7f5f2",

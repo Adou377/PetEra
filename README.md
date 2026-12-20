@@ -52,10 +52,12 @@ prisma/
   seed.ts                     CLI 种子入口（演示数据见 src/lib/db/seed.ts）
 
 scripts/
+  build.cjs                   跨平台打包编排（按目标分别装配原生依赖并调用 electron-builder）
   esbuild-electron.cjs        主进程 + 后端业务打包（esbuild）
-  electron-prepare.cjs        装配 dist/app（静态产物 + 主进程 bundle + 原生依赖 + 迁移 SQL）
-  db-client.ts                脚本侧数据库客户端
-  empty-module.cjs / server-only-stub.cjs   打包桩模块
+  electron-prepare.cjs        装配 dist/app（静态产物 + 主进程 bundle + 目标平台原生依赖 + 迁移 SQL）
+  libsql-bins.cjs             解析/下载目标平台 @libsql 原生二进制（支持跨架构）
+  db-client.ts                CLI 种子脚本专用 Prisma 客户端
+  empty-module.cjs            esbuild 打包桩（替换 server-only）
 
 electron/
   src/main.ts                 主进程入口（app:// 协议、窗口、启动链）
@@ -106,8 +108,7 @@ npm install
 npx prisma generate
 
 # 3. 启动（桌面端是唯一可运行形态，业务经 IPC 可用）
-npm run electron:dev        # 通用
-npm run mac:dev             # macOS
+npm run electron:dev
 ```
 
 > 本项目不支持浏览器启动：页面没有独立后端，纯浏览器无 IPC，业务调用会报"仅支持桌面版"。
@@ -132,8 +133,8 @@ npx prisma db seed
 
 - **金额**：内部一律用「分」（Int）运算，落库转 `Decimal(10,2)`，避免浮点误差。
 - **会员等级**：由「单笔充值本金」判定并落库（`Member.memberLevel`）；等级数量、名称、门槛与折扣由 `StoreSettings.memberLevelConfig` 配置，按门槛升序评级；服务 / 商品分别打折，套餐与寄养按原价。
-- **订单**：`Order` + `OrderItem` + `PaymentRecord`，支持服务 / 商品 / 寄养费 / 套餐核销 / 套餐购买混合结算；挂单与预约签到统一为 `PENDING` 订单，在收银台「待结算」列表取单结算。
-- **退款**：`Order.refundedAmount` 累计追踪，部分退款时校验「已退 + 本次 ≤ 实付」，避免超额退款；退货回库写 `RETURN_IN` 日志。
+- **订单**：`Order` + `OrderItem` + `PaymentRecord`，支持服务 / 商品 / 寄养费 / 套餐核销 / 套餐购买混合结算；挂单与预约签到统一为 `PENDING` 订单，在收银台「待结算」列表取单结算。**寄养离店时可选附加消费（洗护 / 美容 / 商品），与寄养费合并为同一张订单、同一次结算、一张小票**（`BOARDING_FEE` 行 + `SERVICE` / `PRODUCT` 行，押金按 `DEPOSIT` 抵充）。
+- **退款**：行级退款（`OrderItem.paidAmount` 在结算时按行分摊整单优惠 / 券 / 抹零；`refundedAmount` / `refundedQuantity` 累计追踪）。按明细行退数量 / 金额，支持多次部分退款；商品按退款数量精确回库（`RETURN_IN`），储值 / 押金抵充部分按累计比例退回余额，外付部分记为线下退还；仅整单退完才恢复券、作废套餐；每次退款写入 `RefundRecord` / `RefundItem` 可审计。
 - **寄养**：押金抵充费用（`DEPOSIT`），多退到会员余额；离店结算与记账在同一事务内完成，保证「钱 / 笼位 / 记录」一致。
 - **并发**：库存扣减用条件 `updateMany`（`where stock >= quantity`），避免超卖。
 - **品牌**：商品只使用 `brandId` 关联 `Brand` 主数据，不再维护自由文本品牌。
@@ -154,13 +155,30 @@ npm run clean:next         # 清理 .next
 npm run esbuild:electron   # esbuild 打包 electron 主进程
 npm run electron:prepare   # 装配 dist/app（静态产物 + 主进程 + 原生依赖）
 npm run electron:dev       # 开发：next dev + esbuild 打包主进程 + 启动 Electron
-npm run electron:dir       # 产出未打包目录（release/<平台>-unpacked）
-npm run electron:build     # 构建安装包（Windows NSIS / macOS dmg+zip）
-
-npm run mac:dev            # macOS 开发调试（等价 electron:dev）
-npm run mac:dir            # macOS 未打包目录（release/mac*）
-npm run mac:build          # macOS 安装包 dmg + zip（release/）
 ```
+
+### 跨平台 / 跨架构打包
+
+统一入口 `node scripts/build.cjs <target>`，按目标自动装配对应平台的原生二进制并产出到 `release/build/<target>/`：
+
+| 命令 | 目标 | 产物 | 构建主机 |
+| --- | --- | --- | --- |
+| `npm run build:win` | Windows x64 | NSIS 安装包 | Windows |
+| `npm run build:win-arm64` | Windows ARM64 | NSIS 安装包 | Windows |
+| `npm run build:mac-intel` | Intel Mac (x64) | dmg + zip | macOS |
+| `npm run build:mac-arm` | Apple Silicon (arm64) | dmg + zip | macOS |
+| `npm run build:mac-universal` | macOS 通用包（x64 + arm64） | dmg + zip | macOS |
+| `npm run build:all` | Windows + 两种 Mac | 连续构建 | 按目标平台 |
+
+常用选项：`--dir`（只出未打包目录）、`--skip-next`（复用已有 `out/`）、`-- <额外参数>`（透传给 electron-builder）。
+
+```bash
+npm run build:mac-arm -- --dir --skip-next
+```
+
+> **跨架构提示**：在 Intel Mac 上执行 `npm run build:mac-arm` 即可打出 ARM 版 dmg（Electron 二进制按目标架构下载、原生二进制由脚本自动解析，`hdiutil`/`lipo` 在 macOS 均可用），无需 Apple Silicon 机器。Windows 主机仅支持 `build:win*`，macOS 目标必须在 macOS 上构建（electron-builder 的签名 / dmg / lipo 均依赖 macOS 工具链）。
+
+**跨架构原理**：`@libsql` 的 `.node` 二进制按平台/架构拆包，`npm install` 只装本机那份。`libsql-bins.cjs` 会按目标平台解析二进制（本机已安装 → `node_modules/.cache/libsql-native` 缓存 → 通过 `npm pack` 自动下载），再由 `electron-prepare.cjs` 注入 `dist/app`，并在生成的 `dist/app/package.json` 中声明依赖，避免 electron-builder 的依赖收集器回退到项目根 `node_modules` 而打错二进制。
 
 > 提醒扫描由桌面端启动时自动执行（见 `electron/backend/startup.ts`），也可在「设置 → 收银与提醒」中控制。
 
@@ -172,7 +190,7 @@ Next.js 以 `output: "export"` 静态导出，生产环境由主进程注册特�
 
 ## 部署
 
-**桌面端（主分发形态，也是唯一可运行形态）**：`npm run electron:build` 产出安装包（release/，Windows 为 NSIS，macOS 为 dmg + zip；macOS 可直接用 `npm run mac:build`）。数据、认证、业务全部在主进程本地完成，无外部服务依赖。
+**桌面端（主分发形态，也是唯一可运行形态）**：按目标平台执行 `npm run build:win` / `build:mac-arm` 等产出安装包（见上表，产物在 `release/build/<target>/`）。数据、认证、业务全部在主进程本地完成，无外部服务依赖。
 
 **关于静态导出 `out/`**：`npm run build` 产出的静态文件仅供 Electron 经 `app://` 协议加载，**不能单独部署为 Web 应用**——页面没有独立后端，所有业务经 IPC 进入主进程，纯静态服务器上无法登录或操作。
 

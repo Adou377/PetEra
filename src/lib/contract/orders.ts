@@ -13,6 +13,8 @@ export type OrderView = {
   discountAmount: number;
   actualAmount: number;
   balanceAmount: number;
+  // 累计已退金额（部分退款后仍为 PAID）
+  refundedAmount: number;
   itemCount: number;
   paymentMethods: string[];
   createdAt: string;
@@ -38,7 +40,58 @@ export type OrderItemView = {
   quantity: number;
   unitPrice: number;
   subtotal: number;
+  // 行实付（分摊整单优惠/券/抹零后的实际支付，行级退款可退上限）
+  paidAmount: number;
+  // 行级累计已退金额 / 数量
+  refundedAmount: number;
+  refundedQuantity: number;
 };
+
+// ============ 行级退款记录 ============
+
+export type RefundRecordItemView = {
+  id: string;
+  name: string;
+  quantity: number;
+  amount: number;
+};
+
+export type RefundRecordView = {
+  id: string;
+  amount: number;
+  // 退回会员余额的部分（储值 / 押金抵充）
+  balanceRefundAmount: number;
+  // 由店员线下退还的部分（现金 / 微信 / 支付宝）
+  externalRefundAmount: number;
+  reason: string | null;
+  staffName: string | null;
+  createdAt: string;
+  items: RefundRecordItemView[];
+};
+
+// 行级退款入参：指定订单明细行，退数量（可为 0，仅退金额）与金额（分）
+export type RefundLineInput = {
+  orderItemId: string;
+  quantity: number;
+  refundCents: number;
+};
+
+export type RefundOrderInput = {
+  orderId: string;
+  items: RefundLineInput[];
+  reason?: string;
+};
+
+export type RefundOrderData = {
+  refundCents: number;
+  balanceRefundCents: number;
+  externalRefundCents: number;
+  fullyRefunded: boolean;
+};
+
+export type RefundOrderResult =
+  | { ok: true; data: RefundOrderData }
+  | { ok: false; error: string };
 
 export type OrderPaymentView = {
   id: string;
@@ -51,6 +104,8 @@ export type OrderDetailView = OrderView & {
   remark: string | null;
   items: OrderItemView[];
   payments: OrderPaymentView[];
+  // 行级退款记录（按时间升序）
+  refunds: RefundRecordView[];
 };
 
 // ============ 电子小票（P0-1） ============

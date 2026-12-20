@@ -30,7 +30,6 @@ export async function getSettings(_args: unknown, _ctx: Ctx): Promise<SettingsDa
     store: {
       storeName: s?.storeName ?? "",
       phone: s?.phone ?? null,
-      businessHours: s?.businessHours ?? null,
     },
     billing: {
       boardingDefaultDeposit: Number(s?.boardingDefaultDeposit ?? 0),
@@ -55,7 +54,6 @@ export async function getSettings(_args: unknown, _ctx: Ctx): Promise<SettingsDa
 const storeSchema = z.object({
   storeName: z.string().min(1, "门店名称必填").max(50),
   phone: z.string().max(30).optional().nullable(),
-  businessHours: z.string().max(50).optional().nullable(),
 });
 
 export async function updateStoreInfo(args: StoreInfoInput, _ctx: Ctx): Promise<ActionResult> {
@@ -68,13 +66,11 @@ export async function updateStoreInfo(args: StoreInfoInput, _ctx: Ctx): Promise<
     update: {
       storeName: parsed.data.storeName,
       phone: parsed.data.phone ?? undefined,
-      businessHours: parsed.data.businessHours ?? undefined,
     },
     create: {
       id: 1,
       storeName: parsed.data.storeName,
       phone: parsed.data.phone ?? undefined,
-      businessHours: parsed.data.businessHours ?? undefined,
     },
   });
   return { ok: true };

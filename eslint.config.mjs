@@ -25,8 +25,6 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    // 开发脚本：tsx 运行 ledger 验证用的 server-only 桩
-    "scripts/server-only-stub.cjs",
     // 构建中间产物
     "dist/**",
     // Prisma 生成代码（机器生成，不参与 lint）

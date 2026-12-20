@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SelectField } from "@/components/ui/select-field";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Pagination, usePageSize } from "@/components/ui/pagination";
@@ -100,38 +101,39 @@ export function MarketingPage() {
       >
         <ListPageHeader>
           <ListPageToolbar>
-            <TabsList>
-              <TabsTrigger value="templates">券模板</TabsTrigger>
-              <TabsTrigger value="coupons">券列表</TabsTrigger>
-            </TabsList>
+            <div className="flex min-w-0 items-center gap-3">
+              <TabsList>
+                <TabsTrigger value="templates">券模板</TabsTrigger>
+                <TabsTrigger value="coupons">券列表</TabsTrigger>
+              </TabsList>
+              {tab === "coupons" && (
+                <Tabs
+                  value={couponFilter}
+                  onValueChange={(v) => {
+                    setCouponFilter(v);
+                    setCouponPage(1);
+                  }}
+                >
+                  <TabsList>
+                    {(
+                      [
+                        ["ALL", "全部"],
+                        ["AVAILABLE", "可用"],
+                        ["USED", "已用"],
+                        ["EXPIRED", "已过期"],
+                        ["CANCELLED", "已作废"],
+                      ] as const
+                    ).map(([k, label]) => (
+                      <TabsTrigger key={k} value={k}>
+                        {label}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
+              )}
+            </div>
             {tab === "templates" && <NewTemplateDialog onCreated={loadTemplates} />}
-          </ListPageToolbar>
-
-          {tab === "coupons" && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Tabs
-                value={couponFilter}
-                onValueChange={(v) => {
-                  setCouponFilter(v);
-                  setCouponPage(1);
-                }}
-              >
-                <TabsList>
-                  {(
-                    [
-                      ["ALL", "全部"],
-                      ["AVAILABLE", "可用"],
-                      ["USED", "已用"],
-                      ["EXPIRED", "已过期"],
-                      ["CANCELLED", "已作废"],
-                    ] as const
-                  ).map(([k, label]) => (
-                    <TabsTrigger key={k} value={k}>
-                      {label}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </Tabs>
+            {tab === "coupons" && (
               <div className="ml-auto flex flex-wrap items-center gap-2">
                 <Input
                   value={couponKeyword}
@@ -142,24 +144,24 @@ export function MarketingPage() {
                   placeholder="搜索券码 / 会员姓名 / 手机号"
                   className="h-8 w-56"
                 />
-                <select
+                <SelectField
                   value={couponTemplateId}
-                  onChange={(e) => {
-                    setCouponTemplateId(e.target.value);
+                  onValueChange={(v) => {
+                    setCouponTemplateId(v);
                     setCouponPage(1);
                   }}
-                  className="h-8 rounded-lg border border-input bg-card px-2 text-sm outline-none focus:border-primary"
-                >
-                  <option value="">全部模板</option>
-                  {(templates ?? []).map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
+                  size="sm"
+                  clearable
+                  placeholder="全部模板"
+                  className="w-40"
+                  options={(templates ?? []).map((t) => ({
+                    value: t.id,
+                    label: t.name,
+                  }))}
+                />
               </div>
-            </div>
-          )}
+            )}
+          </ListPageToolbar>
         </ListPageHeader>
 
         <TabsContent value="templates" className="flex min-h-0 flex-1 flex-col">
@@ -418,14 +420,15 @@ function NewTemplateDialog({ onCreated }: { onCreated: () => void }) {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label>类型</Label>
-                <select
+                <SelectField
                   value={type}
-                  onChange={(e) => setType(e.target.value as "FIXED_AMOUNT" | "DISCOUNT")}
-                  className="mt-1 h-9 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
-                >
-                  <option value="FIXED_AMOUNT">满减（减 Y 元）</option>
-                  <option value="DISCOUNT">折扣（Y%）</option>
-                </select>
+                  onValueChange={(v) => setType(v as "FIXED_AMOUNT" | "DISCOUNT")}
+                  className="mt-1"
+                  options={[
+                    { value: "FIXED_AMOUNT", label: "满减（减 Y 元）" },
+                    { value: "DISCOUNT", label: "折扣（Y%）" },
+                  ]}
+                />
               </div>
               <div>
                 <Label>{type === "FIXED_AMOUNT" ? "减额（元）" : "折扣百分比"}</Label>

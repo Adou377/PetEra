@@ -6,7 +6,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { ListPageHeader, ListPageShell, ListPageToolbar } from "@/components/layout/list-page";
 import { CageBoard, CageManageDialog } from "./cage-board";
-import { WeeklyCalendar } from "./weekly-calendar";
+import { WeeklyCalendar, WeekPicker, startOfWeek } from "./weekly-calendar";
 import { RecordsTab } from "./records-tab";
 import { CheckInDialog } from "./check-in-dialog";
 
@@ -15,6 +15,7 @@ export function BoardingPage() {
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [weekStart, setWeekStart] = useState<Date>(() => startOfWeek(new Date()));
 
   return (
     <ListPageShell>
@@ -48,6 +49,12 @@ export function BoardingPage() {
                 </Button>
               </div>
             )}
+
+            {tab === "weekly" && (
+              <div className="ml-auto">
+                <WeekPicker weekStart={weekStart} onWeekStartChange={setWeekStart} />
+              </div>
+            )}
           </ListPageToolbar>
         </ListPageHeader>
 
@@ -55,7 +62,7 @@ export function BoardingPage() {
           <CageBoard refreshKey={refreshKey} onCreateCage={() => setManageOpen(true)} />
         </TabsContent>
         <TabsContent value="weekly" className="mt-4 min-h-0 flex-1 overflow-y-auto">
-          <WeeklyCalendar />
+          <WeeklyCalendar weekStart={weekStart} />
         </TabsContent>
         <TabsContent value="records" className="mt-4 flex min-h-0 flex-1 flex-col">
           <RecordsTab />

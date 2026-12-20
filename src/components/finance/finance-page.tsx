@@ -3,7 +3,7 @@
 // P1-C：财务管理页——利润报表 + 费用录入/列表
 // 统计周期与经营看板一致：自然周期（本月/上月/本季度/本年/指定月份/自定义区间）
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { Plus, Trash2, TrendingUp, TrendingDown, Wallet } from "lucide-react";
+import { Plus, Trash2, TrendingUp, TrendingDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DateField } from "@/components/ui/date-field";
+import { SelectField } from "@/components/ui/select-field";
 import { Pagination, usePageSize } from "@/components/ui/pagination";
 import {
   DataTableBody,
@@ -316,29 +317,57 @@ export function FinancePage() {
       {/* 利润汇总：固定区，不参与列表滚动 */}
       <ListPageHeader>
         <ListPageToolbar>
-          <div className="flex items-center gap-2">
-            <Wallet className="h-4 w-4 text-primary" />
-            <span className="text-title font-semibold">利润报表</span>
+          <div className="flex min-w-0 items-center gap-3">
+            <Tabs
+              value={preset}
+              onValueChange={(v) => handlePresetChange(v as FinanceRangePreset)}
+            >
+              <TabsList>
+                {RANGE_OPTIONS.map((o) => (
+                  <TabsTrigger key={o.value} value={o.value}>
+                    {o.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+            {preset === "month" && (
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="text-caption text-muted-foreground">查看月份</span>
+                <DateField
+                  type="month"
+                  size="sm"
+                  value={month}
+                  onChange={updateMonth}
+                  aria-label="选择月份"
+                  className="w-[150px]"
+                />
+              </div>
+            )}
+            {preset === "custom" && (
+              <div className="flex shrink-0 items-center gap-2">
+                <DateField
+                  type="date"
+                  size="sm"
+                  value={custom.start}
+                  onChange={(v) => updateCustom({ ...custom, start: v })}
+                  aria-label="开始日期"
+                  className="w-[150px]"
+                />
+                <span className="text-caption text-muted-foreground">至</span>
+                <DateField
+                  type="date"
+                  size="sm"
+                  value={custom.end}
+                  onChange={(v) => updateCustom({ ...custom, end: v })}
+                  aria-label="结束日期"
+                  className="w-[150px]"
+                />
+              </div>
+            )}
           </div>
-          <Tabs
-            value={preset}
-            onValueChange={(v) => handlePresetChange(v as FinanceRangePreset)}
-          >
-            <TabsList>
-              {RANGE_OPTIONS.map((o) => (
-                <TabsTrigger key={o.value} value={o.value}>
-                  {o.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-        </ListPageToolbar>
-
-        {/* 固定高度信息行：周期说明与日期控件同行，切换周期不跳动 */}
-        <div className="flex min-h-8 items-center justify-between gap-3">
           <p
             className={cn(
-              "min-w-0 truncate text-caption",
+              "shrink-0 whitespace-nowrap text-right text-caption",
               customError ? "text-destructive" : "text-muted-foreground"
             )}
             title={customError ?? undefined}
@@ -348,41 +377,7 @@ export function FinancePage() {
                 ? `统计周期：${report.range.periodLabel}（${report.range.startLabel} ~ ${report.range.endLabel}，共 ${report.range.days} 天）`
                 : "加载中…")}
           </p>
-          {preset === "month" && (
-            <div className="flex shrink-0 items-center gap-2">
-              <span className="text-caption text-muted-foreground">查看月份</span>
-              <DateField
-                type="month"
-                size="sm"
-                value={month}
-                onChange={updateMonth}
-                aria-label="选择月份"
-                className="w-[150px]"
-              />
-            </div>
-          )}
-          {preset === "custom" && (
-            <div className="flex shrink-0 items-center gap-2">
-              <DateField
-                type="date"
-                size="sm"
-                value={custom.start}
-                onChange={(v) => updateCustom({ ...custom, start: v })}
-                aria-label="开始日期"
-                className="w-[150px]"
-              />
-              <span className="text-caption text-muted-foreground">至</span>
-              <DateField
-                type="date"
-                size="sm"
-                value={custom.end}
-                onChange={(v) => updateCustom({ ...custom, end: v })}
-                aria-label="结束日期"
-                className="w-[150px]"
-              />
-            </div>
-          )}
-        </div>
+        </ListPageToolbar>
 
         {report === null ? (
           <div className="text-caption text-muted-foreground">加载中…</div>
@@ -482,17 +477,15 @@ export function FinancePage() {
             <form onSubmit={submitExpense} className="space-y-3">
               <div>
                 <Label>类别</Label>
-                <select
+                <SelectField
                   value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="mt-1 h-9 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
-                >
-                  {EXPENSE_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={setCategory}
+                  className="mt-1"
+                  options={EXPENSE_CATEGORIES.map((c) => ({
+                    value: c,
+                    label: c,
+                  }))}
+                />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>

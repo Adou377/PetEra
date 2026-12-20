@@ -309,14 +309,19 @@ export async function previewBoardingFee(
   args: PreviewBoardingFeeInput,
   _ctx: Ctx
 ): Promise<PreviewBoardingFeeResult> {
-  const d = new Date(args.checkOutAt);
+  const parsed = previewSchema.safeParse(args);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
+  }
+  const d = new Date(parsed.data.checkOutAt);
   if (Number.isNaN(d.getTime())) return { ok: false, error: "时间格式不正确" };
   try {
     const data = await runPreviewBoardingFee({
-      boardingId: args.boardingId,
+      boardingId: parsed.data.boardingId,
       checkOutAt: d,
-      discountCents: args.discountCents,
-      extraFeeCents: args.extraFeeCents,
+      discountCents: parsed.data.discountCents,
+      extraFeeCents: parsed.data.extraFeeCents,
+      extraLines: parsed.data.extraLines,
     });
     return { ok: true, data };
   } catch (e) {
@@ -324,12 +329,31 @@ export async function previewBoardingFee(
   }
 }
 
+// 离店合并结算的附加消费行（服务 / 商品；由后端按 refId 取价）
+const extraLineSchema = z.object({
+  kind: z.enum(["SERVICE", "PRODUCT"]),
+  refId: z.string().min(1),
+  quantity: z.number().int().min(1, "数量必须大于 0"),
+  skuId: z.string().min(1).optional(),
+  // 服务类附加项销售员（员工名册 id；null / 不传 = 老板）
+  staffId: z.string().nullable().optional(),
+});
+
+const previewSchema = z.object({
+  boardingId: z.string().min(1),
+  checkOutAt: z.string().min(1),
+  discountCents: z.number().int().nonnegative().default(0),
+  extraFeeCents: z.number().int().nonnegative().default(0),
+  extraLines: z.array(extraLineSchema).max(50, "附加消费项过多").optional(),
+});
+
 const checkOutSchema = z.object({
   boardingId: z.string().min(1),
   actualCheckOutAt: z.string().min(1),
   discountCents: z.number().int().nonnegative().default(0),
   extraFeeCents: z.number().int().nonnegative().default(0),
   cashMethod: z.enum(["WECHAT", "ALIPAY", "CASH", "BALANCE"]),
+  extraLines: z.array(extraLineSchema).max(50, "附加消费项过多").optional(),
 });
 
 export async function checkOutBoarding(
@@ -353,15 +377,19 @@ export async function checkOutBoarding(
       discountCents: d.discountCents,
       extraFeeCents: d.extraFeeCents,
       cashMethod: d.cashMethod,
+      extraLines: d.extraLines,
     });
     return {
       ok: true,
       data: {
         orderId: r.orderId,
+        orderNo: r.orderNo,
         totalCents: r.totalCents,
+        boardingTotalCents: r.boardingTotalCents,
         depositUsedCents: r.depositUsedCents,
         balanceRefundCents: r.balanceRefundCents,
         refundYuan: toYuan(r.balanceRefundCents),
+        receipt: r.receipt,
       },
     };
   } catch (e) {

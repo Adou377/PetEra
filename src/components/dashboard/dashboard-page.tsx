@@ -168,10 +168,9 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      {/* 页头：统计周期选择（自然月/季/年 + 指定月份 + 自定义区间） */}
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-title font-semibold">经营看板</h1>
+      {/* 页头：tabs + 日期控件（左）/ 统计周期（右）同一行，切换周期不跳动 */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex min-w-0 items-center gap-3">
           <Tabs
             value={preset}
             onValueChange={(v) => handlePresetChange(v as DashboardRangePreset)}
@@ -184,23 +183,6 @@ export function DashboardPage() {
               ))}
             </TabsList>
           </Tabs>
-        </div>
-        {/* 固定高度信息行：周期说明与日期控件同行，切换周期不改变页头高度，避免页面跳动 */}
-        <div className="flex min-h-8 items-center justify-between gap-3">
-          <p
-            className={cn(
-              "min-w-0 truncate text-caption",
-              customError ? "text-destructive" : "text-muted-foreground"
-            )}
-            title={customError ?? undefined}
-          >
-            {customError ??
-              (data
-                ? `统计周期：${data.range.periodLabel}（${data.range.startLabel} ~ ${data.range.endLabel}，共 ${data.range.days} 天）${
-                    loading ? " · 更新中…" : ""
-                  }`
-                : "加载中…")}
-          </p>
           {preset === "month" && (
             <div className="flex shrink-0 items-center gap-2">
               <span className="text-caption text-muted-foreground">查看月份</span>
@@ -236,6 +218,20 @@ export function DashboardPage() {
             </div>
           )}
         </div>
+        <p
+          className={cn(
+            "shrink-0 whitespace-nowrap text-right text-caption",
+            customError ? "text-destructive" : "text-muted-foreground"
+          )}
+          title={customError ?? undefined}
+        >
+          {customError ??
+            (data
+              ? `统计周期：${data.range.periodLabel}（${data.range.startLabel} ~ ${data.range.endLabel}，共 ${data.range.days} 天）${
+                  loading ? " · 更新中…" : ""
+                }`
+              : "加载中…")}
+        </p>
       </div>
 
       {error ? (

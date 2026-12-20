@@ -39,6 +39,7 @@ export type {
   PreviewBoardingFeeResult,
   CheckOutBoardingInput,
   CheckOutBoardingResult,
+  BoardingExtraLineInput,
   WeeklyBoardingEntry,
 } from "@/lib/contract/boarding";
 

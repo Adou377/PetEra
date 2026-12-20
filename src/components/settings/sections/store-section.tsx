@@ -24,14 +24,12 @@ export function StoreSection() {
 type StoreFormState = {
   storeName: string;
   phone: string;
-  businessHours: string;
 };
 
-function toFormState(store: { storeName: string; phone: string | null; businessHours: string | null }): StoreFormState {
+function toFormState(store: { storeName: string; phone: string | null }): StoreFormState {
   return {
     storeName: store.storeName,
     phone: store.phone ?? "",
-    businessHours: store.businessHours ?? "",
   };
 }
 
@@ -47,8 +45,7 @@ function StoreForm() {
   const dirty = useMemo(
     () =>
       form.storeName !== saved.storeName ||
-      form.phone !== saved.phone ||
-      form.businessHours !== saved.businessHours,
+      form.phone !== saved.phone,
     [form, saved]
   );
 
@@ -84,14 +81,12 @@ function StoreForm() {
       const result = await updateStoreInfo({
         storeName: form.storeName.trim(),
         phone: form.phone.trim() || null,
-        businessHours: form.businessHours.trim() || null,
       });
       if (!result.ok) throw new Error(result.error);
 
       const next = {
         storeName: form.storeName.trim(),
         phone: form.phone.trim(),
-        businessHours: form.businessHours.trim(),
       };
       setForm(next);
       setSaved(next);
@@ -100,7 +95,6 @@ function StoreForm() {
         store: {
           storeName: next.storeName,
           phone: next.phone || null,
-          businessHours: next.businessHours || null,
         },
       }));
       setOutcome("saved");
@@ -154,20 +148,6 @@ function StoreForm() {
               maxLength={30}
               placeholder="例如：021-12345678"
               onChange={(event) => updateField({ phone: event.target.value })}
-            />
-          </SettingsField>
-
-          <SettingsField
-            id="store-hours"
-            label="营业时间"
-            hint="选填，按门店习惯填写即可，例如「09:00-21:00」。"
-          >
-            <Input
-              id="store-hours"
-              value={form.businessHours}
-              maxLength={50}
-              placeholder="例如：09:00-21:00"
-              onChange={(event) => updateField({ businessHours: event.target.value })}
             />
           </SettingsField>
         </div>

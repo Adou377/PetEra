@@ -439,6 +439,7 @@ export async function getPendingOrder(args: { orderId: string }, _ctx: Ctx): Pro
         ? i.kind
         : "SERVICE";
     const name =
+      i.name ??
       i.service?.name ??
       i.product?.name ??
       i.package?.packageType.name ??
@@ -555,6 +556,7 @@ export async function createPendingOrder(
 function toPendingItemData(line: SettleLineInput) {
   const base = {
     kind: line.kind,
+    name: line.name,
     quantity: line.quantity,
     unitPrice: toYuan(line.unitPriceCents),
     subtotal: toYuan(line.unitPriceCents * line.quantity),

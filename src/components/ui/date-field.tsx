@@ -28,7 +28,7 @@ export type DateFieldProps = Omit<
   value?: string | null
   /** 值变化回调 */
   onChange?: (value: string) => void
-  /** 尺寸：default = h-9（表单），sm = h-8（工具栏/筛选条） */
+  /** 尺寸：default / sm 均为 h-8，与 Input 对齐；sm 使用更紧凑的图标与内边距 */
   size?: "sm" | "default"
   /** 是否显示清除按钮 */
   clearable?: boolean
@@ -73,7 +73,7 @@ export function DateField({
         "aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20",
         "dark:bg-input/30 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
         "disabled:cursor-not-allowed disabled:opacity-50",
-        size === "sm" ? "h-8" : "h-9",
+        "h-8",
         className
       )}
     >

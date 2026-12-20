@@ -198,6 +198,7 @@ model Staff {
   orderItems   OrderItem[]
   appointments Appointment[]
   boardings    Boarding[]
+  refundRecords RefundRecord[]
 
   @@index([active])
 }
@@ -543,6 +544,8 @@ model Order {
   staff          Staff?          @relation(fields: [staffId], references: [id])
   items          OrderItem[]
   paymentRecords PaymentRecord[]
+  // 行级退款记录（每次退款一张单，明细挂在 RefundItem）
+  refundRecords  RefundRecord[]
   packages       Package[]
   appointments   Appointment[]
   boardings      Boarding[]
@@ -558,6 +561,8 @@ model OrderItem {
   id           String    @id @default(cuid())
   orderId      String
   kind         ItemKind
+  // 明细名称快照（结算 / 挂单时写入；历史订单为 null，展示时回退关联名称）
+  name         String?
   // 套餐核销时记录被核销的套餐内项目类型（SERVICE/PRODUCT）
   redeemKind   ItemKind?
   serviceId    String?
@@ -576,6 +581,11 @@ model OrderItem {
   subtotal     Decimal
   // P1-C：结算时快照的商品进价（分落库 Decimal）；历史订单为 null → 报表按当前进价估算
   costPrice    Decimal?
+  // 行级实付（分：分摊整单折扣/券/抹零后的实际支付，结算时按行小计比例分摊，合计 = 订单实付）
+  paidAmount   Decimal   @default(0)
+  // 行级累计已退金额 / 数量（行级部分退款追踪）
+  refundedAmount   Decimal @default(0)
+  refundedQuantity Int     @default(0)
 
   order   Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
   service Service?    @relation(fields: [serviceId], references: [id])
@@ -584,6 +594,7 @@ model OrderItem {
   sku     ProductSku? @relation(fields: [skuId], references: [id])
   staff   Staff?      @relation(fields: [staffId], references: [id], onDelete: SetNull)
   packageRedemptions PackageRedemption[]
+  refundItems RefundItem[]
 
   @@index([staffId])
 }
@@ -598,6 +609,45 @@ model PaymentRecord {
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
+}
+
+// ============ 行级退款记录 ============
+
+// 一次退款一张单；明细见 RefundItem。
+// balanceRefundAmount = 原路退回会员余额的部分（储值 / 押金抵充），
+// externalRefundAmount = 由店员线下退还的现金 / 微信 / 支付宝部分。
+model RefundRecord {
+  id                   String   @id @default(cuid())
+  orderId              String
+  staffId              String?
+  amount               Decimal
+  balanceRefundAmount  Decimal  @default(0)
+  externalRefundAmount Decimal  @default(0)
+  reason               String?
+  createdAt            DateTime @default(now())
+
+  order Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  staff Staff?     @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  items RefundItem[]
+
+  @@index([orderId])
+}
+
+// 退款明细：按订单行退款的数量与金额快照
+model RefundItem {
+  id          String  @id @default(cuid())
+  refundId    String
+  orderItemId String
+  // 明细名称快照（退款时写入，便于历史审计）
+  name        String
+  quantity    Int     @default(0)
+  amount      Decimal
+
+  refund    RefundRecord @relation(fields: [refundId], references: [id], onDelete: Cascade)
+  orderItem OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@index([refundId])
+  @@index([orderItemId])
 }
 
 // ============ 套餐 ============
@@ -892,7 +942,6 @@ model StoreSettings {
   id                    Int       @id @default(1)
   storeName             String
   phone                 String?
-  businessHours         String?
   // 自定义备份目录（绝对路径）；null 表示使用默认目录 <userData>/backups
   backupDir             String?
   // 寄养默认押金

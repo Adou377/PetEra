@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Layers, Search } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
+import { SelectField } from "@/components/ui/select-field";
 import { cn } from "@/lib/utils";
 import { listProducts, listBatches } from "@/app/(app)/inventory/actions";
 import type { ProductView, BatchView, ExpiryStatus } from "@/app/(app)/inventory/actions";
@@ -67,18 +68,16 @@ export function BatchPanel({
         </SheetHeader>
         <div className="space-y-4 p-6">
           <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <select
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 z-10 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <SelectField
               value={productId}
-              onChange={(e) => setProductId(e.target.value)}
-              className="h-9 w-full rounded-lg border border-input bg-card pl-8 pr-3 text-sm outline-none focus:border-primary"
-            >
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}（库存 {p.stock}）
-                </option>
-              ))}
-            </select>
+              onValueChange={setProductId}
+              className="pl-8"
+              options={products.map((p) => ({
+                value: p.id,
+                label: `${p.name}（库存 ${p.stock}）`,
+              }))}
+            />
           </div>
 
           {loadingBatches ? (

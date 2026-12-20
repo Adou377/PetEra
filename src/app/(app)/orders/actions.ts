@@ -10,6 +10,8 @@ import type {
   OrderActionResult,
   ConvertOrderToMemberInput,
   ConvertOrderToMemberResult,
+  RefundOrderInput,
+  RefundOrderResult,
 } from "@/lib/contract/orders";
 
 export type {
@@ -18,6 +20,11 @@ export type {
   OrderListResult,
   OrderDetailView,
   OrderReceipt,
+  OrderItemView,
+  OrderPaymentView,
+  RefundRecordView,
+  RefundOrderInput,
+  RefundOrderResult,
   OrderActionResult,
   ConvertOrderToMemberInput,
   ConvertOrderToMemberData,
@@ -39,16 +46,9 @@ export async function getOrderReceipt(orderId: string): Promise<OrderReceipt> {
   return invoke<OrderReceipt>(Channel.orderReceipt, { orderId });
 }
 
-export async function refundOrder(
-  orderId: string,
-  refundCents: number,
-  staffId: string
-): Promise<OrderActionResult> {
-  return invoke<OrderActionResult>(Channel.orderRefund, {
-    orderId,
-    refundCents,
-    staffId,
-  });
+// 行级退款：按明细行退数量 / 金额（支持多次部分退款）
+export async function refundOrder(input: RefundOrderInput): Promise<RefundOrderResult> {
+  return invoke<RefundOrderResult>(Channel.orderRefund, input);
 }
 
 // 待结算订单取消（PENDING → CANCELLED）

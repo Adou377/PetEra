@@ -15,8 +15,45 @@ type Span = {
   status: "CHECKED_IN" | "CHECKED_OUT";
 };
 
-export function WeeklyCalendar() {
-  const [weekStart, setWeekStart] = useState<Date>(() => startOfWeek(new Date()));
+/** 周占用页顶部工具条：日期展示 + 上/下/本周导航，放在 Tabs 同一行 */
+export function WeekPicker({
+  weekStart,
+  onWeekStartChange,
+}: {
+  weekStart: Date;
+  onWeekStartChange: (date: Date) => void;
+}) {
+  const shiftWeek = (days: number) => {
+    const next = new Date(weekStart);
+    next.setDate(next.getDate() + days);
+    onWeekStartChange(next);
+  };
+
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekEnd.getDate() + 6);
+
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-label text-muted-foreground">
+        {weekStart.getMonth() + 1}月{weekStart.getDate()}日 – {weekEnd.getMonth() + 1}月{weekEnd.getDate()}日
+      </span>
+      <div className="flex items-center gap-1">
+        <Button variant="outline" size="icon-sm" onClick={() => shiftWeek(-7)}>
+          <ChevronLeft className="h-4 w-4" />
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => onWeekStartChange(startOfWeek(new Date()))} className="min-w-20">
+          <CalendarDays className="h-4 w-4" />
+          本周
+        </Button>
+        <Button variant="outline" size="icon-sm" onClick={() => shiftWeek(7)}>
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function WeeklyCalendar({ weekStart }: { weekStart: Date }) {
   const [rows, setRows] = useState<{ cage: { id: string; code: string; size: "LARGE" | "MEDIUM" | "SMALL" }; spans: Span[] }[] | null>(null);
   const [, startTransition] = useTransition();
 
@@ -31,14 +68,6 @@ export function WeeklyCalendar() {
   useEffect(() => {
     load();
   }, [load]);
-
-  const shiftWeek = (days: number) => {
-    setWeekStart((prev) => {
-      const next = new Date(prev);
-      next.setDate(next.getDate() + days);
-      return next;
-    });
-  };
 
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(weekStart);
@@ -55,25 +84,7 @@ export function WeeklyCalendar() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <span className="text-label text-muted-foreground">
-          {weekStart.getMonth() + 1}月{weekStart.getDate()}日 – {days[6].getMonth() + 1}月{days[6].getDate()}日
-        </span>
-        <div className="flex items-center gap-1">
-          <Button variant="outline" size="icon-sm" onClick={() => shiftWeek(-7)}>
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => setWeekStart(startOfWeek(new Date()))} className="min-w-20">
-            <CalendarDays className="h-4 w-4" />
-            本周
-          </Button>
-          <Button variant="outline" size="icon-sm" onClick={() => shiftWeek(7)}>
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
-
+    <>
       {rows.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border py-16">
           <div className="text-4xl">🐾</div>
@@ -125,7 +136,7 @@ export function WeeklyCalendar() {
           </table>
         </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -135,7 +146,7 @@ function dayInSpan(d: Date, start: Date, end: Date): boolean {
   return day >= start && day <= end;
 }
 
-function startOfWeek(d: Date): Date {
+export function startOfWeek(d: Date): Date {
   const day = d.getDay();
   const diff = day === 0 ? -6 : 1 - day;
   const result = new Date(d);

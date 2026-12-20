@@ -5,7 +5,6 @@ import type { MemberLevelConfig } from "@/lib/member-level";
 export type StoreInfo = {
   storeName: string;
   phone: string | null;
-  businessHours: string | null;
 };
 
 export type BillingRules = {
@@ -43,7 +42,6 @@ export type UpdateMemberRulesInput = Partial<MemberRules>;
 export type StoreInfoInput = {
   storeName: string;
   phone?: string | null;
-  businessHours?: string | null;
 };
 
 export type UpdateBillingInput = {

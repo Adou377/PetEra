@@ -12,6 +12,8 @@ import type {
   OrderActionResult,
   ConvertOrderToMemberInput,
   ConvertOrderToMemberResult,
+  RefundOrderInput,
+  RefundOrderResult,
 } from "@/lib/contract/orders";
 
 export async function listOrders(
@@ -70,6 +72,7 @@ export async function listOrders(
       discountAmount: Number(o.discountAmount),
       actualAmount: Number(o.actualAmount),
       balanceAmount: Number(o.balanceAmount),
+      refundedAmount: Number(o.refundedAmount),
       itemCount: o.items.reduce((s, i) => s + i.quantity, 0),
       paymentMethods: [...new Set(o.paymentRecords.map((p) => p.method))],
       createdAt: o.createdAt.toISOString(),
@@ -95,6 +98,13 @@ export async function getOrderDetail(
         },
       },
       paymentRecords: true,
+      refundRecords: {
+        orderBy: { createdAt: "asc" },
+        include: {
+          staff: { select: { name: true } },
+          items: true,
+        },
+      },
     },
   });
   // P0-4：规格名随订单条目快照展示（skuName 已在条目上）
@@ -112,6 +122,7 @@ export async function getOrderDetail(
     discountAmount: Number(order.discountAmount),
     actualAmount: Number(order.actualAmount),
     balanceAmount: Number(order.balanceAmount),
+    refundedAmount: Number(order.refundedAmount),
     itemCount: order.items.reduce((s, i) => s + i.quantity, 0),
     paymentMethods: [...new Set(order.paymentRecords.map((p) => p.method))],
     createdAt: order.createdAt.toISOString(),
@@ -121,19 +132,38 @@ export async function getOrderDetail(
       kind: i.kind,
       redeemKind: i.redeemKind,
       name:
-        (i.service?.name ??
+        (i.name ??
+          i.service?.name ??
           i.product?.name ??
           i.package?.packageType.name ??
           i.kind) + (i.skuName ? `（${i.skuName}）` : ""),
       quantity: i.quantity,
       unitPrice: Number(i.unitPrice),
       subtotal: Number(i.subtotal),
+      paidAmount: Number(i.paidAmount),
+      refundedAmount: Number(i.refundedAmount),
+      refundedQuantity: i.refundedQuantity,
     })),
     payments: order.paymentRecords.map((p) => ({
       id: p.id,
       method: p.method,
       amount: Number(p.amount),
       status: p.status,
+    })),
+    refunds: order.refundRecords.map((r) => ({
+      id: r.id,
+      amount: Number(r.amount),
+      balanceRefundAmount: Number(r.balanceRefundAmount),
+      externalRefundAmount: Number(r.externalRefundAmount),
+      reason: r.reason,
+      staffName: r.staff?.name ?? null,
+      createdAt: r.createdAt.toISOString(),
+      items: r.items.map((ri) => ({
+        id: ri.id,
+        name: ri.name,
+        quantity: ri.quantity,
+        amount: Number(ri.amount),
+      })),
     })),
   };
 }
@@ -154,18 +184,38 @@ export async function getOrderReceipt(
   return await prisma.$transaction((tx) => buildReceiptSnapshot(tx, order.id));
 }
 
+const refundSchema = z.object({
+  orderId: z.string().min(1, "缺少订单 ID"),
+  items: z
+    .array(
+      z.object({
+        orderItemId: z.string().min(1),
+        quantity: z.number().int().min(0, "退款数量无效"),
+        refundCents: z.number().int().min(0, "退款金额无效"),
+      })
+    )
+    .min(1, "请选择要退款的明细"),
+  reason: z.string().trim().max(200, "退款原因最多 200 字").optional(),
+});
+
+// 行级退款：按明细行退数量 / 金额（支持多次部分退款）
 export async function refundOrder(
-  args: { orderId: string; refundCents: number; staffId?: string },
+  args: RefundOrderInput,
   _ctx: Ctx
-): Promise<OrderActionResult> {
+): Promise<RefundOrderResult> {
+  const parsed = refundSchema.safeParse(args);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
+  }
   try {
-    await ledgerRefund({
-      orderId: args.orderId,
-      refundCents: args.refundCents,
+    const data = await ledgerRefund({
+      orderId: parsed.data.orderId,
+      items: parsed.data.items,
+      ...(parsed.data.reason ? { reason: parsed.data.reason } : {}),
       // 老板本人退款不关联员工档案
-      staffId: args.staffId || null,
+      staffId: null,
     });
-    return { ok: true };
+    return { ok: true, data };
   } catch (e) {
     return { ok: false, error: (e as Error).message || "退款失败" };
   }

@@ -1,4 +1,5 @@
 // 寄养模块契约：渲染进程 wrapper 与主进程 handler 共享的纯类型（仅类型，编译期擦除）
+import type { OrderReceipt } from "./orders";
 
 export type CageSize = "LARGE" | "MEDIUM" | "SMALL";
 
@@ -135,21 +136,59 @@ export type CheckOutDataResult =
   | { ok: true; data: CheckOutData }
   | { ok: false; error: string };
 
+// 离店合并结算的附加消费行（洗护 / 美容 / 商品）：由后端按 refId 取价，前端只传引用与数量
+export type BoardingExtraLineInput = {
+  kind: "SERVICE" | "PRODUCT";
+  // serviceId / productId
+  refId: string;
+  quantity: number;
+  // 商品规格（kind=PRODUCT 且有规格时）
+  skuId?: string;
+  // 服务类附加项的销售员（员工名册 id；null / 不传 = 老板，不参与提成）
+  staffId?: string | null;
+};
+
+// 预览返回的附加消费行（含会员折后价，供确认前展示）
+export type PreviewBoardingExtraLine = {
+  kind: "SERVICE" | "PRODUCT";
+  refId: string;
+  name: string;
+  skuId?: string;
+  skuName?: string | null;
+  quantity: number;
+  unitPriceCents: number; // 标准单价
+  unitCents: number; // 会员折后单价
+  subtotalCents: number; // 折后小计
+  memberDiscountCents: number;
+  // 服务类附加项的销售员（员工名册 id；null = 老板）
+  staffId?: string | null;
+};
+
 export type PreviewBoardingFeeInput = {
   boardingId: string;
   checkOutAt: string;
   discountCents: number;
   extraFeeCents: number;
+  extraLines?: BoardingExtraLineInput[];
 };
 
 export type PreviewBoardingFeeData = {
   days: number;
+  // 寄养部分
+  boardingStandardCents: number;
+  boardingTotalCents: number;
+  boardingMemberDiscountCents: number;
+  // 附加消费（洗护 / 美容 / 商品）
+  extraLines: PreviewBoardingExtraLine[];
+  extraTotalCents: number;
+  extraMemberDiscountCents: number;
+  // 整单合计（寄养 + 附加，均已计会员折扣）
   totalCents: number;
+  memberDiscountCents: number;
+  // 押金抵充 / 押金多退（退回会员余额）/ 需补付
   depositUsedCents: number;
   balanceRefundCents: number;
   payableCents: number;
-  // P2：会员寄养折扣金额（分）
-  memberDiscountCents: number;
 };
 
 export type PreviewBoardingFeeResult =
@@ -162,14 +201,22 @@ export type CheckOutBoardingInput = {
   discountCents: number;
   extraFeeCents: number;
   cashMethod: "WECHAT" | "ALIPAY" | "CASH" | "BALANCE";
+  // 附加消费（洗护 / 美容 / 商品）：与寄养费合并为同一张订单、同一次结算、一张小票
+  extraLines?: BoardingExtraLineInput[];
 };
 
 export type CheckOutResultData = {
   orderId: string | null;
+  orderNo: string | null;
+  // 整单实收（寄养 + 附加消费，含押金抵充与补付）
   totalCents: number;
+  // 其中寄养部分（含会员寄养折扣）
+  boardingTotalCents: number;
   depositUsedCents: number;
   balanceRefundCents: number;
   refundYuan: number;
+  // 本次结算生成的电子小票快照（无订单时为 null）
+  receipt: OrderReceipt | null;
 };
 
 export type CheckOutBoardingResult =

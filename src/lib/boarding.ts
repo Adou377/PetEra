@@ -9,6 +9,11 @@ import {
   generateNo,
   type Tx,
 } from "@/lib/ledger";
+import type { OrderReceipt } from "@/lib/contract/orders";
+import type {
+  BoardingExtraLineInput,
+  PreviewBoardingFeeData,
+} from "@/lib/contract/boarding";
 
 // 寄养管理核心逻辑（设计文档 §3.5）
 // - 入住登记：校验笼位空闲，创建 Boarding 记录，笼位置占用，关联预约置完成
@@ -105,53 +110,191 @@ export async function checkInBoarding(input: {
 
 // ============ 计费预览（离店弹窗实时展示） ============
 
-export type BoardingFeePreview = {
-  days: number;
-  totalCents: number;
-  depositUsedCents: number;
-  balanceRefundCents: number;
-  payableCents: number;
-  // P2：会员寄养折扣金额（分）
+export type BoardingFeePreview = PreviewBoardingFeeData;
+
+type PricingMember = {
+  memberLevel: string;
+  memberExpiresAt: Date | null;
+  balance: unknown;
+} | null;
+
+type PricingSettings = {
+  suspendBenefitOnZeroBalance: boolean;
+  requireFullBalancePay: boolean;
+  memberLevelConfig?: unknown;
+} | null | undefined;
+
+type ExtraLineRaw = {
+  kind: "SERVICE" | "PRODUCT";
+  refId: string;
+  name: string;
+  skuId?: string;
+  skuName: string | null;
+  unitPriceCents: number;
+  quantity: number;
+  // 服务类附加项销售员（员工名册 id；null = 老板，不参与提成）；商品行无此字段
+  staffId?: string | null;
+};
+
+type ResolvedExtraLine = ExtraLineRaw & {
+  unitCents: number;
+  subtotalCents: number;
   memberDiscountCents: number;
 };
 
-// P2：会员寄养折扣率 —— 权益 ACTIVE 时按等级 boardingDiscount 计价，否则原价
-async function boardingMemberRate(
+type BoardingPricing = {
+  days: number;
+  boardingStandardCents: number;
+  boardingTotalCents: number;
+  boardingMemberDiscountCents: number;
+  extraLines: ResolvedExtraLine[];
+  extraTotalCents: number;
+  extraMemberDiscountCents: number;
+  totalCents: number;
+  memberDiscountCents: number;
+  depositCents: number;
+  depositUsedCents: number;
+  balanceRefundCents: number;
+  payableCents: number;
+};
+
+// 解析附加消费行（服务 / 商品）：由后端按 refId 取当前标准价与名称，不信任前端传价
+async function resolveExtraLinesRaw(
   db: Tx,
-  memberId: string | null,
-  standardCents: number
-): Promise<number> {
-  if (!memberId) return 1;
-  // 事务内顺序查询（交互式事务不并发发查询）
-  const member = await db.member.findUnique({
-    where: { id: memberId },
-    select: { memberLevel: true, memberExpiresAt: true, balance: true },
-  });
-  const settings = await db.storeSettings.findUnique({ where: { id: 1 } });
-  if (!member) return 1;
-  const benefit = resolveMemberBenefit(member, settings, standardCents);
-  return benefit.status === "ACTIVE" ? benefit.boardingDiscount : 1;
+  extraLines: BoardingExtraLineInput[] | undefined
+): Promise<ExtraLineRaw[]> {
+  const raw = extraLines ?? [];
+  const out: ExtraLineRaw[] = [];
+  for (const line of raw) {
+    if (!Number.isInteger(line.quantity) || line.quantity < 1) {
+      throw new Error("附加消费数量无效");
+    }
+    if (line.kind === "SERVICE") {
+      const svc = await db.service.findUnique({
+        where: { id: line.refId },
+        select: { id: true, name: true, standardPrice: true, status: true },
+      });
+      if (!svc) throw new Error("服务项目不存在");
+      if (svc.status !== "ON_SALE") throw new Error(`服务项目已下架：${svc.name}`);
+      // 与收银台同口径：服务项销售员必须是有效在职员工；空 = 老板，不参与提成
+      let staffId: string | null = null;
+      if (line.staffId) {
+        const staff = await db.staff.findUnique({
+          where: { id: line.staffId },
+          select: { id: true, active: true },
+        });
+        if (!staff || !staff.active) throw new Error("销售员不存在或已停用");
+        staffId = staff.id;
+      }
+      out.push({
+        kind: "SERVICE",
+        refId: svc.id,
+        name: svc.name,
+        skuName: null,
+        unitPriceCents: toCents(Number(svc.standardPrice)),
+        quantity: line.quantity,
+        staffId,
+      });
+    } else {
+      const product = await db.product.findUnique({
+        where: { id: line.refId },
+        select: { id: true, name: true, retailPrice: true, status: true },
+      });
+      if (!product) throw new Error("商品不存在");
+      if (product.status !== "ON_SALE") throw new Error(`商品已下架：${product.name}`);
+      let skuId: string | undefined;
+      let skuName: string | null = null;
+      let unitPriceCents = toCents(Number(product.retailPrice));
+      if (line.skuId) {
+        const sku = await db.productSku.findFirst({
+          where: { id: line.skuId, productId: line.refId },
+          select: { id: true, name: true, retailPrice: true, status: true },
+        });
+        if (!sku) throw new Error(`商品规格不存在：${product.name}`);
+        if (sku.status !== "ON_SALE")
+          throw new Error(`商品规格已下架：${product.name}（${sku.name}）`);
+        skuId = sku.id;
+        skuName = sku.name;
+        unitPriceCents = toCents(Number(sku.retailPrice));
+      }
+      out.push({
+        kind: "PRODUCT",
+        refId: product.id,
+        name: product.name,
+        ...(skuId ? { skuId } : {}),
+        skuName,
+        unitPriceCents,
+        quantity: line.quantity,
+      });
+    }
+  }
+  return out;
 }
 
-export async function previewBoardingFee(input: {
-  boardingId: string;
-  checkOutAt: Date;
-  discountCents: number;
-  extraFeeCents: number;
-}): Promise<BoardingFeePreview> {
-  const boarding = await prisma.boarding.findUnique({ where: { id: input.boardingId } });
-  if (!boarding) throw new Error("寄养记录不存在");
-  if (boarding.status !== "CHECKED_IN") throw new Error("该记录已离店");
-  if (input.checkOutAt < boarding.checkInAt) throw new Error("离店时间早于入住时间");
+// 统一计价（预览与结算共用同一口径，保证与 settleOrderTx 完全一致）：
+// - 寄养行：标准价 = 天数×日费 + 加收服务费 - 手动优惠；再按会员寄养折扣率折算
+// - 附加行：标准价 × 会员服务/商品折扣率
+// - 押金先抵充整单合计，超出部分退回会员余额，不足部分为需补付
+async function computeBoardingPricing(
+  db: Tx,
+  boarding: { checkInAt: Date; dailyRate: unknown; deposit: unknown },
+  member: PricingMember,
+  settings: PricingSettings,
+  input: {
+    checkOutAt: Date;
+    discountCents: number;
+    extraFeeCents: number;
+    extraLines?: BoardingExtraLineInput[];
+  }
+): Promise<BoardingPricing> {
+  if (!Number.isInteger(input.discountCents) || input.discountCents < 0) {
+    throw new Error("优惠金额无效");
+  }
+  if (!Number.isInteger(input.extraFeeCents) || input.extraFeeCents < 0) {
+    throw new Error("加收服务费无效");
+  }
 
   const days = boardingDays(boarding.checkInAt, input.checkOutAt);
-  const standardCents = Math.max(
+  const dailyRateCents = toCents(Number(boarding.dailyRate));
+  const boardingStandardCents = Math.max(
     0,
-    days * toCents(Number(boarding.dailyRate)) + input.extraFeeCents - input.discountCents
+    days * dailyRateCents + input.extraFeeCents - input.discountCents
   );
-  // P2：会员寄养折扣（与结算口径一致：先算标准价，再按等级折扣率取整）
-  const memberRate = await boardingMemberRate(prisma, boarding.memberId, standardCents);
-  const totalCents = Math.round(standardCents * memberRate);
+  const rawExtras = await resolveExtraLinesRaw(db, input.extraLines);
+
+  // 与 settleOrderTx 同口径：会员权益按整单折前合计判定（含「仅全额余额支付才享权益」规则）
+  const preDiscountTotal =
+    boardingStandardCents +
+    rawExtras.reduce((s, l) => s + l.unitPriceCents * l.quantity, 0);
+  const benefit = member
+    ? resolveMemberBenefit(member, settings, preDiscountTotal)
+    : null;
+
+  const boardingRate = benefit ? benefit.boardingDiscount : 1;
+  const boardingTotalCents = Math.round(boardingStandardCents * boardingRate);
+  const boardingMemberDiscountCents = boardingStandardCents - boardingTotalCents;
+
+  const extraLines: ResolvedExtraLine[] = rawExtras.map((l) => {
+    const rate = benefit
+      ? l.kind === "SERVICE"
+        ? benefit.serviceDiscount
+        : benefit.productDiscount
+      : 1;
+    const unitCents = Math.round(l.unitPriceCents * rate);
+    return {
+      ...l,
+      unitCents,
+      subtotalCents: unitCents * l.quantity,
+      memberDiscountCents: (l.unitPriceCents - unitCents) * l.quantity,
+    };
+  });
+  const extraTotalCents = extraLines.reduce((s, l) => s + l.subtotalCents, 0);
+  const extraMemberDiscountCents = extraLines.reduce(
+    (s, l) => s + l.memberDiscountCents,
+    0
+  );
+
+  const totalCents = boardingTotalCents + extraTotalCents;
   const depositCents = toCents(Number(boarding.deposit));
   const depositUsedCents = Math.min(depositCents, totalCents);
   const balanceRefundCents = Math.max(0, depositCents - totalCents);
@@ -159,11 +302,83 @@ export async function previewBoardingFee(input: {
 
   return {
     days,
+    boardingStandardCents,
+    boardingTotalCents,
+    boardingMemberDiscountCents,
+    extraLines,
+    extraTotalCents,
+    extraMemberDiscountCents,
     totalCents,
+    memberDiscountCents: boardingMemberDiscountCents + extraMemberDiscountCents,
+    depositCents,
     depositUsedCents,
     balanceRefundCents,
     payableCents,
-    memberDiscountCents: standardCents - totalCents,
+  };
+}
+
+export async function previewBoardingFee(input: {
+  boardingId: string;
+  checkOutAt: Date;
+  discountCents: number;
+  extraFeeCents: number;
+  extraLines?: BoardingExtraLineInput[];
+}): Promise<PreviewBoardingFeeData> {
+  const boarding = await prisma.boarding.findUnique({
+    where: { id: input.boardingId },
+    select: {
+      id: true,
+      status: true,
+      checkInAt: true,
+      dailyRate: true,
+      deposit: true,
+      memberId: true,
+    },
+  });
+  if (!boarding) throw new Error("寄养记录不存在");
+  if (boarding.status !== "CHECKED_IN") throw new Error("该记录已离店");
+  if (input.checkOutAt < boarding.checkInAt) throw new Error("离店时间早于入住时间");
+
+  const [member, settings] = await Promise.all([
+    prisma.member.findUnique({
+      where: { id: boarding.memberId },
+      select: { memberLevel: true, memberExpiresAt: true, balance: true },
+    }),
+    prisma.storeSettings.findUnique({ where: { id: 1 } }),
+  ]);
+
+  const p = await computeBoardingPricing(prisma, boarding, member, settings, {
+    checkOutAt: input.checkOutAt,
+    discountCents: input.discountCents,
+    extraFeeCents: input.extraFeeCents,
+    extraLines: input.extraLines,
+  });
+
+  return {
+    days: p.days,
+    boardingStandardCents: p.boardingStandardCents,
+    boardingTotalCents: p.boardingTotalCents,
+    boardingMemberDiscountCents: p.boardingMemberDiscountCents,
+    extraLines: p.extraLines.map((l) => ({
+      kind: l.kind,
+      refId: l.refId,
+      name: l.name,
+      skuId: l.skuId,
+      skuName: l.skuName,
+      quantity: l.quantity,
+      unitPriceCents: l.unitPriceCents,
+      unitCents: l.unitCents,
+      subtotalCents: l.subtotalCents,
+      memberDiscountCents: l.memberDiscountCents,
+      staffId: l.staffId ?? null,
+    })),
+    extraTotalCents: p.extraTotalCents,
+    extraMemberDiscountCents: p.extraMemberDiscountCents,
+    totalCents: p.totalCents,
+    memberDiscountCents: p.memberDiscountCents,
+    depositUsedCents: p.depositUsedCents,
+    balanceRefundCents: p.balanceRefundCents,
+    payableCents: p.payableCents,
   };
 }
 
@@ -171,24 +386,40 @@ export async function previewBoardingFee(input: {
 
 export type CheckOutResult = {
   orderId: string | null;
+  orderNo: string | null;
+  // 整单实收（寄养 + 附加消费）
   totalCents: number;
+  // 寄养部分（含会员寄养折扣）
+  boardingTotalCents: number;
   depositUsedCents: number;
   balanceRefundCents: number;
+  receipt: OrderReceipt | null;
 };
 
-// 离店结算：押金抵充、补付、押金多退到余额、笼位释放，全部在单一事务内完成，
-// 复用 settleOrderTx 记账，保证「钱已扣 + 笼位已释放 + boarding 已关闭」原子一致。
+// 离店结算：寄养费（BOARDING_FEE）与附加消费（洗护/美容/商品）合并为同一张订单，
+// 押金抵充 + 补付一次收款、一张小票；押金多退到余额、关闭寄养记录、释放笼位全部在同一事务内。
 export async function checkOutBoarding(input: {
   boardingId: string;
   actualCheckOutAt: Date;
   discountCents: number;
   extraFeeCents: number;
   cashMethod: "WECHAT" | "ALIPAY" | "CASH" | "BALANCE";
+  extraLines?: BoardingExtraLineInput[];
 }): Promise<CheckOutResult> {
   return await prisma.$transaction(async (tx) => {
     const boarding = await tx.boarding.findUnique({
       where: { id: input.boardingId },
-      include: { member: { select: { id: true } }, pet: { select: { name: true } } },
+      include: {
+        pet: { select: { name: true } },
+        member: {
+          select: {
+            id: true,
+            memberLevel: true,
+            memberExpiresAt: true,
+            balance: true,
+          },
+        },
+      },
     });
     if (!boarding) throw new Error("寄养记录不存在");
     if (boarding.status !== "CHECKED_IN") throw new Error("该记录已离店");
@@ -196,51 +427,80 @@ export async function checkOutBoarding(input: {
       throw new Error("离店时间早于入住时间");
     }
 
-    const days = boardingDays(boarding.checkInAt, input.actualCheckOutAt);
-    const dailyRateCents = toCents(Number(boarding.dailyRate));
-    const standardCents = Math.max(
-      0,
-      days * dailyRateCents + input.extraFeeCents - input.discountCents
+    const settings = await tx.storeSettings.findUnique({ where: { id: 1 } });
+    const pricing = await computeBoardingPricing(
+      tx,
+      boarding,
+      boarding.member,
+      settings,
+      {
+        checkOutAt: input.actualCheckOutAt,
+        discountCents: input.discountCents,
+        extraFeeCents: input.extraFeeCents,
+        extraLines: input.extraLines,
+      }
     );
-    // P2：会员寄养折扣（settleOrderTx 内按同一折扣率再次计价，二者口径一致）
-    const memberRate = await boardingMemberRate(tx, boarding.memberId, standardCents);
-    const totalCents = Math.round(standardCents * memberRate);
-    const memberDiscountCents = standardCents - totalCents;
-    const depositCents = toCents(Number(boarding.deposit));
-    const depositUsedCents = Math.min(depositCents, totalCents);
-    const cashCents = totalCents - depositUsedCents;
-    const balanceRefundCents = Math.max(0, depositCents - totalCents);
+    const {
+      totalCents,
+      depositUsedCents,
+      balanceRefundCents,
+      boardingTotalCents,
+    } = pricing;
 
-    // 1. 生成寄养结算订单（复用 settleOrderTx，在本事务内）：
-    //    - BOARDING_FEE 一条，金额 = 总费用（押金抵充 + 补付）
-    //    - DEPOSIT 记录押金抵充部分
-    //    - 补付部分按现金方式
+    // 1. 生成合并结算订单（寄养行 + 附加消费行，复用 settleOrderTx 统一记账）
+    //    - 寄养行以标准价入账（会员寄养折扣由 settleOrderTx 统一计价，与 preview 同口径）
+    //    - DEPOSIT 记录押金抵充，补付部分按所选现金方式
     let orderId: string | null = null;
-    if (totalCents > 0) {
-      const payments = [
-        { method: "DEPOSIT" as const, cents: depositUsedCents },
+    let orderNo: string | null = null;
+    let receipt: OrderReceipt | null = null;
+    if (totalCents > 0 || pricing.extraLines.length > 0) {
+      const cashCents = totalCents - depositUsedCents;
+      const payments: { method: string; cents: number }[] = [
+        ...(depositUsedCents > 0
+          ? [{ method: "DEPOSIT", cents: depositUsedCents }]
+          : []),
         ...(cashCents > 0 ? [{ method: input.cashMethod, cents: cashCents }] : []),
       ];
+      // 订单级销售员与收银台同口径：含服务项时取首个带销售员的服务项（均为老板则空）；
+      // 无服务项时保留寄养指派员工，仅用于订单展示（提成只按 SERVICE 明细的 staffId 统计）
+      const serviceExtras = pricing.extraLines.filter((l) => l.kind === "SERVICE");
+      const orderStaffId =
+        serviceExtras.length > 0
+          ? serviceExtras.find((l) => l.staffId)?.staffId ?? null
+          : boarding.staffId;
       const result = await settleOrderTx(tx, {
         memberId: boarding.memberId,
-        staffId: boarding.staffId,
+        staffId: orderStaffId,
         lines: [
           {
             kind: "BOARDING_FEE",
             refId: boarding.id,
-            name: `寄养结算 · ${boarding.boardingNo}（${boarding.pet.name ?? ""}）`,
+            name: `寄养结算 · ${boarding.boardingNo}（${boarding.pet?.name ?? ""}）`,
             // 传标准价：会员寄养折扣由 settleOrderTx 统一计价（与 totalCents 同口径）
-            unitPriceCents: standardCents,
+            unitPriceCents: pricing.boardingStandardCents,
             quantity: 1,
             discount: 1,
           },
+          ...pricing.extraLines.map((l) => ({
+            kind: l.kind,
+            refId: l.refId,
+            name: l.name,
+            unitPriceCents: l.unitPriceCents,
+            quantity: l.quantity,
+            discount: 1,
+            ...(l.skuId ? { skuId: l.skuId } : {}),
+            // 服务项销售员（员工名册 id；null = 老板，不参与提成），与收银台结算同口径
+            ...(l.kind === "SERVICE" ? { staffId: l.staffId ?? null } : {}),
+          })),
         ],
         payments,
       });
       orderId = result.orderId;
+      orderNo = result.orderNo;
+      receipt = result.receipt;
     }
 
-    // 2. 押金多退到会员余额 + 关闭记录 + 释放笼位（与记账同一事务，保证一致性）
+    // 2. 押金多退到会员余额（独立余额流水，刻意不关联订单：避免该订单后续退款把押金退还误计为订单退款）
     if (balanceRefundCents > 0) {
       const member = await tx.member.findUnique({
         where: { id: boarding.memberId },
@@ -251,7 +511,6 @@ export async function checkOutBoarding(input: {
         where: { id: boarding.memberId },
         data: { balance: toYuan(newBalance) },
       });
-      // 押金多退同属余额入账，必须留流水，保证余额账与流水可对账
       await tx.balanceLog.create({
         data: {
           memberId: boarding.memberId,
@@ -259,20 +518,24 @@ export async function checkOutBoarding(input: {
           amount: balanceRefundCents,
           giftAmount: 0,
           balanceAfter: newBalance,
-          // 不关联寄养结算订单：避免该订单后续退款时把押金退还误计为订单退款
           staffId: boarding.staffId,
           remark: `寄养押金退还 · ${boarding.boardingNo}`,
         },
       });
     }
+
+    // 3. 关闭寄养记录 + 释放笼位（与记账同一事务，保证一致性）
     await tx.boarding.update({
       where: { id: boarding.id },
       data: {
         status: "CHECKED_OUT",
         actualCheckOutAt: input.actualCheckOutAt,
-        totalFee: toYuan(totalCents),
+        // 寄养记录只记寄养部分费用；附加消费挂在其合并订单上
+        totalFee: toYuan(boardingTotalCents),
         // 手工减免 + 会员寄养折扣
-        discountAmount: toYuan(input.discountCents + memberDiscountCents),
+        discountAmount: toYuan(
+          input.discountCents + pricing.boardingMemberDiscountCents
+        ),
         extraFee: toYuan(input.extraFeeCents),
         orderId,
       },
@@ -282,6 +545,14 @@ export async function checkOutBoarding(input: {
       data: { status: "FREE" },
     });
 
-    return { orderId, totalCents, depositUsedCents, balanceRefundCents };
+    return {
+      orderId,
+      orderNo,
+      totalCents,
+      boardingTotalCents,
+      depositUsedCents,
+      balanceRefundCents,
+      receipt,
+    };
   });
 }
