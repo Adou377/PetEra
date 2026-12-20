@@ -125,6 +125,8 @@ export function registerAll(): void {
   registerChannel(Channel.orderRefund, orders.refundOrder);
   // 待结算订单取消（PENDING → CANCELLED）
   registerChannel(Channel.orderCancelPending, orders.cancelPendingOrder);
+  // 散客订单转会员（新建或关联会员档案）
+  registerChannel(Channel.orderConvertToMember, orders.convertOrderToMember);
 
   // ===== 预约 =====
   registerChannel(Channel.appointmentList, appointments.listAppointments);

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { useSearchParams } from "next/navigation";
-import { Download, Search, Undo2, ReceiptText, X } from "lucide-react";
+import { Download, Search, Undo2, ReceiptText, UserPlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -31,8 +31,14 @@ import {
   refundOrder,
   cancelPendingOrder,
 } from "@/app/(app)/orders/actions";
-import type { OrderView, OrderDetailView, OrderReceipt } from "@/app/(app)/orders/actions";
+import type {
+  OrderView,
+  OrderDetailView,
+  OrderReceipt,
+  ConvertOrderToMemberData,
+} from "@/app/(app)/orders/actions";
 import { ReceiptDialog } from "./receipt-dialog";
+import { ConvertMemberDialog } from "./convert-member-dialog";
 
 type StatusFilter = "ALL" | "PENDING" | "PAID" | "REFUNDED" | "CANCELLED";
 
@@ -301,6 +307,19 @@ function OrderDetailSheet({
   // P0-1：电子小票（可重复查看历史订单的小票快照）
   const [receipt, setReceipt] = useState<OrderReceipt | null>(null);
   const [receiptOpen, setReceiptOpen] = useState(false);
+  // 散客订单转会员
+  const [convertOpen, setConvertOpen] = useState(false);
+
+  // 转会员成功：更新详情中的会员信息并刷新列表
+  const handleConverted = (data: ConvertOrderToMemberData) => {
+    setDetail((d) =>
+      d && d.id === data.orderId
+        ? { ...d, memberName: data.memberName, memberPhone: data.memberPhone }
+        : d
+    );
+    setReceipt((r) => (r ? data.receipt : r));
+    onRefunded();
+  };
 
   // 仅在异步回调中 setState，避免在 effect 体内同步 setState 引发级联渲染
   useEffect(() => {
@@ -474,6 +493,26 @@ function OrderDetailSheet({
                 </div>
               )}
 
+              {/* 散客已结算订单：转为会员（补建 / 关联会员档案并绑定本单） */}
+              {detail.status === "PAID" && !detail.memberName && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary-soft/40 p-4">
+                  <div>
+                    <div className="text-body font-medium">散客订单</div>
+                    <div className="mt-0.5 text-caption text-muted-foreground">
+                      补建会员档案并关联本单，方便后续复购与储值；手机号已是会员则直接关联
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    className="shrink-0"
+                    onClick={() => setConvertOpen(true)}
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    转为会员
+                  </Button>
+                </div>
+              )}
+
               {/* 退款区 */}
               {detail.status === "PAID" && (
                 <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4">
@@ -510,7 +549,23 @@ function OrderDetailSheet({
         }}
       />
 
-      <ReceiptDialog open={receiptOpen} receipt={receipt} onOpenChange={setReceiptOpen} />
+      <ReceiptDialog
+        open={receiptOpen}
+        receipt={receipt}
+        orderId={detail?.id}
+        onOpenChange={setReceiptOpen}
+        onConverted={handleConverted}
+      />
+
+      {detail && !detail.memberName && detail.status === "PAID" && (
+        <ConvertMemberDialog
+          open={convertOpen}
+          orderId={detail.id}
+          orderNo={detail.orderNo}
+          onOpenChange={setConvertOpen}
+          onConverted={handleConverted}
+        />
+      )}
     </>
   );
 }

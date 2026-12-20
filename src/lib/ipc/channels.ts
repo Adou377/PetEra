@@ -94,6 +94,8 @@ export const Channel = {
   orderCancelPending: "order:cancelPending",
   // P0-1：电子小票
   orderReceipt: "order:receipt",
+  // 散客已结算订单转会员（新建或关联会员档案）
+  orderConvertToMember: "order:convertToMember",
 
   // 预约
   appointmentList: "appointment:list",

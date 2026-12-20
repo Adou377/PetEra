@@ -201,11 +201,20 @@ export async function checkInBoarding(
   }
 
   try {
+    // 与 POS 结算口径一致：拒绝不存在或已停用的员工 id，避免脏 staffId 落库
+    const staffId = d.staffId ?? null;
+    if (staffId) {
+      const staff = await prisma.staff.findUnique({
+        where: { id: staffId },
+        select: { id: true, active: true },
+      });
+      if (!staff || !staff.active) return { ok: false, error: "员工不存在或已停用" };
+    }
     const r = await runCheckInBoarding({
       memberId: d.memberId,
       petId: d.petId,
       cageId: d.cageId,
-      staffId: d.staffId ?? null,
+      staffId,
       appointmentId: d.appointmentId ?? undefined,
       checkInAt,
       expectedCheckOutAt,

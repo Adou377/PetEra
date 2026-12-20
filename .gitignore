@@ -63,4 +63,5 @@ prisma/*.db-shm
 # ai
 .claude
 .trae
+.workbuddy
 /docs/

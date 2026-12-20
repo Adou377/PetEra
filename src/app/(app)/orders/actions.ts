@@ -8,6 +8,8 @@ import type {
   OrderDetailView,
   OrderReceipt,
   OrderActionResult,
+  ConvertOrderToMemberInput,
+  ConvertOrderToMemberResult,
 } from "@/lib/contract/orders";
 
 export type {
@@ -17,6 +19,9 @@ export type {
   OrderDetailView,
   OrderReceipt,
   OrderActionResult,
+  ConvertOrderToMemberInput,
+  ConvertOrderToMemberData,
+  ConvertOrderToMemberResult,
 } from "@/lib/contract/orders";
 
 export async function listOrders(
@@ -49,4 +54,11 @@ export async function refundOrder(
 // 待结算订单取消（PENDING → CANCELLED）
 export async function cancelPendingOrder(orderId: string): Promise<OrderActionResult> {
   return invoke<OrderActionResult>(Channel.orderCancelPending, { orderId });
+}
+
+// 散客已结算订单转会员：新建会员档案（或按手机号关联现有会员）并绑定订单
+export async function convertOrderToMember(
+  input: ConvertOrderToMemberInput
+): Promise<ConvertOrderToMemberResult> {
+  return invoke<ConvertOrderToMemberResult>(Channel.orderConvertToMember, input);
 }

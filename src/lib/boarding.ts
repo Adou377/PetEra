@@ -245,10 +245,24 @@ export async function checkOutBoarding(input: {
       const member = await tx.member.findUnique({
         where: { id: boarding.memberId },
       });
-      const newBalance = toCents(Number(member?.balance ?? 0)) + balanceRefundCents;
+      if (!member) throw new Error("会员不存在，押金无法退回余额");
+      const newBalance = toCents(Number(member.balance)) + balanceRefundCents;
       await tx.member.update({
         where: { id: boarding.memberId },
         data: { balance: toYuan(newBalance) },
+      });
+      // 押金多退同属余额入账，必须留流水，保证余额账与流水可对账
+      await tx.balanceLog.create({
+        data: {
+          memberId: boarding.memberId,
+          type: "ORDER_REFUND",
+          amount: balanceRefundCents,
+          giftAmount: 0,
+          balanceAfter: newBalance,
+          // 不关联寄养结算订单：避免该订单后续退款时把押金退还误计为订单退款
+          staffId: boarding.staffId,
+          remark: `寄养押金退还 · ${boarding.boardingNo}`,
+        },
       });
     }
     await tx.boarding.update({

@@ -7,17 +7,23 @@ import type {
   ListExpensesInput,
   ExpenseListResult,
   ProfitReport,
-  ProfitDailyPoint,
+  ProfitTrend,
 } from "@/lib/contract/finance";
+import type { FinanceRangeInput } from "@/lib/contract/finance";
 
 export type {
   ExpenseView,
+  ExpenseRange,
   AddExpenseInput,
   AddExpenseResult,
   ListExpensesInput,
   ExpenseListResult,
   ProfitReport,
   ProfitDailyPoint,
+  ProfitTrend,
+  FinanceRange,
+  FinanceRangeInput,
+  FinanceRangePreset,
 } from "@/lib/contract/finance";
 
 export async function addExpense(input: AddExpenseInput): Promise<AddExpenseResult> {
@@ -34,10 +40,14 @@ export async function deleteExpense(id: string): Promise<AddExpenseResult> {
   return invoke<AddExpenseResult>(Channel.financeDeleteExpense, { id });
 }
 
-export async function getProfitReport(days = 30): Promise<ProfitReport> {
-  return invoke<ProfitReport>(Channel.financeProfitReport, { days });
+export async function getProfitReport(
+  range?: FinanceRangeInput
+): Promise<ProfitReport> {
+  return invoke<ProfitReport>(Channel.financeProfitReport, range ?? { preset: "thisMonth" });
 }
 
-export async function getProfitDaily(days = 7): Promise<ProfitDailyPoint[]> {
-  return invoke<ProfitDailyPoint[]>(Channel.financeProfitDaily, { days });
+export async function getProfitDaily(
+  range?: FinanceRangeInput
+): Promise<ProfitTrend> {
+  return invoke<ProfitTrend>(Channel.financeProfitDaily, range ?? { preset: "thisMonth" });
 }

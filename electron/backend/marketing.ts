@@ -1,5 +1,6 @@
 // 营销业务 handler（P1-D）：优惠券模板 / 发券 / 领券 / 券列表
 // 模板与发券仅老板；会员领券 claimCoupon 为登录员工可操作（收银台代领/会员端）。
+import { randomInt } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
@@ -108,14 +109,12 @@ export async function toggleCouponTemplate(
 }
 
 // ============ 发券 ============
-// 生成券码：模板短名（取前 2 位拼音不可靠，用固定前缀 CP）+ 6 位大写字母数字
-function genCouponCode(counter: number): string {
+// 生成券码：固定前缀 CP + 8 位不可预测字符（密码学随机，避免按发行时间推算券码）
+function genCouponCode(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let s = "";
-  let seed = Date.now() + counter;
   for (let i = 0; i < 8; i++) {
-    seed = (seed * 9301 + 49297) % 233280;
-    s += chars[seed % chars.length];
+    s += chars[randomInt(chars.length)];
   }
   return `CP${s}`;
 }
@@ -156,14 +155,13 @@ export async function issueCoupon(args: IssueCouponInput, _ctx: Ctx): Promise<Is
 
       const codes: string[] = [];
       const now = new Date();
-      const uniqueBase = Date.now();
       for (let i = 0; i < parsed.data.count; i++) {
         // 券码唯一冲突时重试
-        let code = genCouponCode(uniqueBase % 233280 + i);
+        let code = genCouponCode();
         let exists = await tx.coupon.findUnique({ where: { code } });
         let tries = 0;
         while (exists && tries < 5) {
-          code = genCouponCode(uniqueBase + 1 + i * 7 + tries);
+          code = genCouponCode();
           exists = await tx.coupon.findUnique({ where: { code } });
           tries += 1;
         }

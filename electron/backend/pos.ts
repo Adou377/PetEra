@@ -527,8 +527,17 @@ export async function createPendingOrder(
         orderNo: generateNo("ORD"),
         memberId: parsed.data.memberId ?? null,
         status: "PENDING",
+        // 挂单金额按当前折扣口径展示（最终价 > 手动折扣 > 会员折扣），
+        // 与结算页一致，避免只看标准价造成误导。
         totalAmount: toYuan(
-          items.reduce((s, i) => s + i.unitPriceCents * i.quantity, 0)
+          items.reduce(
+            (s, i) =>
+              s +
+              (i.finalPriceCents ??
+                Math.round(i.unitPriceCents * (i.manualDiscount ?? i.discount))) *
+                i.quantity,
+            0
+          )
         ),
         actualAmount: 0,
         items: {

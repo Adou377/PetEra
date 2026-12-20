@@ -1,8 +1,10 @@
 // 财务业务 handler（P1-C）：费用管理 + 利润报表
 // 全部信道仅老板可见（registerChannel role: BOSS）。
+// 统计范围同经营看板：自然周期（本月/上月/本季度/本年/指定月份/自定义区间）。
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { toCents, toYuan } from "@/lib/ledger";
+import { resolveDashboardRange, trendGranularityFor } from "@/lib/dashboard";
 import type { Ctx } from "../src/ipc";
 import type {
   ExpenseView,
@@ -10,9 +12,49 @@ import type {
   AddExpenseResult,
   ListExpensesInput,
   ExpenseListResult,
+  FinanceRangeInput,
   ProfitReport,
   ProfitDailyPoint,
+  ProfitTrend,
 } from "@/lib/contract/finance";
+
+// ============ 自然日工具 ============
+
+function dayStart(d: Date): Date {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x;
+}
+
+// 解析 yyyy-MM-dd 为本地自然日 0 点；非法返回 null
+function parseLocalDate(value: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]) - 1;
+  const d = Number(m[3]);
+  const date = new Date(y, mo, d);
+  if (date.getFullYear() !== y || date.getMonth() !== mo || date.getDate() !== d) return null;
+  return date;
+}
+
+// 自然周（周一 0 点起）区间 [start, end)
+function weekBounds(now: Date): { start: Date; end: Date } {
+  const start = dayStart(now);
+  const dow = (start.getDay() + 6) % 7; // 周一 = 0
+  start.setDate(start.getDate() - dow);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 7);
+  return { start, end };
+}
+
+// 自然月区间 [start, end)
+function monthBounds(now: Date): { start: Date; end: Date } {
+  return {
+    start: new Date(now.getFullYear(), now.getMonth(), 1),
+    end: new Date(now.getFullYear(), now.getMonth() + 1, 1),
+  };
+}
 
 // ============ 费用 ============
 
@@ -29,13 +71,25 @@ export async function addExpense(args: AddExpenseInput, _ctx: Ctx): Promise<AddE
     return { error: parsed.error.issues[0]?.message ?? "参数错误" };
   }
   const d = parsed.data;
+  let occurredAt = new Date();
+  if (d.occurredAt) {
+    // 优先按本地自然日解析（避免 UTC 零点导致跨日），非日期格式再回退标准解析
+    const localDay = parseLocalDate(d.occurredAt);
+    if (localDay) {
+      occurredAt = localDay;
+    } else {
+      const parsedDate = new Date(d.occurredAt);
+      if (Number.isNaN(parsedDate.getTime())) return { error: "发生日期格式不正确" };
+      occurredAt = parsedDate;
+    }
+  }
   try {
     const exp = await prisma.expense.create({
       data: {
         category: d.category,
         // 金额按分核对后落库（Decimal 元），避免浮点误差
         amount: toYuan(toCents(d.amount)),
-        occurredAt: d.occurredAt ? new Date(d.occurredAt) : new Date(),
+        occurredAt,
         remark: d.remark || undefined,
         staffId: undefined,
       },
@@ -52,17 +106,20 @@ export async function listExpenses(
 ): Promise<ExpenseListResult> {
   const range = args?.range ?? "all";
   const now = new Date();
-  let gte: Date | undefined;
+  let where: { occurredAt?: { gte: Date; lt: Date } } = {};
   if (range === "today") {
-    gte = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  } else if (range === "week") {
-    gte = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    gte.setDate(gte.getDate() - 6);
-  } else if (range === "month") {
-    gte = new Date(now.getFullYear(), now.getMonth(), 1);
+    const start = dayStart(now);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    where = { occurredAt: { gte: start, lt: end } };
+  } else if (range === "thisWeek") {
+    const { start, end } = weekBounds(now);
+    where = { occurredAt: { gte: start, lt: end } };
+  } else if (range === "thisMonth") {
+    const { start, end } = monthBounds(now);
+    where = { occurredAt: { gte: start, lt: end } };
   }
 
-  const where = gte ? { occurredAt: { gte } } : {};
   const [expenses, count, sums] = await Promise.all([
     prisma.expense.findMany({
       where,
@@ -106,29 +163,6 @@ export async function deleteExpense(args: { id: string }, _ctx: Ctx): Promise<Ad
 
 // ============ 利润报表 ============
 
-function dayStart(d: Date): Date {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  return x;
-}
-
-function dateKey(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-// 近 n 天（含今天）自然日数组
-function recentDays(n: number): Date[] {
-  const days: Date[] = [];
-  const today = dayStart(new Date());
-  for (let i = n - 1; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - i);
-    days.push(d);
-  }
-  return days;
-}
-
 // 期间收入：status=PAID 且 refundedAmount<totalAmount 的订单（净额口径用实际实收）
 async function periodRevenue(start: Date, end: Date): Promise<{ total: number; serviceOrderCount: number }> {
   const orders = await prisma.order.findMany({
@@ -160,13 +194,11 @@ async function periodProductCost(start: Date, end: Date): Promise<{ cost: number
   return { cost, estimated };
 }
 
-export async function getProfitReport(args: { days?: number }, _ctx: Ctx): Promise<ProfitReport> {
-  // 默认 30 天
-  const days = Math.min(Math.max(args?.days ?? 30, 1), 365);
-  const end = dayStart(new Date());
-  end.setDate(end.getDate() + 1);
-  const start = new Date(end);
-  start.setDate(start.getDate() - days);
+export async function getProfitReport(
+  input: FinanceRangeInput | undefined,
+  _ctx: Ctx
+): Promise<ProfitReport> {
+  const { start, end, range } = resolveDashboardRange(input);
 
   const [revenue, costInfo, expenses] = await Promise.all([
     periodRevenue(start, end),
@@ -185,7 +217,7 @@ export async function getProfitReport(args: { days?: number }, _ctx: Ctx): Promi
   const grossMargin = revenueSum > 0 ? (revenueSum - productCost) / revenueSum : 0;
 
   return {
-    days,
+    range,
     revenue: Math.round(revenueSum * 100) / 100,
     productCost: Math.round(productCost * 100) / 100,
     costEstimated: costInfo.estimated,
@@ -197,33 +229,116 @@ export async function getProfitReport(args: { days?: number }, _ctx: Ctx): Promi
   };
 }
 
-// 利润明细（近 n 天按日聚合，供财务页图表）
-export async function getProfitDaily(args: { days?: number }, _ctx: Ctx): Promise<ProfitDailyPoint[]> {
-  const days = Math.min(Math.max(args?.days ?? 7, 1), 60);
-  const list = recentDays(days);
-  const buckets = new Map<string, ProfitDailyPoint>();
-  for (const d of list) {
-    buckets.set(dateKey(d), {
-      label: `${d.getMonth() + 1}/${d.getDate()}`,
+type TrendBucket = {
+  label: string;
+  start: number;
+  end: number;
+  revenue: number;
+  productCost: number;
+  expense: number;
+};
+
+// 按自然日 / 自然周 / 自然月切分区间桶（首尾按所选区间裁剪）
+function buildBuckets(
+  start: Date,
+  end: Date,
+  granularity: "day" | "week" | "month"
+): TrendBucket[] {
+  const buckets: TrendBucket[] = [];
+  if (granularity === "day") {
+    const days = Math.round((end.getTime() - start.getTime()) / 86400000);
+    for (let i = 0; i < days; i++) {
+      const d = new Date(start);
+      d.setDate(d.getDate() + i);
+      const next = new Date(d);
+      next.setDate(next.getDate() + 1);
+      buckets.push({
+        label: `${d.getMonth() + 1}/${d.getDate()}`,
+        start: d.getTime(),
+        end: Math.min(next.getTime(), end.getTime()),
+        revenue: 0,
+        productCost: 0,
+        expense: 0,
+      });
+    }
+    return buckets;
+  }
+
+  if (granularity === "week") {
+    let cursor = new Date(start);
+    while (cursor.getTime() < end.getTime()) {
+      const dow = (cursor.getDay() + 6) % 7; // 周一 = 0
+      const nextMonday = new Date(cursor);
+      nextMonday.setDate(nextMonday.getDate() + (7 - dow));
+      const bucketEnd = nextMonday.getTime() < end.getTime() ? nextMonday : end;
+      buckets.push({
+        label: `${cursor.getMonth() + 1}/${cursor.getDate()}`,
+        start: cursor.getTime(),
+        end: bucketEnd.getTime(),
+        revenue: 0,
+        productCost: 0,
+        expense: 0,
+      });
+      cursor = new Date(bucketEnd);
+    }
+    return buckets;
+  }
+
+  // 按月（自然月），跨年时标签带两位年份避免重复
+  const months: { y: number; m: number; start: Date; end: Date }[] = [];
+  const cursor = new Date(start.getFullYear(), start.getMonth(), 1);
+  while (cursor.getTime() < end.getTime()) {
+    const nextMonth = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+    const bucketStart = cursor.getTime() < start.getTime() ? start : new Date(cursor);
+    const bucketEnd = nextMonth.getTime() < end.getTime() ? nextMonth : end;
+    months.push({
+      y: cursor.getFullYear(),
+      m: cursor.getMonth() + 1,
+      start: bucketStart,
+      end: bucketEnd,
+    });
+    cursor.setMonth(cursor.getMonth() + 1);
+  }
+  const crossYear = months.length > 1 && months[0].y !== months[months.length - 1].y;
+  for (const mo of months) {
+    buckets.push({
+      label: crossYear ? `${String(mo.y).slice(2)}/${mo.m}` : `${mo.m}月`,
+      start: mo.start.getTime(),
+      end: mo.end.getTime(),
       revenue: 0,
       productCost: 0,
       expense: 0,
-      profit: 0,
     });
   }
+  return buckets;
+}
 
-  const start = list[0];
-  const end = dayStart(new Date());
-  end.setDate(end.getDate() + 1);
+function bucketAt(buckets: TrendBucket[], time: number): TrendBucket | undefined {
+  return buckets.find((b) => time >= b.start && time < b.end);
+}
+
+// 利润明细（按所选自然周期，粒度随跨度自动选择：按日 / 按周 / 按月）
+export async function getProfitDaily(
+  input: FinanceRangeInput | undefined,
+  _ctx: Ctx
+): Promise<ProfitTrend> {
+  const { start, end, range } = resolveDashboardRange(input);
+  const granularity = trendGranularityFor(range.preset, range.days);
+  const buckets = buildBuckets(start, end, granularity);
 
   const [orders, items, expenses] = await Promise.all([
     prisma.order.findMany({
       where: { status: "PAID", createdAt: { gte: start, lt: end } },
-      select: { actualAmount: true, refundedAmount: true, totalAmount: true, createdAt: true, items: { select: { kind: true } } },
+      select: { actualAmount: true, refundedAmount: true, totalAmount: true, createdAt: true },
     }),
     prisma.orderItem.findMany({
       where: { kind: "PRODUCT", order: { status: "PAID", createdAt: { gte: start, lt: end } } },
-      select: { quantity: true, costPrice: true, product: { select: { costPrice: true } }, order: { select: { createdAt: true } } },
+      select: {
+        quantity: true,
+        costPrice: true,
+        product: { select: { costPrice: true } },
+        order: { select: { createdAt: true } },
+      },
     }),
     prisma.expense.findMany({
       where: { occurredAt: { gte: start, lt: end } },
@@ -233,13 +348,11 @@ export async function getProfitDaily(args: { days?: number }, _ctx: Ctx): Promis
 
   for (const o of orders) {
     if (Number(o.refundedAmount) >= Number(o.totalAmount)) continue; // 全额已退不计
-    const key = dateKey(o.createdAt);
-    const b = buckets.get(key);
+    const b = bucketAt(buckets, o.createdAt.getTime());
     if (b) b.revenue += Number(o.actualAmount);
   }
   for (const it of items) {
-    const key = dateKey(it.order.createdAt);
-    const b = buckets.get(key);
+    const b = bucketAt(buckets, it.order.createdAt.getTime());
     if (!b) continue;
     const unitCost = it.costPrice ?? it.product?.costPrice;
     if (unitCost !== null && unitCost !== undefined) {
@@ -247,17 +360,22 @@ export async function getProfitDaily(args: { days?: number }, _ctx: Ctx): Promis
     }
   }
   for (const e of expenses) {
-    if (!e) continue;
-    const key = dateKey(e.occurredAt);
-    const b = buckets.get(key);
+    const b = bucketAt(buckets, e.occurredAt.getTime());
     if (b) b.expense += Number(e.amount);
   }
 
-  return [...buckets.values()].map((p) => ({
-    ...p,
-    revenue: Math.round(p.revenue * 100) / 100,
-    productCost: Math.round(p.productCost * 100) / 100,
-    expense: Math.round(p.expense * 100) / 100,
-    profit: Math.round(p.profit * 100) / 100,
-  }));
+  const points: ProfitDailyPoint[] = buckets.map((b) => {
+    const revenue = Math.round(b.revenue * 100) / 100;
+    const productCost = Math.round(b.productCost * 100) / 100;
+    const expense = Math.round(b.expense * 100) / 100;
+    return {
+      label: b.label,
+      revenue,
+      productCost,
+      expense,
+      profit: Math.round((b.revenue - b.productCost - b.expense) * 100) / 100,
+    };
+  });
+
+  return { granularity, points };
 }

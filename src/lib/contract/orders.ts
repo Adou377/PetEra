@@ -91,3 +91,32 @@ export type OrderReceipt = {
 export type OrderActionResult =
   | { ok: true }
   | { ok: false; error: string };
+
+// ============ 散客订单转会员 ============
+
+export type ConvertOrderToMemberInput = {
+  orderId: string;
+  // 新建会员时必填；手机号已是会员时忽略
+  name?: string;
+  phone: string;
+  wechat?: string | null;
+  birthday?: string | null;
+  gender?: "MALE" | "FEMALE" | null;
+  remark?: string | null;
+};
+
+export type ConvertOrderToMemberData = {
+  orderId: string;
+  orderNo: string;
+  memberId: string;
+  memberName: string;
+  memberPhone: string;
+  // 手机号已对应会员档案：直接关联现有会员
+  linkedExisting: boolean;
+  // 转会员后重算的小票快照
+  receipt: OrderReceipt;
+};
+
+export type ConvertOrderToMemberResult =
+  | { ok: true; data: ConvertOrderToMemberData }
+  | { ok: false; error: string; fieldErrors?: Record<string, string[]> };

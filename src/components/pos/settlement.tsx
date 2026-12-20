@@ -45,6 +45,7 @@ export function Settlement() {
   const [showSuccess, setShowSuccess] = useState(false);
   // P0-1：结算成功后的电子小票
   const [receipt, setReceipt] = useState<OrderReceipt | null>(null);
+  const [receiptOrderId, setReceiptOrderId] = useState<string | null>(null);
   const [receiptOpen, setReceiptOpen] = useState(false);
   // P1-D：优惠券
   const [couponText, setCouponText] = useState("");
@@ -154,6 +155,7 @@ export function Settlement() {
         setShowSuccess(true);
         // P0-1：弹出电子小票；订单已落库，当前购物车与结算状态立即清空
         setReceipt(result.data.receipt);
+        setReceiptOrderId(result.data.orderId);
         setReceiptOpen(true);
         toast.success(pendingOrderId ? `待结算单 ${result.data.orderNo} 已结清` : `订单 ${result.data.orderNo} 已入账`);
         clear();
@@ -350,7 +352,7 @@ export function Settlement() {
           )}
         </motion.button>
         <p className="mt-2 text-center text-caption text-muted-foreground">
-          散客也可结算，结算后可转会员
+          散客也可结算，结算后可在小票中转为会员
         </p>
       </div>
       </div>
@@ -358,9 +360,12 @@ export function Settlement() {
       <ReceiptDialog
         open={receiptOpen}
         receipt={receipt}
+        orderId={receiptOrderId}
         onOpenChange={setReceiptOpen}
+        onConverted={(data) => setReceipt(data.receipt)}
         onClosed={() => {
           setReceipt(null);
+          setReceiptOrderId(null);
           setShowSuccess(false);
           clear();
           clearCoupon();

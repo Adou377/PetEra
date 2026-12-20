@@ -139,7 +139,13 @@ export function resolveLevels(raw: unknown): MemberLevel[] {
   }
 
   if (resolved.length === 0) return LEVELS;
-  return resolved.sort((a, b) => a.rechargeThreshold - b.rechargeThreshold);
+  const sorted = resolved.sort((a, b) => a.rechargeThreshold - b.rechargeThreshold);
+  // 防御性归一化：配置（旧数据 / 绕过设置页写入）可能没有门槛为 0 的基础等级。
+  // 若不处理，levelForRecharge 会把小额充值直接评到最高档。
+  if (sorted[0].rechargeThreshold > 0) {
+    sorted[0] = { ...sorted[0], rechargeThreshold: 0, renewThreshold: 0 };
+  }
+  return sorted;
 }
 
 // 输出纯可编辑配置（丢弃 maxDeductPerOrder / validMonths 等内部默认字段）
@@ -195,7 +201,12 @@ export function levelForRecharge(
   const ordered = [...levels].sort(
     (a, b) => a.rechargeThreshold - b.rechargeThreshold
   );
-  let current = ordered[0] ?? LEVELS[0];
+  const base = ordered[0] ?? LEVELS[0];
+  // 未达到最低配置门槛时回落到「零门槛基础等级」，而不是误评到最高档
+  let current =
+    principalCents >= base.rechargeThreshold
+      ? base
+      : { ...base, rechargeThreshold: 0, renewThreshold: 0 };
   for (const level of ordered) {
     if (principalCents >= level.rechargeThreshold) {
       current = level;
@@ -230,8 +241,14 @@ export function nextLevelInfo(
 }
 
 export function addMonths(date: Date, months: number): Date {
+  // 先回到当月 1 号再加月，最后 clamp 到目标月最后一天，
+  // 避免 1/31 + 1 月被 setMonth 溢出成 3/3 这类月末溢出问题。
+  const day = date.getDate();
   const d = new Date(date.getTime());
+  d.setDate(1);
   d.setMonth(d.getMonth() + months);
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, lastDay));
   return d;
 }
 

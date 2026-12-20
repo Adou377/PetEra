@@ -1,5 +1,6 @@
 // 订单业务 handler（迁移自 src/app/(app)/orders/actions.ts 服务端函数体）
 // requireAuth()/requireRole() 由 dispatcher 鉴权替代：refundOrder 的 BOSS 角色在 registerChannel role 选项。
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { refundOrder as ledgerRefund, buildReceiptSnapshot } from "@/lib/ledger";
 import type { Ctx } from "../src/ipc";
@@ -9,6 +10,8 @@ import type {
   OrderDetailView,
   OrderReceipt,
   OrderActionResult,
+  ConvertOrderToMemberInput,
+  ConvertOrderToMemberResult,
 } from "@/lib/contract/orders";
 
 export async function listOrders(
@@ -179,4 +182,108 @@ export async function cancelPendingOrder(
   });
   if (result.count === 0) return { ok: false, error: "订单不存在或已结算" };
   return { ok: true };
+}
+
+// ============ 散客订单转会员 ============
+// 仅已结算的散客订单（status=PAID 且无 memberId）可转：
+// - 手机号已是会员：直接关联现有会员档案（不覆盖档案资料）
+// - 手机号未建档：新建会员档案后关联
+// 只做档案关联，不追溯会员折扣 / 等级，订单金额与支付记录保持不变；同步刷新小票快照。
+
+const convertOrderSchema = z.object({
+  orderId: z.string().min(1, "缺少订单 ID"),
+  name: z.string().trim().max(30, "姓名最多 30 个字").optional().default(""),
+  phone: z
+    .string()
+    .trim()
+    .min(5, "手机号格式不正确")
+    .max(20, "手机号格式不正确")
+    .regex(/^[0-9+\-\s]+$/, "手机号格式不正确"),
+  wechat: z.string().trim().max(50, "微信最多 50 个字").optional().nullable(),
+  birthday: z.string().optional().nullable(),
+  gender: z.enum(["MALE", "FEMALE"]).optional().nullable(),
+  remark: z.string().trim().max(200, "备注最多 200 个字").optional().nullable(),
+});
+
+export async function convertOrderToMember(
+  args: ConvertOrderToMemberInput,
+  ctx: Ctx
+): Promise<ConvertOrderToMemberResult> {
+  if (!ctx.userId) return { ok: false, error: "未登录" };
+
+  const parsed = convertOrderSchema.safeParse(args);
+  if (!parsed.success) {
+    const fieldErrors: Record<string, string[]> = {};
+    for (const issue of parsed.error.issues) {
+      const key = String(issue.path[0] ?? "");
+      if (!key) continue;
+      (fieldErrors[key] ??= []).push(issue.message);
+    }
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "参数错误",
+      fieldErrors,
+    };
+  }
+  const d = parsed.data;
+
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({
+        where: { id: d.orderId },
+        select: { id: true, orderNo: true, status: true, memberId: true },
+      });
+      if (!order) throw new Error("订单不存在");
+      if (order.memberId) throw new Error("该订单已关联会员");
+      if (order.status !== "PAID") throw new Error("仅已结算的散客订单可转会员");
+
+      let birthday: Date | null = null;
+      if (d.birthday) {
+        birthday = new Date(d.birthday);
+        if (Number.isNaN(birthday.getTime())) throw new Error("生日格式不正确");
+      }
+
+      let member = await tx.member.findUnique({ where: { phone: d.phone } });
+      const linkedExisting = !!member;
+      if (!member) {
+        if (!d.name) throw new Error("姓名必填");
+        member = await tx.member.create({
+          data: {
+            name: d.name,
+            phone: d.phone,
+            wechat: d.wechat || null,
+            birthday,
+            gender: d.gender ?? null,
+            remark: d.remark || null,
+          },
+        });
+      }
+
+      await tx.order.update({
+        where: { id: order.id },
+        data: { memberId: member.id },
+      });
+
+      // 重建并落库小票快照（会员姓名 / 手机号 / 余额随之更新）
+      const receipt = await buildReceiptSnapshot(tx, order.id);
+
+      return {
+        orderId: order.id,
+        orderNo: order.orderNo,
+        memberId: member.id,
+        memberName: member.name,
+        memberPhone: member.phone,
+        linkedExisting,
+        receipt,
+      };
+    });
+
+    return { ok: true, data: result };
+  } catch (e) {
+    const code = (e as { code?: string }).code;
+    if (code === "P2002") {
+      return { ok: false, error: "该手机号已被其他会员使用，请刷新后重试" };
+    }
+    return { ok: false, error: (e as Error).message || "转会员失败" };
+  }
 }

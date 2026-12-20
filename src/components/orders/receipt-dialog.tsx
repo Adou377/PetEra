@@ -3,7 +3,7 @@
 // 电子小票（P0-1）：窄版小票卡片，结算后弹出 / 订单中心可再次查看。
 // 单机版无打印机，消费者主要通过截图获取，因此版面按手机截图友好设计。
 import { useState } from "react";
-import { Check, ClipboardCopy, X } from "lucide-react";
+import { Check, ClipboardCopy, UserPlus, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -12,7 +12,8 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import type { OrderReceipt } from "@/lib/contract/orders";
+import type { OrderReceipt, ConvertOrderToMemberData } from "@/lib/contract/orders";
+import { ConvertMemberDialog } from "./convert-member-dialog";
 
 const METHOD_LABEL: Record<string, string> = {
   WECHAT: "微信",
@@ -65,25 +66,36 @@ function buildReceiptText(r: OrderReceipt): string {
 export function ReceiptDialog({
   open,
   receipt,
+  orderId,
   onOpenChange,
   onClosed,
+  onConverted,
 }: {
   open: boolean;
   receipt: OrderReceipt | null;
+  // 订单 id：散客订单可转为会员（需与 receipt 对应）
+  orderId?: string | null;
   onOpenChange: (v: boolean) => void;
   // 关闭后回调：结算页用它清空购物车
   onClosed?: () => void;
+  // 转会员成功回调：回传更新后的小票，用于刷新展示
+  onConverted?: (data: ConvertOrderToMemberData) => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [convertOpen, setConvertOpen] = useState(false);
 
   // 统一关闭入口：无论点击关闭按钮还是 Esc 关闭，都触发 onClosed（结算页用于清空购物车）
   const handleOpenChange = (v: boolean) => {
     onOpenChange(v);
     if (!v) {
       setCopied(false);
+      setConvertOpen(false);
       onClosed?.();
     }
   };
+
+  // 散客订单（未关联会员）且已知订单 id 时才展示「转为会员」
+  const canConvert = !!receipt && !receipt.memberName && !!orderId;
 
   const copy = async () => {
     if (!receipt) return;
@@ -228,17 +240,35 @@ export function ReceiptDialog({
           </div>
         )}
 
-        <div className="flex gap-2">
-          <Button variant="outline" className="flex-1" onClick={() => handleOpenChange(false)}>
-            <X className="h-3.5 w-3.5" />
-            关闭
-          </Button>
-          <Button className="flex-1" onClick={() => void copy()}>
-            {copied ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
-            {copied ? "已复制" : "复制文本"}
-          </Button>
+        <div className="space-y-2">
+          {canConvert && (
+            <Button className="w-full" onClick={() => setConvertOpen(true)}>
+              <UserPlus className="h-3.5 w-3.5" />
+              转为会员
+            </Button>
+          )}
+          <div className="flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={() => handleOpenChange(false)}>
+              <X className="h-3.5 w-3.5" />
+              关闭
+            </Button>
+            <Button className="flex-1" onClick={() => void copy()}>
+              {copied ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
+              {copied ? "已复制" : "复制文本"}
+            </Button>
+          </div>
         </div>
       </DialogContent>
+
+      {canConvert && orderId && receipt && (
+        <ConvertMemberDialog
+          open={convertOpen}
+          orderId={orderId}
+          orderNo={receipt.orderNo}
+          onOpenChange={setConvertOpen}
+          onConverted={(data) => onConverted?.(data)}
+        />
+      )}
     </Dialog>
   );
 }

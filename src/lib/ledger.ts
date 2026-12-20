@@ -1,5 +1,6 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import { Prisma, PaymentMethod, ProductBatch } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
@@ -22,26 +23,25 @@ import type { OrderReceipt } from "@/lib/contract/orders";
 export const toCents = (yuan: number): number => Math.round(yuan * 100);
 export const toYuan = (cents: number): number => cents / 100;
 
-// 生成业务单号
-export function generateNo(prefix: string): string {
-  const d = new Date();
-  const date =
-    `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(
-      d.getDate()
-    ).padStart(2, "0")}`;
-  const rand = Math.floor(1000 + Math.random() * 9000);
-  return `${prefix}${date}${rand}`;
+// 生成业务单号：日期 + 12 位随机十六进制（48 bit 空间），避免 4 位随机数在
+// @unique 约束下高频碰撞导致结算/入住失败；格式保持「前缀 + 日期 + 后缀」。
+function datePart(d: Date): string {
+  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(
+    d.getDate()
+  ).padStart(2, "0")}`;
 }
 
-// 生成默认批次号（P1-B）：B + 入库日期 + 随机数
+function randomSuffix(): string {
+  return randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase();
+}
+
+export function generateNo(prefix: string): string {
+  return `${prefix}${datePart(new Date())}${randomSuffix()}`;
+}
+
+// 生成默认批次号（P1-B）：B + 入库日期 + 随机后缀
 export function genBatchNo(): string {
-  const d = new Date();
-  const date =
-    `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(
-      d.getDate()
-    ).padStart(2, "0")}`;
-  const rand = Math.floor(1000 + Math.random() * 9000);
-  return `B${date}${rand}`;
+  return `B${datePart(new Date())}${randomSuffix()}`;
 }
 
 // ============ 批次出库/回库（P1-B） ============
@@ -528,16 +528,30 @@ export async function settleOrderTx(
   if (waiveCents > finalBaseCents) throw new Error("抹零金额超过订单金额");
   const payableCents = finalBaseCents - waiveCents;
 
-  // 2. 校验实收 = 应付（允许 ±1 分浮点误差）
-  const paidCents = input.payments.reduce((s, p) => s + p.cents, 0);
-  if (paidCents !== payableCents) {
-    if (Math.abs(paidCents - payableCents) > 1) {
-      throw new Error("实收与应收不一致");
+  // 2. 实收必须等于应付。历史前端取整可能产生 ±1 分尾差：并入一笔非储值支付，
+  //    保证订单金额与支付流水一致（不再出现「订单记应付、流水记实收」的永久差额）。
+  const payments = input.payments.map((p) => ({ ...p }));
+  const paidCents = payments.reduce((s, p) => s + p.cents, 0);
+  const tailDiff = payableCents - paidCents;
+  if (tailDiff !== 0) {
+    if (Math.abs(tailDiff) > 1) throw new Error("实收与应收不一致");
+    let adjustIndex = payments.findIndex(
+      (p) => p.method !== "BALANCE" && p.cents + tailDiff >= 0
+    );
+    // 纯余额支付场景：仅在余额充足时把尾差并入余额支付
+    if (adjustIndex < 0) {
+      const balanceIndex = payments.findIndex((p) => p.method === "BALANCE");
+      const after = (payments[balanceIndex]?.cents ?? 0) + tailDiff;
+      if (balanceIndex >= 0 && after >= 0 && after <= balanceCents) {
+        adjustIndex = balanceIndex;
+      }
     }
+    if (adjustIndex < 0) throw new Error("实收与应收不一致");
+    payments[adjustIndex].cents += tailDiff;
   }
 
   const balancePaidCents =
-    input.payments.find((p) => p.method === "BALANCE")?.cents ?? 0;
+    payments.find((p) => p.method === "BALANCE")?.cents ?? 0;
 
   // 3. 累计已享会员等级折扣（仅会员折扣，不含手动折扣 / 券 / 抹零）
   const memberDiscountCents = lineAmounts.reduce((s, l) => {
@@ -781,7 +795,7 @@ export async function settleOrderTx(
   }
 
   // 10. 支付记录
-  for (const p of input.payments) {
+  for (const p of payments) {
     await tx.paymentRecord.create({
       data: {
         orderId: order.id,
@@ -1021,8 +1035,11 @@ export async function refundOrder(input: {
         `退款金额超过可退（已退 ${toYuan(alreadyRefundedCents).toFixed(2)}，可退 ${toYuan(orderCents - alreadyRefundedCents).toFixed(2)}）`
       );
     }
-    const fullyRefunded = alreadyRefundedCents + input.refundCents >= orderCents;
-    const ratio = input.refundCents / orderCents;
+    const cumulativeRefundCents = alreadyRefundedCents + input.refundCents;
+    const fullyRefunded = cumulativeRefundCents >= orderCents;
+    // 使用「累计退款比例」而非本次比例：多次部分退款时各次回补之和收敛到全额，
+    // 不会因取整重复回库/重复退余额，也不会漏退尾差。
+    const cumulativeRatio = fullyRefunded ? 1 : cumulativeRefundCents / orderCents;
 
     // 更新订单累计退款额与状态
     await tx.order.update({
@@ -1040,8 +1057,9 @@ export async function refundOrder(input: {
       });
     }
 
-    // P1-D：退款时整张恢复优惠券；券已过期则恢复为 EXPIRED（不可再核销）
-    if (order.couponId) {
+    // P1-D：仅全额退款才整张恢复优惠券（部分退款仍使用了券，不可恢复）；
+    // 券已过期则恢复为 EXPIRED（不可再核销）
+    if (fullyRefunded && order.couponId) {
       const coupon = await tx.coupon.findUnique({ where: { id: order.couponId } });
       if (coupon && coupon.status === "USED") {
         await tx.coupon.update({
@@ -1054,6 +1072,40 @@ export async function refundOrder(input: {
         });
       }
     }
+
+    // 幂等回库：按订单已有的 RETURN_IN 流水统计各 (商品/规格/回库类别) 已回数量，
+    // 本次只补「累计应回 - 已回」的差额，避免多次部分退款重复或超额回库。
+    const returnLogs = await tx.stockLog.findMany({
+      where: { orderId: order.id, type: "RETURN_IN" },
+      select: { productId: true, skuId: true, quantity: true, remark: true },
+    });
+    const restockKey = (
+      productId: string,
+      skuId: string | null,
+      fromPackage: boolean
+    ) => `${productId}|${skuId ?? ""}|${fromPackage ? "PKG" : "PROD"}`;
+    const restocked = new Map<string, number>();
+    for (const log of returnLogs) {
+      const key = restockKey(
+        log.productId,
+        log.skuId,
+        log.remark?.startsWith("套餐商品核销退款回库") ?? false
+      );
+      restocked.set(key, (restocked.get(key) ?? 0) + log.quantity);
+    }
+    const qtyToRestock = (
+      productId: string,
+      skuId: string | null,
+      quantity: number,
+      fromPackage: boolean
+    ): number => {
+      const key = restockKey(productId, skuId, fromPackage);
+      const target = fullyRefunded ? quantity : Math.floor(quantity * cumulativeRatio);
+      const delta = target - (restocked.get(key) ?? 0);
+      if (delta <= 0) return 0;
+      restocked.set(key, target);
+      return delta;
+    };
 
     // 收集该订单出库时扣减的批次（SALE_OUT 日志 batchId），退款回库时优先加回原批次
     const saleLogs = await tx.stockLog.findMany({
@@ -1070,7 +1122,9 @@ export async function refundOrder(input: {
     // 退货回库（RETURN_IN：正数入库，优先回原批次）
     for (const item of order.items) {
       if (item.kind === "PRODUCT" && item.productId) {
-        await restockToBatch(tx, item.productId, item.quantity, {
+        const qty = qtyToRestock(item.productId, item.skuId ?? null, item.quantity, false);
+        if (qty <= 0) continue;
+        await restockToBatch(tx, item.productId, qty, {
           orderId: order.id,
           remark: "退货回库",
           preferredBatchId: preferredBatchByProduct.get(item.productId),
@@ -1093,28 +1147,47 @@ export async function refundOrder(input: {
         (i) => i.kind === "PRODUCT" && i.productId
       );
       if (!pkgItem?.productId) continue;
-      await restockToBatch(tx, pkgItem.productId, item.quantity, {
+      const qty = qtyToRestock(pkgItem.productId, null, item.quantity, true);
+      if (qty <= 0) continue;
+      await restockToBatch(tx, pkgItem.productId, qty, {
         orderId: order.id,
         remark: "套餐商品核销退款回库",
         preferredBatchId: preferredBatchByProduct.get(pkgItem.productId),
       });
     }
 
-    // 退款作废已购套餐（防止退款后套餐仍可用）
-    for (const item of order.items) {
-      if (item.kind !== "PACKAGE" || !item.packageId) continue;
-      const pkg = await tx.package.findUnique({ where: { id: item.packageId } });
-      if (pkg && pkg.status === "ACTIVE") {
-        await tx.package.update({
-          where: { id: item.packageId },
-          data: { status: "CANCELLED" },
-        });
+    // 仅全额退款才作废已购套餐（部分退款后套餐仍应可用）
+    if (fullyRefunded) {
+      for (const item of order.items) {
+        if (item.kind !== "PACKAGE" || !item.packageId) continue;
+        const pkg = await tx.package.findUnique({ where: { id: item.packageId } });
+        if (pkg && pkg.status === "ACTIVE") {
+          await tx.package.update({
+            where: { id: item.packageId },
+            data: { status: "CANCELLED" },
+          });
+        }
       }
     }
 
-    // 储值支付部分按退款比例退回会员余额（全额退款时退回全部）
+    // 储值支付部分按累计退款比例退回会员余额（全额退款时退回全部）；
+    // 扣除此前 ORDER_REFUND 流水已回补金额，避免多次部分退款重复退余额。
     const balancePaidCents = toCents(Number(order.balanceAmount));
-    const balanceRefundCents = Math.min(balancePaidCents, Math.floor(balancePaidCents * ratio));
+    const priorBalanceRefunds = await tx.balanceLog.findMany({
+      where: { orderId: order.id, type: "ORDER_REFUND" },
+      select: { amount: true },
+    });
+    const alreadyBalanceRefundCents = priorBalanceRefunds.reduce(
+      (sum, log) => sum + log.amount,
+      0
+    );
+    const targetBalanceRefundCents = fullyRefunded
+      ? balancePaidCents
+      : Math.floor(balancePaidCents * cumulativeRatio);
+    const balanceRefundCents = Math.max(
+      0,
+      Math.min(balancePaidCents, targetBalanceRefundCents) - alreadyBalanceRefundCents
+    );
     if (balanceRefundCents > 0 && order.memberId) {
       const m = await tx.member.findUnique({ where: { id: order.memberId } });
       if (m) {

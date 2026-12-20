@@ -116,17 +116,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       const token = getSessionToken();
       if (token) {
-        try {
-          const res = await invoke<SessionResult>(Channel.authGetSession);
-          if (!alive) return;
+        let res: SessionResult | null = null;
+        // IPC 启动瞬间偶发不可用：重试一次；transport 错误不再等同于 token 失效，
+        // 避免主进程尚未就绪时误清 token 把登录用户踢到登录页。
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            res = await invoke<SessionResult>(Channel.authGetSession);
+            break;
+          } catch {
+            if (attempt === 0) await new Promise((r) => setTimeout(r, 150));
+          }
+        }
+        if (!alive) return;
+        if (res) {
           if (res.ok) {
             setUser(res.user);
           } else {
             setSessionToken(null);
           }
-        } catch {
-          if (alive) setSessionToken(null);
         }
+        // res === null 表示两次 IPC 均失败：保留 token，后续操作会重新校验
       }
       try {
         const init = await invoke<InitResult>(Channel.authCheckInitialized);
