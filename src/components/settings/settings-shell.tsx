@@ -74,7 +74,7 @@ function SectionLink({ item, active }: { item: SettingsNavItem; active: boolean 
       className={cn(
         "relative block whitespace-nowrap rounded-r-md border-l-2 px-3 py-2 text-[13px] leading-5 transition-colors",
         active
-          ? "border-primary bg-primary-soft font-medium text-primary"
+          ? "border-primary bg-primary-soft font-medium text-primary-ink"
           : "border-transparent text-muted-foreground hover:bg-secondary hover:text-foreground"
       )}
     >

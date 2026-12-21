@@ -58,7 +58,7 @@ export function WeeklyReportCard({
         className="flex w-full items-center justify-between px-5 py-4 text-left"
       >
         <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-soft text-primary">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-soft text-primary-ink">
             <FileBarChart className="h-4 w-4" />
           </span>
           <div>

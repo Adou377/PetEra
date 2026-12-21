@@ -171,7 +171,7 @@ function TypesTab({ onCreate, reloadKey }: { onCreate: () => void; reloadKey: nu
                         {KIND_LABEL[t.kind]}
                       </Badge>
                     </div>
-                    <div className="tabular mt-1 text-body font-semibold text-primary">
+                    <div className="tabular mt-1 text-body font-semibold text-primary-ink">
                       ¥{t.price.toFixed(2)}
                       <span className="ml-1.5 text-caption font-normal text-muted-foreground">
                         / {t.validMonths} 个月有效

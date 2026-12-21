@@ -15,9 +15,22 @@ declare global {
         minimize(): Promise<void>;
         toggleMaximize(): Promise<boolean>;
         close(): Promise<void>;
+        /**
+         * 放行窗口关闭：告知主进程用户已在应用内确认，可以真正关闭。
+         * 未调用时主进程会一直等待（直到兜底超时），窗口不会关闭。
+         */
+        confirmClose(): Promise<void>;
         isMaximized(): Promise<boolean>;
         /** 订阅最大化状态变化，返回取消订阅函数 */
         onMaximizedChange(callback: (maximized: boolean) => void): () => void;
+        /**
+         * 订阅主进程的关闭请求（用户点了关闭 / Alt+F4 / 退出应用），
+         * 返回取消订阅函数。收到请求后必须调用 ackCloseRequest 应答，
+         * 并在应用内确认后调用 confirmClose 放行。
+         */
+        onCloseRequested(callback: () => void): () => void;
+        /** 应答关闭请求：告知主进程渲染进程在线 */
+        ackCloseRequest(): void;
       };
     };
   }

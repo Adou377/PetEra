@@ -10,6 +10,7 @@ import { CashierSection } from "@/components/settings/sections/cashier-section";
 import { MemberRulesSection } from "@/components/settings/sections/member-rules-section";
 import { MemberLevelsSection } from "@/components/settings/sections/member-levels-section";
 import { StaffSection } from "@/components/settings/sections/staff-section";
+import { AppearanceSection } from "@/components/settings/sections/appearance-section";
 import {
   DEFAULT_SETTINGS_SECTION,
   isSettingsSectionId,
@@ -39,6 +40,8 @@ function renderSection(section: SettingsSectionId) {
       return <StaffSection />;
     case "storage":
       return <StoragePanel />;
+    case "appearance":
+      return <AppearanceSection />;
     default:
       return <UnknownSection section={section} />;
   }

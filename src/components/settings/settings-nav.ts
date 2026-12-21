@@ -8,6 +8,7 @@ export const SETTINGS_SECTION_IDS = [
   "member-levels",
   "staff",
   "storage",
+  "appearance",
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
@@ -20,7 +21,7 @@ export type SettingsNavItem = {
 };
 
 /**
- * 6 个子页平铺为单一列表，顺序按日常使用频率排列。
+ * 7 个子页平铺为单一列表，顺序按日常使用频率排列（「外观」属低频项，置末）。
  */
 export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
   {
@@ -52,6 +53,11 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
     id: "storage",
     label: "存储与备份",
     description: "本地数据库位置、手动备份与恢复。",
+  },
+  {
+    id: "appearance",
+    label: "外观",
+    description: "界面明暗与品牌色。改动即时生效并自动保存，全店统一。",
   },
 ];
 

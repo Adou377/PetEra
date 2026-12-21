@@ -157,7 +157,13 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-mx-6 -mb-6 flex shrink-0 flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-6 sm:flex-row sm:justify-end",
+        // 操作区与表头同底色（bg-popover）+ 同款细线（border-border/60），
+        // 不再是独立灰底托盘：原先 bg-muted/50 在表头（白底）与正文之间
+        // 切出第三块色面，与表头不对称，是"操作区过大、违和"的主因。
+        // -mt-2：正文与分隔线之间留 12px（原 gap-5 的 20px 再叠内边距会空出一大片）。
+        // py-3：按钮上下各 12px，操作区高度由 65px 收到 57px。
+        // -mb-6 与 dialog-body 的 pb-6 抵消，底边仍贴到弹窗底沿。
+        "-mx-6 -mb-6 -mt-2 flex shrink-0 flex-col-reverse gap-2 rounded-b-xl border-t border-border/60 bg-popover px-6 py-3 sm:flex-row sm:justify-end",
         className
       )}
       {...props}

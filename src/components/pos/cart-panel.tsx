@@ -1,17 +1,45 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { User, UserRound, Plus, Minus, X, Package, BadgePercent, Check, PencilLine } from "lucide-react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import {
+  User,
+  UserRound,
+  Plus,
+  Minus,
+  X,
+  Package,
+  BadgePercent,
+  Check,
+  ChevronDown,
+  PencilLine,
+  Home as HomeIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { Popover } from "@base-ui/react/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Collapse } from "@/components/ui/collapse";
 import { SelectField } from "@/components/ui/select-field";
 import { SearchSelect } from "@/components/ui/search-select";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { usePosCart, lineBaseUnitCents, lineFinalUnitCents } from "@/stores/pos-cart";
+import type { BoardingDraft } from "@/stores/pos-cart";
 import { formatCents } from "@/lib/format";
-import { searchMembers, getMemberPackages, listPosStaff } from "@/app/(app)/pos/actions";
-import type { PosMember, PosPackage, PosStaff } from "@/app/(app)/pos/actions";
+import { cn } from "@/lib/utils";
+import {
+  searchMembers,
+  getMemberPackages,
+  listPosStaff,
+  listMemberCheckedInBoardings,
+} from "@/app/(app)/pos/actions";
+import type {
+  PosMember,
+  PosPackage,
+  PosStaff,
+  MemberCheckedInBoarding,
+} from "@/app/(app)/pos/actions";
+import { CheckOutDialog } from "@/components/boarding/check-out-dialog";
 
 const KIND_LABEL: Record<string, string> = {
   SERVICE: "服务",
@@ -38,8 +66,12 @@ export function CartPanel() {
   } = usePosCart();
   const pendingOrderNo = usePosCart((s) => s.pendingOrderNo);
   const clearPendingOrder = usePosCart((s) => s.clearPendingOrder);
+  const boardingDrafts = usePosCart((s) => s.boardingDrafts);
+  const removeBoardingDraft = usePosCart((s) => s.removeBoardingDraft);
   // 服务项销售员候选（员工名册；空值 = 老板）
   const [staff, setStaff] = useState<PosStaff[]>([]);
+  // 取消载入待结算单的二次确认
+  const [unloadOpen, setUnloadOpen] = useState(false);
 
   useEffect(() => {
     listPosStaff()
@@ -62,7 +94,7 @@ export function CartPanel() {
             载入待结算订单 <span className="tabular font-medium">{pendingOrderNo}</span>
           </span>
           <button
-            onClick={clearPendingOrder}
+            onClick={() => setUnloadOpen(true)}
             className="text-warning/70 hover:text-warning"
             title="取消载入"
           >
@@ -84,6 +116,9 @@ export function CartPanel() {
             const canEditDiscount =
               item.kind === "SERVICE" || item.kind === "PRODUCT";
             const canEditPrice = canEditDiscount;
+            const isBoardingRow = item.kind === "BOARDING_FEE";
+            const isDraftBoarding =
+              isBoardingRow && boardingDrafts.some((d) => d.boardingId === item.refId);
             return (
             <div
               key={item.lineId}
@@ -99,6 +134,11 @@ export function CartPanel() {
                 <span className="shrink-0 whitespace-nowrap rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
                   {KIND_LABEL[item.kind]}
                 </span>
+                {isDraftBoarding && (
+                  <span className="shrink-0 whitespace-nowrap rounded-md bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary-ink">
+                    待离店
+                  </span>
+                )}
                 <span className="tabular inline-flex items-baseline gap-1">
                   {finalUnitCents !== baseUnitCents && (
                     <span className="text-caption text-muted-foreground line-through">
@@ -108,7 +148,7 @@ export function CartPanel() {
                   <span
                     className={
                       finalUnitCents !== baseUnitCents
-                        ? "text-body font-semibold text-primary"
+                        ? "text-body font-semibold text-primary-ink"
                         : "text-body font-semibold text-foreground"
                     }
                   >
@@ -126,12 +166,12 @@ export function CartPanel() {
                   </span>
                 )}
                 {hasFinalPrice && (
-                  <span className="shrink-0 whitespace-nowrap rounded-md bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                  <span className="shrink-0 whitespace-nowrap rounded-md bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary-ink">
                     指定价
                   </span>
                 )}
                 {item.manualDiscount != null && !hasFinalPrice && (
-                  <span className="shrink-0 whitespace-nowrap rounded-md bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                  <span className="shrink-0 whitespace-nowrap rounded-md bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary-ink">
                     手动 {(item.manualDiscount * 10).toFixed(1).replace(/\.0$/, "")}折
                   </span>
                 )}
@@ -169,49 +209,67 @@ export function CartPanel() {
                 )}
 
                 <div className="ml-auto flex shrink-0 items-center gap-1">
-                  {canEditPrice && (
-                    <LinePriceButton
-                      baseCents={baseUnitCents}
-                      standardCents={item.unitPriceCents}
-                      finalCents={item.finalPriceCents ?? null}
-                      onSetOriginal={(c) => setLineOriginalPrice(item.lineId, c)}
-                      onSetFinal={(c) => setLineFinalPrice(item.lineId, c)}
-                    />
+                  {isBoardingRow ? (
+                    isDraftBoarding ? (
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        className="text-destructive"
+                        title="移除草稿（不会执行离店）"
+                        onClick={() => removeBoardingDraft(item.refId)}
+                      >
+                        <X className="h-3 w-3" />
+                      </Button>
+                    ) : (
+                      <span className="tabular text-caption text-muted-foreground">× {item.quantity}</span>
+                    )
+                  ) : (
+                    <>
+                      {canEditPrice && (
+                        <LinePriceButton
+                          baseCents={baseUnitCents}
+                          standardCents={item.unitPriceCents}
+                          finalCents={item.finalPriceCents ?? null}
+                          onSetOriginal={(c) => setLineOriginalPrice(item.lineId, c)}
+                          onSetFinal={(c) => setLineFinalPrice(item.lineId, c)}
+                        />
+                      )}
+                      {canEditDiscount && !hasFinalPrice && (
+                        <LineDiscountButton
+                          rate={item.manualDiscount ?? null}
+                          onApply={(r) => setLineManualDiscount(item.lineId, r)}
+                        />
+                      )}
+                      <Button
+                        variant="outline"
+                        size="icon-xs"
+                        onClick={() => decrement(item.lineId)}
+                      >
+                        <Minus className="h-3 w-3" />
+                      </Button>
+                      <span className="tabular w-6 text-center text-body">
+                        {item.quantity}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="icon-xs"
+                        onClick={() => increment(item.lineId)}
+                        disabled={
+                          item.stock != null && item.quantity >= item.stock
+                        }
+                      >
+                        <Plus className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        className="text-destructive"
+                        onClick={() => removeItem(item.lineId)}
+                      >
+                        <X className="h-3 w-3" />
+                      </Button>
+                    </>
                   )}
-                  {canEditDiscount && !hasFinalPrice && (
-                    <LineDiscountButton
-                      rate={item.manualDiscount ?? null}
-                      onApply={(r) => setLineManualDiscount(item.lineId, r)}
-                    />
-                  )}
-                  <Button
-                    variant="outline"
-                    size="icon-xs"
-                    onClick={() => decrement(item.lineId)}
-                  >
-                    <Minus className="h-3 w-3" />
-                  </Button>
-                  <span className="tabular w-6 text-center text-body">
-                    {item.quantity}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="icon-xs"
-                    onClick={() => increment(item.lineId)}
-                    disabled={
-                      item.stock != null && item.quantity >= item.stock
-                    }
-                  >
-                    <Plus className="h-3 w-3" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="text-destructive"
-                    onClick={() => removeItem(item.lineId)}
-                  >
-                    <X className="h-3 w-3" />
-                  </Button>
                 </div>
               </div>
             </div>
@@ -220,9 +278,26 @@ export function CartPanel() {
         )}
       </div>
 
+      {/* 辅助模块：在住寄养在上、套餐核销在下，两者均可折叠收起 */}
+      <MemberBoardings />
+
       {member && (
         <PackageRedeem key={member.id} memberId={member.id} />
       )}
+
+      {/* 取消载入：清空当前清单 */}
+      <ConfirmDialog
+        open={unloadOpen}
+        onOpenChange={(open) => setUnloadOpen(open)}
+        title="取消载入待结算单？"
+        description="当前收银台清单会被清空，待结算单仍保留在待结算列表。"
+        confirmLabel="取消载入"
+        tone="destructive"
+        onConfirm={() => {
+          clearPendingOrder();
+          setUnloadOpen(false);
+        }}
+      />
     </div>
   );
 }
@@ -234,6 +309,117 @@ function EmptyCart() {
       <p className="mt-2 text-caption text-muted-foreground">
         从右侧添加服务或商品开始开单
       </p>
+    </div>
+  );
+}
+
+// 展开状态持久化到 localStorage：记录「已展开」的模块，默认全部收起
+const EXPANDED_STORAGE_KEY = "petera.pos.cart.expanded";
+
+function parseExpanded(raw: string | null): string[] {
+  try {
+    const list: unknown = JSON.parse(raw ?? "[]");
+    return Array.isArray(list)
+      ? list.filter((v): v is string => typeof v === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+// getSnapshot 返回原始字符串，保证多次渲染拿到相同引用
+function getExpandedSnapshot(): string {
+  try {
+    return localStorage.getItem(EXPANDED_STORAGE_KEY) ?? "[]";
+  } catch {
+    return "[]";
+  }
+}
+
+const expandedListeners = new Set<() => void>();
+
+function subscribeExpanded(listener: () => void) {
+  expandedListeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    expandedListeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+function setCartExpanded(key: string, expanded: boolean) {
+  const set = new Set(parseExpanded(getExpandedSnapshot()));
+  if (expanded) set.add(key);
+  else set.delete(key);
+  try {
+    localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify([...set]));
+  } catch {
+    /* ignore */
+  }
+  expandedListeners.forEach((notify) => notify());
+}
+
+// 读取某模块是否已展开（默认收起）
+function useCartExpanded(key: string) {
+  const snapshot = useSyncExternalStore(
+    subscribeExpanded,
+    getExpandedSnapshot,
+    () => "[]"
+  );
+  return parseExpanded(snapshot).includes(key);
+}
+
+// 可折叠模块卡片：标题行点击展开/收起，箭头指示状态；
+// 内容常驻 DOM，由 Collapse 用 grid 行高过渡，避免收起时布局跳动
+function CollapsibleCard({
+  icon: Icon,
+  title,
+  count,
+  className,
+  expanded,
+  onToggle,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  count?: number;
+  className?: string;
+  expanded: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  const collapsed = !expanded;
+  return (
+    <div
+      className={cn(
+        "shrink-0 rounded-xl border border-border/60 bg-card p-3 shadow-card",
+        className
+      )}
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        title={collapsed ? `展开${title}` : `收起${title}`}
+        className="flex w-full items-center gap-1.5 text-left text-label text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <Icon className="h-3.5 w-3.5 shrink-0" />
+        <span className="flex-1 truncate">{title}</span>
+        {count != null && count > 0 && (
+          <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+            {count}
+          </span>
+        )}
+        <ChevronDown
+          className={cn(
+            "h-3.5 w-3.5 shrink-0 transition-transform duration-200",
+            collapsed ? "-rotate-90" : "rotate-0"
+          )}
+        />
+      </button>
+      <Collapse open={expanded}>
+        <div className="mt-2">{children}</div>
+      </Collapse>
     </div>
   );
 }
@@ -617,72 +803,218 @@ function LinePriceButton({
 
 function MemberPicker() {
   const member = usePosCart((s) => s.member);
-  const setMember = usePosCart((s) => s.setMember);
+  const resetForMemberChange = usePosCart((s) => s.resetForMemberChange);
+  const boardingDrafts = usePosCart((s) => s.boardingDrafts);
+  const pendingOrderId = usePosCart((s) => s.pendingOrderId);
+  const items = usePosCart((s) => s.items);
+  // 待确认的会员变动（null 表示清空会员）
+  const [pendingChange, setPendingChange] = useState<{
+    member: PosMember | null;
+  } | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  // 会员变动：清空收银台已有信息（清单行、支付分配、抹零、寄养待离店草稿、已载入待结算单）
+  const handleChange = (m: PosMember | null) => {
+    const nextId = m?.id ?? null;
+    const curId = member?.id ?? null;
+    if (nextId === curId) return;
+    // 已有内容时先确认，避免误清正在开的单
+    if (items.length > 0 || boardingDrafts.length > 0 || pendingOrderId) {
+      setPendingChange({ member: m });
+      setConfirmOpen(true);
+      return;
+    }
+    resetForMemberChange(m);
+  };
+
+  const confirmChange = () => {
+    if (pendingChange) resetForMemberChange(pendingChange.member);
+    setConfirmOpen(false);
+    setPendingChange(null);
+  };
+
+  const cancelChange = () => {
+    setConfirmOpen(false);
+    setPendingChange(null);
+  };
 
   return (
-    <SearchSelect<PosMember>
-      value={member}
-      onValueChange={setMember}
-      search={searchMembers}
-      getKey={(m) => m.id}
-      placeholder="选择会员（可散客开单）"
-      emptyText="没有匹配的会员"
-      className="shrink-0 rounded-xl border border-border/60 bg-card p-3 shadow-card"
-      selectedClassName="shrink-0 rounded-xl border border-border/60 bg-card p-3 shadow-card"
-      contentClassName="max-h-52"
-      renderOption={(m) => (
-        <>
-          <div>
-            <div className="text-body">{m.name}</div>
-            <div className="text-caption text-muted-foreground">{m.phone}</div>
-          </div>
-          <div className="flex flex-wrap items-center justify-end gap-1">
-            <Badge
-              variant="secondary"
-              className="rounded-md px-2 py-0.5 text-[11px]"
-            >
-              {m.levelLabel}
-            </Badge>
-            {m.benefitStatus !== "ACTIVE" && (
-              <span className="text-caption text-warning">无折扣</span>
-            )}
-            <span className="tabular text-caption text-muted-foreground">
-              余额 ¥{m.balance.toFixed(2)}
-            </span>
-          </div>
-        </>
-      )}
-      renderValue={(m) => (
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-soft text-primary">
-            <User className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="truncate text-body font-semibold">
-                {m.name}
-              </span>
+    <>
+      <SearchSelect<PosMember>
+        value={member}
+        onValueChange={handleChange}
+        search={searchMembers}
+        getKey={(m) => m.id}
+        placeholder="选择会员（可散客开单）"
+        emptyText="没有匹配的会员"
+        className="shrink-0 rounded-xl border border-border/60 bg-card p-3 shadow-card"
+        selectedClassName="shrink-0 rounded-xl border border-border/60 bg-card p-3 shadow-card"
+        contentClassName="max-h-52"
+        renderOption={(m) => (
+          <>
+            <div>
+              <div className="text-body">{m.name}</div>
+              <div className="text-caption text-muted-foreground">{m.phone}</div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-1">
               <Badge
                 variant="secondary"
                 className="rounded-md px-2 py-0.5 text-[11px]"
               >
                 {m.levelLabel}
               </Badge>
+              {m.benefitStatus !== "ACTIVE" && (
+                <span className="text-caption text-warning">无折扣</span>
+              )}
+              <span className="tabular text-caption text-muted-foreground">
+                余额 ¥{m.balance.toFixed(2)}
+              </span>
             </div>
-            <div className="text-caption text-muted-foreground">
-              {m.phone} · 余额 ¥{m.balance.toFixed(2)}
-              {m.giftBalance > 0 && ` · 赠送 ¥${m.giftBalance.toFixed(2)}`}
+          </>
+        )}
+        renderValue={(m) => (
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-soft text-primary-ink">
+              <User className="h-4 w-4" />
             </div>
-            {m.benefitStatus !== "ACTIVE" && m.benefitReason && (
-              <div className="mt-1 text-caption text-warning">
-                {m.benefitReason}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="truncate text-body font-semibold">
+                  {m.name}
+                </span>
+                <Badge
+                  variant="secondary"
+                  className="rounded-md px-2 py-0.5 text-[11px]"
+                >
+                  {m.levelLabel}
+                </Badge>
               </div>
-            )}
+              <div className="text-caption text-muted-foreground">
+                {m.phone} · 余额 ¥{m.balance.toFixed(2)}
+                {m.giftBalance > 0 && ` · 赠送 ¥${m.giftBalance.toFixed(2)}`}
+              </div>
+              {m.benefitStatus !== "ACTIVE" && m.benefitReason && (
+                <div className="mt-1 text-caption text-warning">
+                  {m.benefitReason}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      )}
-    />
+        )}
+      />
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={(v) => {
+          if (!v) cancelChange();
+        }}
+        title="清空收银台"
+        description="会员信息变动后，当前收银台信息将会清空。"
+        tone="destructive"
+        confirmLabel="确认清空"
+        onConfirm={confirmChange}
+      />
+    </>
   );
+}
+
+// 在住寄养：会员名下 CHECKED_IN 的寄养，可加入收银台草稿（不写库，结算收银才正式离店）
+function MemberBoardings() {
+  const member = usePosCart((s) => s.member);
+  const boardingDrafts = usePosCart((s) => s.boardingDrafts);
+  const addBoardingDraft = usePosCart((s) => s.addBoardingDraft);
+  const [fetched, setFetched] = useState<{
+    memberId: string;
+    list: MemberCheckedInBoarding[];
+  } | null>(null);
+  const [dialogId, setDialogId] = useState<string | null>(null);
+  const expanded = useCartExpanded("boarding");
+
+  useEffect(() => {
+    const memberId = member?.id;
+    if (!memberId) return;
+    let cancelled = false;
+    listMemberCheckedInBoardings(memberId)
+      .then((r) => {
+        if (!cancelled) setFetched({ memberId, list: r });
+      })
+      .catch(() => {
+        if (!cancelled) setFetched({ memberId, list: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [member?.id]);
+
+  const list = member && fetched?.memberId === member.id ? fetched.list : null;
+  if (!member || !list || list.length === 0) return null;
+  const addedIds = new Set(boardingDrafts.map((d) => d.boardingId));
+
+  return (
+    <CollapsibleCard
+      icon={HomeIcon}
+      title="在住寄养"
+      count={list.length}
+      className="mt-3"
+      expanded={expanded}
+      onToggle={() => setCartExpanded("boarding", !expanded)}
+    >
+      <div className="max-h-40 space-y-1.5 overflow-y-auto">
+        {list.map((b) => {
+          const added = addedIds.has(b.boardingId);
+          return (
+            <div key={b.boardingId} className="rounded-lg bg-secondary/60 p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-body font-medium">{b.petName}</span>
+                    <span className="shrink-0 rounded bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      {b.cageCode} 笼
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-caption text-muted-foreground">
+                    入住 {formatDateTime(b.checkInAt)} · 预计 {formatDateTime(b.expectedCheckOutAt)}
+                  </div>
+                  <div className="text-caption text-muted-foreground">
+                    日费 ¥{(b.dailyRateCents / 100).toFixed(2)} · 押金 ¥{(b.depositCents / 100).toFixed(2)}
+                  </div>
+                </div>
+                {added ? (
+                  <span className="shrink-0 rounded-md bg-primary-soft px-2 py-1 text-[11px] font-medium text-primary-ink">
+                    已加入清单
+                  </span>
+                ) : (
+                  <Button size="sm" variant="outline" onClick={() => setDialogId(b.boardingId)}>
+                    离店
+                  </Button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {dialogId && (
+        <CheckOutDialog
+          boarding={{ id: dialogId }}
+          open={!!dialogId}
+          onOpenChange={(v) => {
+            if (!v) setDialogId(null);
+          }}
+          onDone={() => setDialogId(null)}
+          mode="pos"
+          onAddDraft={(d: BoardingDraft) => addBoardingDraft(d)}
+        />
+      )}
+    </CollapsibleCard>
+  );
+}
+
+function formatDateTime(iso: string) {
+  return new Date(iso).toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 // 套餐核销：会员已购套餐，可划扣次数
@@ -692,6 +1024,7 @@ function PackageRedeem({ memberId }: { memberId: string }) {
     s.items.some((i) => i.kind === "PACKAGE_REDEMPTION")
   );
   const [packages, setPackages] = useState<PosPackage[] | null>(null);
+  const expanded = useCartExpanded("package");
 
   useEffect(() => {
     getMemberPackages(memberId)
@@ -700,12 +1033,15 @@ function PackageRedeem({ memberId }: { memberId: string }) {
   }, [memberId]);
 
   return (
-    <div className="shrink-0 rounded-xl border border-border/60 bg-card p-3 shadow-card">
-      <div className="flex items-center gap-1.5 text-label text-muted-foreground">
-        <Package className="h-3.5 w-3.5" />
-        套餐核销
-      </div>
-      <div className="mt-2 max-h-32 space-y-1.5 overflow-y-auto">
+    <CollapsibleCard
+      icon={Package}
+      title="套餐核销"
+      count={packages?.length ?? 0}
+      className="mt-2"
+      expanded={expanded}
+      onToggle={() => setCartExpanded("package", !expanded)}
+    >
+      <div className="max-h-32 space-y-1.5 overflow-y-auto">
         {packages === null ? (
           <div className="text-caption text-muted-foreground">加载中…</div>
         ) : packages.length === 0 ? (
@@ -756,6 +1092,6 @@ function PackageRedeem({ memberId }: { memberId: string }) {
           核销条目不收费，结算时自动划扣套餐次数
         </p>
       )}
-    </div>
+    </CollapsibleCard>
   );
 }

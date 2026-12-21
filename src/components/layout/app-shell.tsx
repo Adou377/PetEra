@@ -9,7 +9,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Sidebar />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <Topbar />
-        <main className="min-h-0 flex-1 overflow-y-auto px-8 py-8 [scrollbar-gutter:stable] lg:px-10">
+        <main className="app-scroll min-h-0 flex-1 overflow-y-auto px-[var(--gutter)] py-8 [scrollbar-gutter:stable]">
           <PageTransition>{children}</PageTransition>
         </main>
       </div>

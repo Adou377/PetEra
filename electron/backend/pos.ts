@@ -4,6 +4,9 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { settleOrder as runSettle, resolveMemberBenefit, generateNo } from "@/lib/ledger";
+import { settleWithBoardings as runSettleWithBoardings } from "@/lib/boarding";
+// 寄养计费天数：与渲染层、服务端共用同一实现（当天入住当天离店 = 1 天）
+import { boardingDays } from "@/lib/boarding-days";
 import type { Ctx } from "../src/ipc";
 import type {
   PosCatalog,
@@ -19,6 +22,7 @@ import type {
   PendingCreateInput,
   PendingActionResult,
   PosStaff,
+  MemberCheckedInBoarding,
 } from "@/lib/contract/pos";
 
 // ============ 收银台目录数据 ============
@@ -182,6 +186,48 @@ export async function searchMembers(args: { query?: string }, _ctx: Ctx): Promis
   return members.map((m) => toPosMember(m, settings));
 }
 
+// 按 id 获取收银台会员视图（寄养页「跳转收银台结账」带入草稿时设置会员用）
+export async function getPosMemberById(
+  args: { memberId?: string },
+  _ctx: Ctx
+): Promise<PosMember | null> {
+  const memberId = args?.memberId;
+  if (!memberId) return null;
+  const [m, settings] = await Promise.all([
+    prisma.member.findUnique({ where: { id: memberId } }),
+    prisma.storeSettings.findUnique({ where: { id: 1 } }),
+  ]);
+  if (!m) return null;
+  return toPosMember(m, settings);
+}
+
+// 会员名下在住寄养（收银台「在住寄养」卡片；仅 CHECKED_IN）
+export async function listMemberCheckedInBoardings(
+  args: { memberId?: string },
+  _ctx: Ctx
+): Promise<MemberCheckedInBoarding[]> {
+  const memberId = args?.memberId;
+  if (!memberId) return [];
+  const rows = await prisma.boarding.findMany({
+    where: { memberId, status: "CHECKED_IN" },
+    orderBy: { checkInAt: "desc" },
+    include: {
+      pet: { select: { name: true } },
+      cage: { select: { code: true } },
+    },
+  });
+  return rows.map((b) => ({
+    boardingId: b.id,
+    boardingNo: b.boardingNo,
+    petName: b.pet.name,
+    cageCode: b.cage.code,
+    checkInAt: b.checkInAt.toISOString(),
+    expectedCheckOutAt: b.expectedCheckOutAt.toISOString(),
+    dailyRateCents: Math.round(Number(b.dailyRate) * 100),
+    depositCents: Math.round(Number(b.deposit) * 100),
+  }));
+}
+
 // 会员已购套餐（供收银台核销选择）
 export async function getMemberPackages(args: { memberId: string }, _ctx: Ctx): Promise<PosPackage[]> {
   const memberId = args?.memberId;
@@ -281,6 +327,17 @@ const settleSchema = z.object({
   couponCode: z.string().max(30).optional(),
   // WS5：结算已有 PENDING 订单
   orderId: z.string().optional(),
+  // 寄养草稿（可多只同单）：结算时服务端校验仍在住并计费
+  boardingDrafts: z
+    .array(
+      z.object({
+        boardingId: z.string().min(1),
+        actualCheckOutAt: z.string().min(1),
+        discountCents: z.number().int().nonnegative().default(0),
+        extraFeeCents: z.number().int().nonnegative().default(0),
+      })
+    )
+    .optional(),
   payments: z
     .array(
       z.object({
@@ -313,6 +370,39 @@ export async function settleOrder(args: SettleOrderInput, ctx: Ctx): Promise<Set
     lines.find((l) => l.kind === "SERVICE" && l.staffId)?.staffId ?? null;
 
   try {
+    const draftInput = parsed.data.boardingDrafts ?? [];
+    const drafts = draftInput.map((d) => {
+      const t = new Date(d.actualCheckOutAt);
+      if (Number.isNaN(t.getTime())) throw new Error("离店时间格式不正确");
+      return {
+        boardingId: d.boardingId,
+        actualCheckOutAt: t,
+        discountCents: d.discountCents,
+        extraFeeCents: d.extraFeeCents,
+      };
+    });
+    // 寄养上下文：有草稿，或已载入的待结算单本身关联寄养（预登记 BOARDING 单）
+    let orderHasBoardings = false;
+    if (parsed.data.orderId) {
+      const ord = await prisma.order.findUnique({
+        where: { id: parsed.data.orderId },
+        select: { boardings: { select: { id: true }, take: 1 } },
+      });
+      orderHasBoardings = (ord?.boardings.length ?? 0) > 0;
+    }
+    if (drafts.length > 0 || orderHasBoardings) {
+      const result = await runSettleWithBoardings({
+        orderId: parsed.data.orderId ?? null,
+        memberId: parsed.data.memberId ?? null,
+        staffId: orderStaffId,
+        lines,
+        payments: parsed.data.payments,
+        waiveCents: parsed.data.waiveCents ?? 0,
+        ...(parsed.data.couponCode ? { couponCode: parsed.data.couponCode } : {}),
+        boardingDrafts: drafts,
+      });
+      return { ok: true, data: result };
+    }
     const result: SettleResult = await runSettle({
       memberId: parsed.data.memberId ?? null,
       staffId: orderStaffId,
@@ -333,6 +423,8 @@ export async function settleOrder(args: SettleOrderInput, ctx: Ctx): Promise<Set
 
 // ============ 待结算订单（挂单 / 预约签到统一） ============
 
+// 寄养计费天数：与渲染层、服务端共用同一实现（当天入住当天离店 = 1 天）
+
 export async function listPendingOrders(_args: unknown, _ctx: Ctx): Promise<PendingOrderView[]> {
   const orders = await prisma.order.findMany({
     where: { status: "PENDING" },
@@ -342,18 +434,44 @@ export async function listPendingOrders(_args: unknown, _ctx: Ctx): Promise<Pend
       member: { select: { name: true, phone: true } },
       items: { select: { quantity: true, unitPrice: true } },
       appointments: { select: { id: true }, take: 1 },
+      boardings: {
+        take: 1,
+        include: {
+          pet: { select: { name: true } },
+          cage: { select: { code: true } },
+        },
+      },
     },
   });
-  return orders.map((o) => ({
-    id: o.id,
-    orderNo: o.orderNo,
-    memberName: o.member?.name ?? null,
-    memberPhone: o.member?.phone ?? null,
-    itemCount: o.items.reduce((s, i) => s + i.quantity, 0),
-    totalAmount: o.items.reduce((s, i) => s + Number(i.unitPrice) * i.quantity, 0),
-    source: o.appointments.length > 0 ? "APPOINTMENT" : "HOLD",
-    createdAt: o.createdAt.toISOString(),
-  }));
+  return orders.map((o) => {
+    const boarding = o.boardings[0];
+    // 来源优先级：寄养 > 预约 > 挂单
+    const source = boarding ? "BOARDING" : o.appointments.length > 0 ? "APPOINTMENT" : "HOLD";
+    const view: PendingOrderView = {
+      id: o.id,
+      orderNo: o.orderNo,
+      memberName: o.member?.name ?? null,
+      memberPhone: o.member?.phone ?? null,
+      itemCount: o.items.reduce((s, i) => s + i.quantity, 0),
+      totalAmount: o.items.reduce((s, i) => s + Number(i.unitPrice) * i.quantity, 0),
+      source,
+      createdAt: o.createdAt.toISOString(),
+    };
+    if (boarding) {
+      const checkOutAt = boarding.actualCheckOutAt ?? boarding.expectedCheckOutAt;
+      view.boardingInfo = {
+        boardingId: boarding.id,
+        boardingNo: boarding.boardingNo,
+        petName: boarding.pet.name,
+        cageCode: boarding.cage.code,
+        checkInAt: boarding.checkInAt.toISOString(),
+        checkOutAt: checkOutAt.toISOString(),
+        days: boardingDays(boarding.checkInAt, checkOutAt),
+        depositCents: Math.round(Number(boarding.deposit) * 100),
+      };
+    }
+    return view;
+  });
 }
 
 // 载入 PENDING 订单进购物车：映射明细 + 会员折扣 + 实时库存
@@ -363,6 +481,13 @@ export async function getPendingOrder(args: { orderId: string }, _ctx: Ctx): Pro
     include: {
       member: true,
       appointments: { select: { id: true }, take: 1 },
+      boardings: {
+        take: 1,
+        include: {
+          pet: { select: { name: true } },
+          cage: { select: { code: true } },
+        },
+      },
       items: {
         include: {
           service: { select: { id: true, name: true } },
@@ -480,14 +605,34 @@ export async function getPendingOrder(args: { orderId: string }, _ctx: Ctx): Pro
     };
   });
 
-  return {
+  const boarding = order.boardings[0];
+  const source = boarding
+    ? "BOARDING"
+    : order.appointments.length > 0
+      ? "APPOINTMENT"
+      : "HOLD";
+  const result: PendingOrderData = {
     orderId: order.id,
     orderNo: order.orderNo,
-    source: order.appointments.length > 0 ? "APPOINTMENT" : "HOLD",
+    source,
     member,
     items,
     outOfStockLines,
   };
+  if (boarding) {
+    const checkOutAt = boarding.actualCheckOutAt ?? boarding.expectedCheckOutAt;
+    result.boardingInfo = {
+      boardingId: boarding.id,
+      boardingNo: boarding.boardingNo,
+      petName: boarding.pet.name,
+      cageCode: boarding.cage.code,
+      checkInAt: boarding.checkInAt.toISOString(),
+      checkOutAt: checkOutAt.toISOString(),
+      days: boardingDays(boarding.checkInAt, checkOutAt),
+      depositCents: Math.round(Number(boarding.deposit) * 100),
+    };
+  }
+  return result;
 }
 
 const pendingCreateSchema = z.object({

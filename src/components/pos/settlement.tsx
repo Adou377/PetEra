@@ -38,8 +38,9 @@ function sanitizeMoneyInput(value: string): string {
 }
 
 export function Settlement() {
-  const { items, member, payments, editingPayment, setEditingPayment, clear, setLastOrderNo, pendingOrderId } =
+  const { items, member, payments, editingPayment, setEditingPayment, clear, setLastOrderNo, pendingOrderId, boardingInfo } =
     usePosCart();
+  const boardingDrafts = usePosCart((s) => s.boardingDrafts);
   const { rawTotalCents, discountTotalCents, savedCents, waiveCents } = useCartTotals();
   const setWaiveCents = usePosCart((s) => s.setWaiveCents);
   const [pending, startTransition] = useTransition();
@@ -91,12 +92,21 @@ export function Settlement() {
   const appliedWaiveCents = canWaive ? Math.min(waiveCents, preWaiveCents) : 0;
   const settled = preWaiveCents - appliedWaiveCents;
 
+  // 寄养上下文（预登记 BOARDING 单或草稿寄养）：押金汇总抵充「券后、抹零后」的应付，顾客只需补付差额
+  const isBoardingContext = !!boardingInfo || boardingDrafts.length > 0;
+  const depositCents =
+    (boardingInfo?.depositCents ?? 0) +
+    boardingDrafts.reduce((s, d) => s + d.depositCents, 0);
+  const depositUsedCents = isBoardingContext ? Math.min(depositCents, settled) : 0;
+  const depositRefundCents = isBoardingContext ? Math.max(0, depositCents - settled) : 0;
+  const cashDueCents = settled - depositUsedCents;
+
   const paid = payments.reduce((s, p) => s + p.cents, 0);
   const balanceCents = member?.balance ? Math.round(member.balance * 100) : 0;
   const canSettle =
     items.length > 0 &&
     !editingPayment &&
-    paid === settled &&
+    paid === cashDueCents &&
     items.every((i) => {
       // 套餐核销与套餐购买必须绑定会员
       if (i.kind === "PACKAGE_REDEMPTION" || i.kind === "PACKAGE") return !!member;
@@ -127,12 +137,53 @@ export function Settlement() {
     setCoupon(null);
   };
 
+  // D-1：购物车合计变化（合并/加草稿/删行）后，按新合计自动重跑券预校验；
+  // 券仍可用则刷新优惠额，失效则清除并提示（不阻断操作）。
+  const appliedCouponCode = coupon?.ok ? coupon.code : null;
+  useEffect(() => {
+    if (!appliedCouponCode) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      // 清单已清空（会员变动 / 取消载入待结算单）：静默清除券，不弹失效提示
+      if (items.length === 0) {
+        if (!cancelled) {
+          setCoupon(null);
+          setCouponText("");
+        }
+        return;
+      }
+      try {
+        const r = await previewCoupon({
+          code: appliedCouponCode,
+          memberId: member?.id ?? null,
+          orderAmountCents: rawTotalCents,
+        });
+        if (cancelled) return;
+        if (r.ok) {
+          setCoupon(r);
+        } else {
+          setCoupon(null);
+          setCouponText("");
+          toast.warning(`合计变化后券不可用：${r.error}`);
+        }
+      } catch {
+        /* 预校验失败不阻断结算 */
+      }
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [appliedCouponCode, rawTotalCents, member?.id, items.length]);
+
   const handleSettle = () => {
     if (!canSettle) return;
     startTransition(async () => {
-      const result = await settleOrder({
-        memberId: member?.id ?? null,
-        lines: items.map((i) => ({
+      // 寄养草稿行由服务端按寄养记录重新计费（不信任前端价），这里过滤掉不上传
+      const draftIds = new Set(boardingDrafts.map((d) => d.boardingId));
+      const lines = items
+        .filter((i) => !(i.kind === "BOARDING_FEE" && draftIds.has(i.refId)))
+        .map((i) => ({
           kind: i.kind,
           refId: i.refId,
           name: i.name,
@@ -146,10 +197,29 @@ export function Settlement() {
           ...(i.staffId ? { staffId: i.staffId } : {}),
           ...(i.skuId ? { skuId: i.skuId } : {}),
           ...(i.skuName ? { skuName: i.skuName } : {}),
-        })),
+        }));
+      const waivePart = {
         ...(canWaive && appliedWaiveCents > 0 ? { waiveCents: appliedWaiveCents } : {}),
-        ...(coupon?.ok ? { couponCode: coupon.code } : {}),
+      };
+      const couponPart = coupon?.ok ? { couponCode: coupon.code } : {};
+
+      // 统一结算入口：后端按 orderId/BOARDING 关联或 boardingDrafts 自动走寄养结算编排
+      const result = await settleOrder({
+        memberId: member?.id ?? null,
+        lines,
+        ...waivePart,
+        ...couponPart,
         ...(pendingOrderId ? { orderId: pendingOrderId } : {}),
+        ...(boardingDrafts.length > 0
+          ? {
+              boardingDrafts: boardingDrafts.map((d) => ({
+                boardingId: d.boardingId,
+                actualCheckOutAt: d.actualCheckOutAt,
+                discountCents: d.discountCents,
+                extraFeeCents: d.extraFeeCents,
+              })),
+            }
+          : {}),
         payments,
       });
       if (result.ok) {
@@ -180,6 +250,18 @@ export function Settlement() {
         )}
       </div>
 
+      {boardingInfo && (
+        <div className="mt-2 rounded-lg bg-secondary/60 px-3 py-2 text-caption text-muted-foreground">
+          寄养单 {boardingInfo.boardingNo} · {boardingInfo.petName} · {boardingInfo.cageCode} 笼 · {boardingInfo.days} 天
+        </div>
+      )}
+      {boardingDrafts.length > 0 && (
+        <div className="mt-2 rounded-lg bg-secondary/60 px-3 py-2 text-caption text-muted-foreground">
+          待离店寄养 {boardingDrafts.length} 只：{boardingDrafts.map((d) => `${d.petName}（${d.cageCode}）`).join("、")}
+          <span className="block text-[11px]">结算收银成功才正式离店并释放笼位</span>
+        </div>
+      )}
+
       {/* 内容区：金额明细/优惠券/支付方式在同一栏内滚动，避免展开时撑高整页 */}
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto pb-1 pr-1 [scrollbar-gutter:stable]">
       {/* 金额明细 */}
@@ -198,17 +280,23 @@ export function Settlement() {
             onSet={setWaiveCents}
           />
         )}
+        {isBoardingContext && depositUsedCents > 0 && (
+          <Row label="押金抵充" value={-depositUsedCents} accent="text-success" />
+        )}
+        {isBoardingContext && depositRefundCents > 0 && (
+          <Row label="押金多退（退回余额）" value={depositRefundCents} accent="text-info" />
+        )}
         <div className="my-2 border-t border-border/60" />
         <div className="flex items-center justify-between">
-          <span className="text-body font-medium">应收</span>
+          <span className="text-body font-medium">{isBoardingContext ? "需补付" : "应收"}</span>
           <motion.span
-            key={settled}
+            key={cashDueCents}
             initial={{ scale: 1 }}
             animate={{ scale: showSuccess ? 1.08 : 1 }}
             transition={springSuccess}
-            className="tabular text-title font-semibold text-primary"
+            className="tabular text-title font-semibold text-primary-ink"
           >
-            ¥{formatCents(settled)}
+            ¥{formatCents(cashDueCents)}
           </motion.span>
         </div>
       </div>
@@ -217,7 +305,7 @@ export function Settlement() {
       <div className="mt-3">
         {coupon?.ok ? (
           <div className="flex items-center justify-between rounded-lg bg-primary-soft px-3 py-2">
-            <span className="flex items-center gap-1.5 text-caption font-medium text-primary">
+            <span className="flex items-center gap-1.5 text-caption font-medium text-primary-ink">
               <Ticket className="h-3.5 w-3.5" />
               {coupon.name} − {coupon.type === "FIXED_AMOUNT" ? "满减" : "折扣"}券
             </span>
@@ -239,7 +327,7 @@ export function Settlement() {
                     key={c.id}
                     type="button"
                     onClick={() => void applyCoupon(c.code)}
-                    className="rounded-md border border-primary/30 bg-primary-soft px-2 py-1 text-[11px] font-medium text-primary transition-colors hover:border-primary"
+                    className="rounded-md border border-primary/30 bg-primary-soft px-2 py-1 text-[11px] font-medium text-primary-ink transition-colors hover:border-primary"
                     title={`券码 ${c.code}，有效期至 ${c.expiresAt.slice(0, 10)}`}
                   >
                     {c.templateName} ·{" "}
@@ -299,13 +387,13 @@ export function Settlement() {
         <Collapse open={editingPayment}>
           <div className="mt-2 space-y-2">
             <PaymentMethodPicker
-              settled={settled}
+              settled={cashDueCents}
               balanceCents={balanceCents}
             />
             <div className="flex items-center justify-between text-caption">
               <span className="text-muted-foreground">已分配</span>
-              <span className={cn("tabular", paid === settled ? "text-success" : "text-muted-foreground")}>
-                ¥{formatCents(paid)} / ¥{formatCents(settled)}
+              <span className={cn("tabular", paid === cashDueCents ? "text-success" : "text-muted-foreground")}>
+                ¥{formatCents(paid)} / ¥{formatCents(cashDueCents)}
               </span>
             </div>
             <Button
@@ -348,7 +436,7 @@ export function Settlement() {
           ) : (
             <>
               <Check className="h-4 w-4" />
-              结算收银 ¥{formatCents(settled)}
+              结算收银 ¥{formatCents(cashDueCents)}
             </>
           )}
         </motion.button>

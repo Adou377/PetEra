@@ -46,6 +46,39 @@ if (process.env.PM_USER_DATA) {
 let mainWindow: BrowserWindow | null = null;
 
 // ---------------------------------------------------------------------------
+// 关闭协商（避免 Chromium 原生 beforeunload 系统弹窗）
+// ---------------------------------------------------------------------------
+
+/** 用户已在应用内确认关闭，允许真正关闭窗口 */
+let closeConfirmed = false;
+/** 渲染进程应答关闭请求的兜底定时器：超时仍未应答则强制关闭，避免窗口关不掉 */
+let closeAckTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearCloseAckTimer(): void {
+  if (closeAckTimer) {
+    clearTimeout(closeAckTimer);
+    closeAckTimer = null;
+  }
+}
+
+/**
+ * 询问渲染进程是否允许关闭。
+ * 渲染进程收到后用应用内弹窗确认，确认后回传 win:confirm-close 放行；
+ * 若渲染进程未应答（未挂载/未监听），超时后强制关闭。
+ */
+function requestRendererClose(win: BrowserWindow): void {
+  if (win.isDestroyed()) return;
+  win.webContents.send("win:close-requested");
+  clearCloseAckTimer();
+  closeAckTimer = setTimeout(() => {
+    closeAckTimer = null;
+    closeConfirmed = true;
+    const target = BrowserWindow.getAllWindows()[0];
+    if (target && !target.isDestroyed()) target.close();
+  }, 5000);
+}
+
+// ---------------------------------------------------------------------------
 // 工具函数
 // ---------------------------------------------------------------------------
 
@@ -163,6 +196,20 @@ function registerWindowControls(): void {
     winOf(event.sender)?.close();
   });
 
+  // 放行关闭：渲染进程已在应用内确认（见 requestRendererClose）
+  ipcMain.handle("win:confirm-close", (event) => {
+    clearCloseAckTimer();
+    const win = winOf(event.sender);
+    if (!win) return;
+    closeConfirmed = true;
+    win.close();
+  });
+
+  // 渲染进程应答关闭请求（在线），取消兜底强制关闭
+  ipcMain.on("win:close-ack", () => {
+    clearCloseAckTimer();
+  });
+
   ipcMain.handle("win:is-maximized", (event) => winOf(event.sender)?.isMaximized() ?? false);
 }
 
@@ -170,6 +217,10 @@ function createWindow(target: string, loadFileMode: boolean) {
   const preloadPath = isDev
     ? path.join(app.getAppPath(), "dist", "electron", "preload.cjs")
     : path.join(appRootOfProd(), "electron", "preload.cjs");
+
+  // 新窗口：重置关闭协商状态
+  closeConfirmed = false;
+  clearCloseAckTimer();
 
   // 收银台三栏布局（目录 1fr + 已选清单 360 + 结算 320），加侧边栏/内边距后需约 1366px；
   // 经营看板/财务页页头需在一行内放下 tabs(6 项) + 日期控件(自定义约 330px) + 统计周期(不换行)，
@@ -285,6 +336,31 @@ function createWindow(target: string, loadFileMode: boolean) {
   };
   mainWindow.on("maximize", sendMaximizedState);
   mainWindow.on("unmaximize", sendMaximizedState);
+
+  // 关闭拦截：先问渲染进程，由应用内弹窗确认后再真正关闭，
+  // 避免 Chromium 原生 beforeunload 弹窗（操作系统样式）出现在应用内。
+  mainWindow.on("close", (event) => {
+    if (closeConfirmed) return;
+    // 渲染进程已崩溃：无从询问，直接放行，避免窗口关不掉
+    if (mainWindow?.webContents.isCrashed()) {
+      closeConfirmed = true;
+      return;
+    }
+    event.preventDefault();
+    if (mainWindow) requestRendererClose(mainWindow);
+  });
+
+  // 渲染进程崩溃：无从询问用户，直接放行并关闭窗口。
+  // 只置 closeConfirmed 会留下一个打不开的死窗口（用户手动关闭时才真正退出），
+  // 这里主动 close()，让「崩溃 → 应用退出」一步到位，不再依赖 5 秒兜底定时器。
+  mainWindow.webContents.on("render-process-gone", (_event, details) => {
+    closeConfirmed = true;
+    clearCloseAckTimer();
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    // 正常退出通常意味着窗口已被关闭，无需再关一次
+    if (details.reason === "clean-exit") return;
+    mainWindow.close();
+  });
 
   mainWindow.on("closed", () => {
     mainWindow = null;
@@ -417,5 +493,15 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on("window-all-closed", () => {
     app.quit();
+  });
+
+  // 退出应用（任务栏右键退出 / 系统级退出）同样走应用内确认，
+  // 避免触发 Chromium 原生 beforeunload 系统弹窗。
+  app.on("before-quit", (event) => {
+    if (closeConfirmed) return;
+    // 已经没有窗口可询问：直接放行，避免应用退不出去
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    event.preventDefault();
+    requestRendererClose(mainWindow);
   });
 }

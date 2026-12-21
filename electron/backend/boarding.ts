@@ -4,10 +4,9 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import {
   checkInBoarding as runCheckInBoarding,
-  checkOutBoarding as runCheckOutBoarding,
   previewBoardingFee as runPreviewBoardingFee,
+  registerBoardingCheckOut as runRegisterBoardingCheckOut,
 } from "@/lib/boarding";
-import { toYuan } from "@/lib/ledger";
 import type { Ctx } from "../src/ipc";
 import type {
   CageView,
@@ -23,8 +22,8 @@ import type {
   CheckOutDataResult,
   PreviewBoardingFeeInput,
   PreviewBoardingFeeResult,
-  CheckOutBoardingInput,
-  CheckOutBoardingResult,
+  RegisterBoardingCheckOutInput,
+  RegisterBoardingCheckOutResult,
   WeeklyBoardingEntry,
   WeeklyRangeInput,
 } from "@/lib/contract/boarding";
@@ -350,20 +349,20 @@ const previewSchema = z.object({
   extraLines: z.array(extraLineSchema).max(50, "附加消费项过多").optional(),
 });
 
-const checkOutSchema = z.object({
+// ============ 离店登记（两段式第一步：关单 + 放笼位 + 生成待结算单） ============
+
+const registerCheckOutSchema = z.object({
   boardingId: z.string().min(1),
   actualCheckOutAt: z.string().min(1),
   discountCents: z.number().int().nonnegative().default(0),
   extraFeeCents: z.number().int().nonnegative().default(0),
-  cashMethod: z.enum(["WECHAT", "ALIPAY", "CASH", "BALANCE"]),
-  extraLines: z.array(extraLineSchema).max(50, "附加消费项过多").optional(),
 });
 
-export async function checkOutBoarding(
-  args: CheckOutBoardingInput,
+export async function registerBoardingCheckOut(
+  args: RegisterBoardingCheckOutInput,
   _ctx: Ctx
-): Promise<CheckOutBoardingResult> {
-  const parsed = checkOutSchema.safeParse(args);
+): Promise<RegisterBoardingCheckOutResult> {
+  const parsed = registerCheckOutSchema.safeParse(args);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
   }
@@ -372,31 +371,16 @@ export async function checkOutBoarding(
   if (Number.isNaN(actualCheckOutAt.getTime())) {
     return { ok: false, error: "时间格式不正确" };
   }
-
   try {
-    const r = await runCheckOutBoarding({
+    const r = await runRegisterBoardingCheckOut({
       boardingId: d.boardingId,
       actualCheckOutAt,
       discountCents: d.discountCents,
       extraFeeCents: d.extraFeeCents,
-      cashMethod: d.cashMethod,
-      extraLines: d.extraLines,
     });
-    return {
-      ok: true,
-      data: {
-        orderId: r.orderId,
-        orderNo: r.orderNo,
-        totalCents: r.totalCents,
-        boardingTotalCents: r.boardingTotalCents,
-        depositUsedCents: r.depositUsedCents,
-        balanceRefundCents: r.balanceRefundCents,
-        refundYuan: toYuan(r.balanceRefundCents),
-        receipt: r.receipt,
-      },
-    };
+    return { ok: true, data: r };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "结算失败" };
+    return { ok: false, error: e instanceof Error ? e.message : "离店登记失败" };
   }
 }
 

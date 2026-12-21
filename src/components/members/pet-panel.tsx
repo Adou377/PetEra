@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { toast } from "sonner";
 import { useMemberDetailStore } from "@/stores/member-detail";
 import type { MemberDetail, PetDetail, VaccineDetail, DewormDetail } from "./member-detail-sheet";
 import {
@@ -261,6 +263,8 @@ function HealthSection({
 }) {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<RecordFormState | null>(null);
+  // 删除记录的二次确认目标
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
 
   const isVaccine = kind === "vaccine";
   const records = (isVaccine ? pet.vaccines : pet.dewormRecords) as (
@@ -277,15 +281,22 @@ function HealthSection({
   }));
 
   const handleDelete = async (r: { id: string; name: string }) => {
-    if (!window.confirm(`确定删除「${r.name}」记录吗？`)) return;
     const result = isVaccine
       ? await deleteVaccine({ petId: pet.id, id: r.id })
       : await deleteDeworm({ petId: pet.id, id: r.id });
     if (result.error) {
-      window.alert(result.error);
+      toast.error(result.error);
       return;
     }
     refreshMember(memberId);
+  };
+
+  // 删除记录：二次确认通过后执行
+  const confirmDelete = async () => {
+    const target = deleteTarget;
+    if (!target) return;
+    setDeleteTarget(null);
+    await handleDelete(target);
   };
 
   return (
@@ -296,7 +307,7 @@ function HealthSection({
         </span>
         <button
           type="button"
-          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-caption text-primary hover:bg-primary/10"
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-caption text-primary-ink hover:bg-primary/10"
           onClick={() => {
             setEditing(null);
             setShowForm((v) => !v);
@@ -333,9 +344,22 @@ function HealthSection({
             setShowForm(false);
             setEditing(r);
           }}
-          onDelete={handleDelete}
+          onDelete={(r) => setDeleteTarget({ id: r.id, name: r.name })}
         />
       )}
+
+      {/* 删除疫苗 / 驱虫记录 */}
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title={`删除「${deleteTarget?.name ?? ""}」记录？`}
+        description={`删除后不可恢复，下次${isVaccine ? "疫苗" : "驱虫"}提醒会一并取消。`}
+        confirmLabel="删除记录"
+        tone="destructive"
+        onConfirm={() => void confirmDelete()}
+      />
     </div>
   );
 }
@@ -369,7 +393,7 @@ export function PetPanel({ member }: { member: MemberDetail }) {
           <div className="flex items-start justify-between">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft">
-                <PawPrint className="h-5 w-5 text-primary" />
+                <PawPrint className="h-5 w-5 text-primary-ink" />
               </div>
               <div>
                 <div className="text-body font-medium">{pet.name}</div>

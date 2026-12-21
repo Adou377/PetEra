@@ -16,6 +16,49 @@ const eslintConfig = defineConfig([
           caughtErrorsIgnorePattern: "^_",
         },
       ],
+
+      // 禁止原生系统弹窗：桌面端会弹出操作系统样式的窗口，破坏应用内体验。
+      // 危险/不可撤销操作统一走 ConfirmDialog；单行文本输入走 PromptDialog；
+      // 轻量提示走 sonner 的 toast。
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "alert",
+          message:
+            "禁止使用原生 alert：请改用 sonner 的 toast.error / toast.warning。",
+        },
+        {
+          name: "confirm",
+          message:
+            "禁止使用原生 confirm：请改用 @/components/ui/confirm-dialog 的 ConfirmDialog 组件。",
+        },
+        {
+          name: "prompt",
+          message:
+            "禁止使用原生 prompt：请改用 @/components/ui/prompt-dialog 的 PromptDialog 组件。",
+        },
+      ],
+      "no-restricted-properties": [
+        "error",
+        {
+          object: "window",
+          property: "alert",
+          message:
+            "禁止使用原生 window.alert：请改用 sonner 的 toast.error / toast.warning。",
+        },
+        {
+          object: "window",
+          property: "confirm",
+          message:
+            "禁止使用原生 window.confirm：请改用 @/components/ui/confirm-dialog 的 ConfirmDialog 组件。",
+        },
+        {
+          object: "window",
+          property: "prompt",
+          message:
+            "禁止使用原生 window.prompt：请改用 @/components/ui/prompt-dialog 的 PromptDialog 组件。",
+        },
+      ],
     },
   },
   // Override default ignores of eslint-config-next.

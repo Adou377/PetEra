@@ -35,7 +35,9 @@ export const Channel = {
   // 可选销售员（员工名册）
   posStaffList: "pos:staffList",
   posSearchMembers: "pos:searchMembers",
+  posGetMember: "pos:getMember",
   posMemberPackages: "pos:memberPackages",
+  posMemberBoardings: "pos:memberCheckedInBoardings",
   posSettleOrder: "pos:settleOrder",
   // 待结算（挂单 / 预约签到统一入口）
   posListPending: "pos:listPendingOrders",
@@ -110,7 +112,6 @@ export const Channel = {
   boardingList: "boarding:list",
   boardingCalendar: "boarding:calendar",
   boardingCheckIn: "boarding:checkIn",
-  boardingCheckOut: "boarding:checkOut",
   boardingSummary: "boarding:summary",
   boardingCages: "boarding:cages",
   boardingCreateCage: "boarding:createCage",
@@ -119,6 +120,7 @@ export const Channel = {
   boardingSearchMembers: "boarding:searchMembers",
   boardingCheckOutData: "boarding:checkOutData",
   boardingPreviewFee: "boarding:previewFee",
+  boardingRegisterCheckOut: "boarding:registerCheckOut",
 
   // 看板
   dashboardOverview: "dashboard:overview",

@@ -15,7 +15,7 @@ export default function LoginPage() {
           <div className="mb-8 text-center">
             <BrandIcon className="mx-auto mb-4 h-14 w-14 select-none" />
             <h1 className="text-title font-semibold">宠纪 PetEra</h1>
-            <p className="mt-1.5 text-caption text-primary">宠爱有纪，经营有据</p>
+            <p className="mt-1.5 text-caption text-primary-ink">宠爱有纪，经营有据</p>
           </div>
           <Suspense>
             <LoginForm />

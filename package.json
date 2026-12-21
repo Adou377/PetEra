@@ -8,7 +8,7 @@
     "lint": "eslint",
     "clean:next": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\"",
     "esbuild:electron": "node scripts/esbuild-electron.cjs",
-    "electron:dev": "concurrently -k -n next,electron -c blue,green \"next dev\" \"wait-on tcp:127.0.0.1:3000 && npm run esbuild:electron && electron .\"",
+    "electron:dev": "concurrently -k -n next,electron -c blue,green \"next dev\" \"wait-on tcp:127.0.0.1:3000 && npm run esbuild:electron && node scripts/electron-dev-launch.cjs\"",
     "electron:prepare": "node scripts/electron-prepare.cjs",
     "build:win": "node scripts/build.cjs win-x64",
     "build:win-arm64": "node scripts/build.cjs win-arm64",

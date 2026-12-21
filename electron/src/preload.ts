@@ -13,6 +13,14 @@ contextBridge.exposeInMainWorld("desktop", {
     minimize: () => ipcRenderer.invoke("win:minimize"),
     toggleMaximize: () => ipcRenderer.invoke("win:toggle-maximize"),
     close: () => ipcRenderer.invoke("win:close"),
+    // 关闭协商：主进程拦截关闭 → 渲染进程应用内确认 → 回传放行
+    confirmClose: () => ipcRenderer.invoke("win:confirm-close"),
+    ackCloseRequest: () => ipcRenderer.send("win:close-ack"),
+    onCloseRequested: (callback: () => void) => {
+      const listener = () => callback();
+      ipcRenderer.on("win:close-requested", listener);
+      return () => ipcRenderer.removeListener("win:close-requested", listener);
+    },
     isMaximized: () => ipcRenderer.invoke("win:is-maximized"),
     onMaximizedChange: (callback: (maximized: boolean) => void) => {
       const listener = (_event: unknown, maximized: boolean) => callback(maximized);

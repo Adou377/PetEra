@@ -14,6 +14,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { SelectField } from "@/components/ui/select-field";
 import { Pagination, usePageSize } from "@/components/ui/pagination";
 import { StatCard } from "@/components/ui/stat-card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import {
   DataTableBody,
@@ -82,6 +83,8 @@ export function FinancePage() {
   const [trend, setTrend] = useState<ProfitTrend | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [expenses, setExpenses] = useState<ExpenseView[]>([]);
+  // 删除费用记录的二次确认目标
+  const [deleteTarget, setDeleteTarget] = useState<ExpenseView | null>(null);
   const [range, setRange] = useState<ExpenseRange>("thisMonth");
   const [total, setTotal] = useState(0);
   const [expenseCount, setExpenseCount] = useState(0);
@@ -173,7 +176,6 @@ export function FinancePage() {
   };
 
   const removeExpense = async (id: string) => {
-    if (!window.confirm("确定删除该费用记录吗？")) return;
     const r = await deleteExpense(id);
     if (r.error) {
       toast.error(r.error);
@@ -181,6 +183,14 @@ export function FinancePage() {
     }
     void loadExpenses();
     void loadReport();
+  };
+
+  // 删除费用记录：二次确认通过后执行
+  const confirmRemoveExpense = async () => {
+    const target = deleteTarget;
+    if (!target) return;
+    setDeleteTarget(null);
+    await removeExpense(target.id);
   };
 
   // 利润明细柱状（所选周期内按日/周/月聚合）
@@ -442,7 +452,7 @@ export function FinancePage() {
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <Badge className="rounded-md bg-primary-soft text-primary">{e.category}</Badge>
+                          <Badge className="rounded-md bg-primary-soft text-primary-ink">{e.category}</Badge>
                           <span className="tabular text-body font-semibold">¥{formatYuan(e.amount)}</span>
                         </div>
                         <div className="flex min-w-0 flex-wrap items-center gap-x-1 text-caption text-muted-foreground">
@@ -454,7 +464,7 @@ export function FinancePage() {
                       <button
                         type="button"
                         title="删除"
-                        onClick={() => void removeExpense(e.id)}
+                        onClick={() => setDeleteTarget(e)}
                         className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -478,6 +488,25 @@ export function FinancePage() {
           </DataTableShell>
         </div>
       </div>
+
+      {/* 删除费用记录 */}
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title="删除该费用记录？"
+        description="删除后不可恢复，该笔费用不再计入利润报表。"
+        confirmLabel="删除记录"
+        tone="destructive"
+        onConfirm={() => void confirmRemoveExpense()}
+      >
+        <p>
+          {deleteTarget
+            ? `${deleteTarget.category} · ¥${formatYuan(deleteTarget.amount)} · ${dateKey(new Date(deleteTarget.occurredAt))}${deleteTarget.remark ? ` · ${deleteTarget.remark}` : ""}`
+            : ""}
+        </p>
+      </ConfirmDialog>
     </ListPageShell>
   );
 }

@@ -57,7 +57,7 @@ export function MemberAssets({ member }: { member: MemberDetail }) {
     {
       label: "储值余额",
       value: `¥${member.balance.toFixed(2)}`,
-      accent: "text-primary",
+      accent: "text-primary-ink",
       hint:
         member.giftBalance > 0
           ? `含赠送金 ¥${member.giftBalance.toFixed(2)}，消费时优先扣减`
@@ -117,7 +117,7 @@ export function MemberAssets({ member }: { member: MemberDetail }) {
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={springDefault}
-              className="rounded-lg bg-primary-soft px-3 py-1 text-body font-semibold text-primary"
+              className="rounded-lg bg-primary-soft px-3 py-1 text-body font-semibold text-primary-ink"
             >
               {level.label}
             </motion.span>
@@ -479,7 +479,7 @@ function RefundCardDialog({
               {preview.feeDeductedCents > 0 && (
                 <Row label="退卡手续费" value={`-¥${formatCents(preview.feeDeductedCents)}`} />
               )}
-              <div className="flex items-center justify-between border-t border-border/50 pt-2 text-body font-semibold text-primary">
+              <div className="flex items-center justify-between border-t border-border/50 pt-2 text-body font-semibold text-primary-ink">
                 <span>应退金额</span>
                 <span className="tabular">¥{formatCents(preview.refundCents)}</span>
               </div>

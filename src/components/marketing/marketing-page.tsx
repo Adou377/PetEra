@@ -10,6 +10,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Pagination, usePageSize } from "@/components/ui/pagination";
 import {
@@ -54,6 +55,8 @@ export function MarketingPage() {
   const [couponKeyword, setCouponKeyword] = useState("");
   const [couponTemplateId, setCouponTemplateId] = useState("");
   const [couponPage, setCouponPage] = useState(1);
+  // 作废券的二次确认目标
+  const [cancelCouponTarget, setCancelCouponTarget] = useState<CouponView | null>(null);
   const [couponPageSize, setCouponPageSize] = usePageSize();
   const [, startTransition] = useTransition();
 
@@ -76,6 +79,20 @@ export function MarketingPage() {
       );
     });
   }, [couponFilter, couponKeyword, couponTemplateId, couponPage, couponPageSize]);
+
+  // 作废券：二次确认通过后执行
+  const confirmCancelCoupon = async () => {
+    const target = cancelCouponTarget;
+    if (!target) return;
+    setCancelCouponTarget(null);
+    const r = await cancelCoupon(target.id);
+    if (r.ok) {
+      toast.success("券已作废");
+      loadCoupons();
+    } else {
+      toast.error(r.error);
+    }
+  };
 
   const reloadAll = useCallback(() => {
     loadTemplates();
@@ -313,16 +330,7 @@ export function MarketingPage() {
                                   variant="ghost"
                                   size="xs"
                                   className="text-muted-foreground hover:text-destructive"
-                                  onClick={async () => {
-                                    if (!window.confirm(`确认作废券 ${c.code}？作废后不可核销。`)) return;
-                                    const r = await cancelCoupon(c.id);
-                                    if (r.ok) {
-                                      toast.success("券已作废");
-                                      loadCoupons();
-                                    } else {
-                                      toast.error(r.error);
-                                    }
-                                  }}
+                                  onClick={() => setCancelCouponTarget(c)}
                                 >
                                   <X className="h-3.5 w-3.5" />
                                   作废
@@ -351,6 +359,25 @@ export function MarketingPage() {
           </DataTableShell>
         </TabsContent>
       </Tabs>
+
+      {/* 作废券 */}
+      <ConfirmDialog
+        open={cancelCouponTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setCancelCouponTarget(null);
+        }}
+        title={`作废券 ${cancelCouponTarget?.code ?? ""}？`}
+        description="作废后不可核销，该券也无法再被会员使用。"
+        confirmLabel="作废该券"
+        tone="destructive"
+        onConfirm={() => void confirmCancelCoupon()}
+      >
+        <p>
+          {cancelCouponTarget
+            ? `${cancelCouponTarget.templateName} · ${cancelCouponTarget.memberName ?? "未绑定"}`
+            : ""}
+        </p>
+      </ConfirmDialog>
     </ListPageShell>
   );
 }

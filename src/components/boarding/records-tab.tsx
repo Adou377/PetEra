@@ -127,7 +127,7 @@ export function RecordsTab() {
                   {b.status === "CHECKED_IN" ? (
                     <Button size="sm" variant="outline" onClick={() => setCheckOut(b)}>
                       <LogOut className="h-3.5 w-3.5" />
-                      离店结算
+                      离店登记
                     </Button>
                   ) : (
                     <span className="text-caption text-muted-foreground">已归档</span>

@@ -17,8 +17,8 @@ import type {
   CheckOutDataResult,
   PreviewBoardingFeeInput,
   PreviewBoardingFeeResult,
-  CheckOutBoardingInput,
-  CheckOutBoardingResult,
+  RegisterBoardingCheckOutInput,
+  RegisterBoardingCheckOutResult,
   WeeklyBoardingEntry,
 } from "@/lib/contract/boarding";
 
@@ -74,10 +74,11 @@ export const previewBoardingFee = createInvoke<
   PreviewBoardingFeeInput
 >("boarding:previewFee");
 
-export const checkOutBoarding = createInvoke<
-  CheckOutBoardingResult,
-  CheckOutBoardingInput
->(Channel.boardingCheckOut);
+// 两段式离店登记：关单 + 放笼位 + 生成 BOARDING 待结算单（结算统一走收银台）
+export const registerBoardingCheckOut = createInvoke<
+  RegisterBoardingCheckOutResult,
+  RegisterBoardingCheckOutInput
+>(Channel.boardingRegisterCheckOut);
 
 export async function listWeeklyBoardings(
   rangeStart: Date,

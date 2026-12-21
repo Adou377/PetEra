@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -317,6 +318,8 @@ function OrderDetailSheet({
   const [receiptOpen, setReceiptOpen] = useState(false);
   // 散客订单转会员
   const [convertOpen, setConvertOpen] = useState(false);
+  // 取消待结算单的二次确认
+  const [cancelPendingOpen, setCancelPendingOpen] = useState(false);
 
   // 转会员成功：更新详情中的会员信息并刷新列表
   const handleConverted = (data: ConvertOrderToMemberData) => {
@@ -358,6 +361,20 @@ function OrderDetailSheet({
       setReceiptOpen(true);
     } catch {
       toast.error("小票加载失败");
+    }
+  };
+
+  // 取消待结算单：二次确认通过后执行
+  const confirmCancelPending = async () => {
+    if (!detail) return;
+    setCancelPendingOpen(false);
+    const r = await cancelPendingOrder(detail.id);
+    if (r.ok) {
+      toast.success("待结算单已取消");
+      onRefunded();
+      onOpenChange(false);
+    } else {
+      toast.error(r.error);
     }
   };
 
@@ -545,17 +562,7 @@ function OrderDetailSheet({
                     variant="destructive"
                     size="sm"
                     className="mt-3"
-                    onClick={async () => {
-                      if (!window.confirm(`确认取消待结算单 ${detail.orderNo}？取消后不可恢复。`)) return;
-                      const r = await cancelPendingOrder(detail.id);
-                      if (r.ok) {
-                        toast.success("待结算单已取消");
-                        onRefunded();
-                        onOpenChange(false);
-                      } else {
-                        toast.error(r.error);
-                      }
-                    }}
+                    onClick={() => setCancelPendingOpen(true)}
                   >
                     <X className="h-4 w-4" />
                     取消待结算单
@@ -638,6 +645,17 @@ function OrderDetailSheet({
           onConverted={handleConverted}
         />
       )}
+
+      {/* 取消待结算单 */}
+      <ConfirmDialog
+        open={cancelPendingOpen}
+        onOpenChange={(open) => setCancelPendingOpen(open)}
+        title={`取消待结算单 ${detail?.orderNo ?? ""}？`}
+        description="取消后该单据不可恢复，但不产生库存与资金变动。"
+        confirmLabel="取消该单"
+        tone="destructive"
+        onConfirm={() => void confirmCancelPending()}
+      />
     </>
   );
 }
@@ -886,7 +904,7 @@ function Info({
   return (
     <div className={cn(full && "col-span-2")}>
       <div className="text-caption text-muted-foreground">{label}</div>
-      <div className={cn("tabular text-body", accent && "font-semibold text-primary")}>
+      <div className={cn("tabular text-body", accent && "font-semibold text-primary-ink")}>
         {value}
       </div>
     </div>

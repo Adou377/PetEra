@@ -263,7 +263,7 @@ export function Catalog({ catalog }: { catalog: PosCatalog }) {
                     <div className="mt-1.5 text-caption text-muted-foreground">
                       含 {pt.items.map((i) => `${i.name}×${i.quantity}`).join("、")}
                     </div>
-                    <div className="tabular mt-2 text-body font-semibold text-primary">
+                    <div className="tabular mt-2 text-body font-semibold text-primary-ink">
                       ¥{pt.price.toFixed(2)}
                       <span className="ml-1.5 text-caption font-normal text-muted-foreground">
                         / {pt.validMonths} 个月有效
@@ -323,7 +323,7 @@ export function Catalog({ catalog }: { catalog: PosCatalog }) {
                     <span className="text-caption text-muted-foreground">
                       {soldOut ? "已售罄" : `库存 ${s.stock}`}
                     </span>
-                    <span className="tabular text-body font-semibold text-primary">
+                    <span className="tabular text-body font-semibold text-primary-ink">
                       ¥{s.retailPrice.toFixed(2)}
                     </span>
                   </span>
@@ -361,7 +361,7 @@ function CatalogButton({
     >
       <div className="truncate text-body font-medium">{name}</div>
       <div className="mt-0.5 text-caption text-muted-foreground">{sub}</div>
-      <div className="tabular mt-2 text-body font-semibold text-primary">
+      <div className="tabular mt-2 text-body font-semibold text-primary-ink">
         ¥{price.toFixed(2)}
       </div>
     </button>
@@ -386,7 +386,7 @@ function EmptyHint({
       {href && cta && (
         <Link
           href={href}
-          className="rounded font-medium text-primary underline-offset-4 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          className="rounded font-medium text-primary-ink underline-offset-4 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
           {cta}
         </Link>

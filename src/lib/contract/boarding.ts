@@ -1,5 +1,4 @@
 // 寄养模块契约：渲染进程 wrapper 与主进程 handler 共享的纯类型（仅类型，编译期擦除）
-import type { OrderReceipt } from "./orders";
 
 export type CageSize = "LARGE" | "MEDIUM" | "SMALL";
 
@@ -206,32 +205,23 @@ export type PreviewBoardingFeeResult =
   | { ok: true; data: PreviewBoardingFeeData }
   | { ok: false; error: string };
 
-export type CheckOutBoardingInput = {
+// ============ 离店登记（两段式第一步）：关单 + 放笼位 + 生成 BOARDING 来源待结算单 ============
+export type RegisterBoardingCheckOutInput = {
   boardingId: string;
   actualCheckOutAt: string;
   discountCents: number;
   extraFeeCents: number;
-  cashMethod: "WECHAT" | "ALIPAY" | "CASH" | "BALANCE";
-  // 附加消费（洗护 / 美容 / 商品）：与寄养费合并为同一张订单、同一次结算、一张小票
-  extraLines?: BoardingExtraLineInput[];
 };
 
-export type CheckOutResultData = {
-  orderId: string | null;
-  orderNo: string | null;
-  // 整单实收（寄养 + 附加消费，含押金抵充与补付）
-  totalCents: number;
-  // 其中寄养部分（含会员寄养折扣）
-  boardingTotalCents: number;
-  depositUsedCents: number;
-  balanceRefundCents: number;
-  refundYuan: number;
-  // 本次结算生成的电子小票快照（无订单时为 null）
-  receipt: OrderReceipt | null;
+export type RegisterBoardingCheckOutData = {
+  orderId: string;
+  orderNo: string;
+  boardingId: string;
+  boardingNo: string;
 };
 
-export type CheckOutBoardingResult =
-  | { ok: true; data: CheckOutResultData }
+export type RegisterBoardingCheckOutResult =
+  | { ok: true; data: RegisterBoardingCheckOutData }
   | { ok: false; error: string };
 
 export type WeeklyCage = {

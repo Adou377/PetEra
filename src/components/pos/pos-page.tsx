@@ -1,20 +1,23 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { ListRestart, X, PauseCircle, ClipboardList, Trash2 } from "lucide-react";
 import { Catalog, type PosCatalog } from "./catalog";
 import { CartPanel } from "./cart-panel";
 import { Settlement } from "./settlement";
+import { resolveLoadPendingAction } from "./load-pending-policy";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "sonner";
 import { usePosCart } from "@/stores/pos-cart";
+import type { CartItem } from "@/stores/pos-cart";
 import {
   listPendingOrders,
   getPendingOrder,
   createPendingOrder,
   cancelPendingOrder,
 } from "@/app/(app)/pos/actions";
-import type { PendingOrderView } from "@/app/(app)/pos/actions";
+import type { PendingOrderView, SettleLineInput } from "@/app/(app)/pos/actions";
 
 function formatPendingTime(iso: string): string {
   const d = new Date(iso);
@@ -27,7 +30,26 @@ function formatPendingTime(iso: string): string {
 const SOURCE_LABEL: Record<PendingOrderView["source"], string> = {
   HOLD: "挂单",
   APPOINTMENT: "预约",
+  BOARDING: "寄养",
 };
+
+// 购物车行 → 挂单明细：改原价后的金额作为本次原价快照，折扣/指定价一并带走
+function toPendingLines(items: CartItem[]): SettleLineInput[] {
+  return items.map((i) => ({
+    kind: i.kind,
+    refId: i.refId,
+    name: i.name,
+    unitPriceCents: i.customUnitPriceCents ?? i.unitPriceCents,
+    quantity: i.quantity,
+    discount: i.discount,
+    ...(i.redeemKind ? { redeemKind: i.redeemKind } : {}),
+    ...(i.manualDiscount != null ? { manualDiscount: i.manualDiscount } : {}),
+    ...(i.finalPriceCents != null ? { finalPriceCents: i.finalPriceCents } : {}),
+    ...(i.staffId ? { staffId: i.staffId } : {}),
+    ...(i.skuId ? { skuId: i.skuId } : {}),
+    ...(i.skuName ? { skuName: i.skuName } : {}),
+  }));
+}
 
 export function PosPage({ catalog }: { catalog: PosCatalog }) {
   const loadPendingOrder = usePosCart((s) => s.loadPendingOrder);
@@ -42,6 +64,10 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
   const [pendingOrders, setPendingOrders] = useState<PendingOrderView[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [holding, startHold] = useTransition();
+  // 二次确认：载入待结算单（覆盖当前清单）/ 取消待结算单 / 取消载入
+  const [loadConfirmTarget, setLoadConfirmTarget] = useState<PendingOrderView | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<PendingOrderView | null>(null);
+  const [unloadOpen, setUnloadOpen] = useState(false);
 
   const reloadPending = () => {
     listPendingOrders()
@@ -54,14 +80,15 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
     reloadPending();
   }, [pendingOpen]);
 
-  const handleLoadPending = async (order: PendingOrderView) => {
+  const loadPendingById = async (orderId: string) => {
     setLoading(true);
     try {
-      const data = await getPendingOrder(order.id);
+      const data = await getPendingOrder(orderId);
       loadPendingOrder({
-        orderId: order.id,
+        orderId,
         orderNo: data.orderNo,
         member: data.member,
+        boardingInfo: data.boardingInfo,
         items: data.items.map((i) => ({
           kind: i.kind,
           refId: i.refId,
@@ -91,6 +118,68 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
     }
   };
 
+  const handleLoadPending = (order: PendingOrderView) => {
+    // 处置策略：能挂单就挂单（不丢单），否则沿用覆盖清空逻辑
+    const action = resolveLoadPendingAction({
+      hasMember: !!member,
+      itemCount: items.length,
+      pendingLoaded: !!pendingOrderNo,
+    });
+    if (action === "HOLD_THEN_LOAD") {
+      void holdAndLoad(order);
+      return;
+    }
+    if (action === "CONFIRM_OVERWRITE") {
+      setLoadConfirmTarget(order);
+      return;
+    }
+    void loadPendingById(order.id);
+  };
+
+  // 挂单当前清单后再载入目标待结算单：挂单不扣库存、不收款，原单可随时取回
+  const holdAndLoad = async (order: PendingOrderView) => {
+    setLoading(true);
+    try {
+      const r = await createPendingOrder({
+        memberId: member?.id ?? null,
+        items: toPendingLines(items),
+      });
+      if (!r.ok) {
+        toast.error(`挂单失败：${r.error}`);
+        return;
+      }
+      // 当前清单已落库为挂单，收银台清空后再载入目标单（挂单失败则保留原清单）
+      clear();
+      toast.success(`当前清单已挂单 ${r.data.orderNo}`);
+      await loadPendingById(order.id);
+      reloadPending();
+    } catch (e) {
+      console.error(e);
+      toast.error("挂单失败，未载入待结算单");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const confirmLoadPending = async () => {
+    const order = loadConfirmTarget;
+    if (!order) return;
+    setLoadConfirmTarget(null);
+    await loadPendingById(order.id);
+  };
+
+  // 寄养登记后「跳转收银台结账」：挂载/被通知时自动载入对应待结算单
+  const autoLoadOrderId = usePosCart((s) => s.autoLoadOrderId);
+  const setAutoLoadOrderId = usePosCart((s) => s.setAutoLoadOrderId);
+  const autoLoadedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!autoLoadOrderId || autoLoadedRef.current === autoLoadOrderId) return;
+    autoLoadedRef.current = autoLoadOrderId;
+    setAutoLoadOrderId(null);
+    void loadPendingById(autoLoadOrderId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoLoadOrderId]);
+
   // 挂单 = 创建 PENDING 订单：不扣库存、不收款
   const handleHold = () => {
     if (items.length === 0) {
@@ -100,21 +189,7 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
     startHold(async () => {
       const r = await createPendingOrder({
         memberId: member?.id ?? null,
-        items: items.map((i) => ({
-          kind: i.kind,
-          refId: i.refId,
-          name: i.name,
-          // 改原价后的金额作为本次原价快照
-          unitPriceCents: i.customUnitPriceCents ?? i.unitPriceCents,
-          quantity: i.quantity,
-          discount: i.discount,
-          ...(i.redeemKind ? { redeemKind: i.redeemKind } : {}),
-          ...(i.manualDiscount != null ? { manualDiscount: i.manualDiscount } : {}),
-          ...(i.finalPriceCents != null ? { finalPriceCents: i.finalPriceCents } : {}),
-          ...(i.staffId ? { staffId: i.staffId } : {}),
-          ...(i.skuId ? { skuId: i.skuId } : {}),
-          ...(i.skuName ? { skuName: i.skuName } : {}),
-        })),
+        items: toPendingLines(items),
       });
       if (r.ok) {
         toast.success(`已挂单 ${r.data.orderNo}`);
@@ -126,8 +201,10 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
     });
   };
 
-  const handleCancelPending = async (order: PendingOrderView) => {
-    if (!window.confirm(`确认取消待结算单 ${order.orderNo}？取消后不可恢复。`)) return;
+  const confirmCancelPending = async () => {
+    const order = cancelTarget;
+    if (!order) return;
+    setCancelTarget(null);
     const r = await cancelPendingOrder(order.id);
     if (r.ok) {
       toast.success(`已取消待结算单 ${order.orderNo}`);
@@ -147,7 +224,7 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
               <ListRestart className="h-3.5 w-3.5" />
               结算中：待结算单 {pendingOrderNo}
               <button
-                onClick={clearPendingOrder}
+                onClick={() => setUnloadOpen(true)}
                 className="ml-1 text-warning/70 hover:text-warning"
                 title="取消载入"
               >
@@ -220,8 +297,9 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
                           </span>
                         </div>
                         <div className="truncate text-caption text-muted-foreground">
-                          {o.memberName ?? "散客"}
-                          {o.memberPhone ? ` · ${o.memberPhone}` : ""}
+                          {o.boardingInfo
+                            ? `${o.boardingInfo.petName} · ${o.boardingInfo.cageCode} 笼 · ${o.boardingInfo.days} 天`
+                            : `${o.memberName ?? "散客"}${o.memberPhone ? ` · ${o.memberPhone}` : ""}`}
                           {` · ${o.itemCount} 件`}
                         </div>
                       </button>
@@ -234,7 +312,7 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
                           size="icon-xs"
                           className="text-muted-foreground hover:text-destructive"
                           title="取消待结算单"
-                          onClick={() => handleCancelPending(o)}
+                          onClick={() => setCancelTarget(o)}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -261,6 +339,50 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
           <Settlement />
         </div>
       </div>
+
+      {/* 载入待结算单：当前清单非空时覆盖前二次确认 */}
+      <ConfirmDialog
+        open={loadConfirmTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setLoadConfirmTarget(null);
+        }}
+        title={`载入待结算单 ${loadConfirmTarget?.orderNo ?? ""}？`}
+        description={
+          pendingOrderNo
+            ? "当前收银台清单会被替换，已载入的待结算单仍保留在待结算列表。"
+            : "载入将替换当前收银台清单，清单中的商品与寄养草稿会丢失。"
+        }
+        confirmLabel="覆盖并载入"
+        tone="destructive"
+        onConfirm={() => void confirmLoadPending()}
+      />
+
+      {/* 取消待结算单 */}
+      <ConfirmDialog
+        open={cancelTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setCancelTarget(null);
+        }}
+        title={`取消待结算单 ${cancelTarget?.orderNo ?? ""}？`}
+        description="取消后该单据不可恢复，但不产生库存与资金变动。"
+        confirmLabel="取消该单"
+        tone="destructive"
+        onConfirm={() => void confirmCancelPending()}
+      />
+
+      {/* 取消载入：清空当前清单 */}
+      <ConfirmDialog
+        open={unloadOpen}
+        onOpenChange={(open) => setUnloadOpen(open)}
+        title="取消载入待结算单？"
+        description="当前收银台清单会被清空，待结算单仍保留在待结算列表。"
+        confirmLabel="取消载入"
+        tone="destructive"
+        onConfirm={() => {
+          clearPendingOrder();
+          setUnloadOpen(false);
+        }}
+      />
     </div>
   );
 }

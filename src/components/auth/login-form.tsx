@@ -198,7 +198,7 @@ export function LoginForm() {
                 <button
                   type="button"
                   onClick={() => setForgotOpen(true)}
-                  className="text-xs text-primary transition-colors hover:underline"
+                  className="text-xs text-primary-ink transition-colors hover:underline"
                 >
                   忘记密码？
                 </button>

@@ -294,6 +294,164 @@ export type CartLineInput = {
   skuId?: string;
 };
 
+// ============ 统一计价（quoteOrder）============
+// 结算与寄养预览共用同一口径：逐行折扣 → 券（与会员折扣互斥取更优）→ 抹零 → 应付。
+// 纯函数：不查库；会员权益由 resolveMemberBenefit 计算，券规则由 resolveCouponForQuote 解析后传入。
+// 任何调用方（普通结算 / 寄养结算 / 寄养预览）都必须经此函数，避免口径漂移导致「实收与应收不一致」。
+
+export type QuoteCouponRule = {
+  couponId: string;
+  type: "FIXED_AMOUNT" | "DISCOUNT";
+  value: number; // 元（FIXED_AMOUNT 减额 / DISCOUNT 折扣百分比）
+  threshold: number; // 元，0 = 无门槛
+};
+
+export type OrderQuote = {
+  lineAmounts: (CartLineInput & { unitCents: number; subtotalCents: number })[];
+  preDiscountTotalCents: number; // 折前合计
+  totalCents: number; // 行折后合计（券前、抹零前）
+  couponBenefitCents: number; // 券优惠额
+  couponId: string | null;
+  finalBaseCents: number; // 券后、抹零前
+  waiveCents: number;
+  payableCents: number; // 券后、抹零后（最终应付）
+  memberDiscountCents: number; // 仅会员等级折扣，不含手动折扣 / 券 / 抹零
+};
+
+export function quoteOrder(input: {
+  lines: CartLineInput[];
+  member: { memberLevel: string; memberExpiresAt: Date | null; balance: unknown } | null;
+  settings:
+    | {
+        suspendBenefitOnZeroBalance: boolean;
+        requireFullBalancePay: boolean;
+        memberLevelConfig?: unknown;
+      }
+    | null
+    | undefined;
+  coupon: QuoteCouponRule | null;
+  waiveCents: number;
+}): OrderQuote {
+  const { lines, member, settings, coupon } = input;
+  if (lines.length === 0) throw new Error("订单为空");
+
+  // 1. 折前合计
+  const preDiscountTotalCents = lines.reduce(
+    (s, l) => s + l.unitPriceCents * l.quantity,
+    0
+  );
+  const benefit = member
+    ? resolveMemberBenefit(member, settings, preDiscountTotalCents)
+    : null;
+
+  // 2. 逐行折后金额（会员折扣由服务端按权益状态判定；manualDiscount 覆盖，finalPriceCents 优先）
+  const lineAmounts = lines.map((l) => {
+    if (l.manualDiscount != null && !(l.manualDiscount > 0 && l.manualDiscount <= 1)) {
+      throw new Error(`折扣率无效：${l.name}`);
+    }
+    if (
+      l.finalPriceCents != null &&
+      (!Number.isInteger(l.finalPriceCents) || l.finalPriceCents < 0)
+    ) {
+      throw new Error(`最终价格无效：${l.name}`);
+    }
+    const memberRate = !benefit
+      ? 1
+      : l.kind === "SERVICE"
+        ? benefit.serviceDiscount
+        : l.kind === "PRODUCT"
+          ? benefit.productDiscount
+          : l.kind === "BOARDING_FEE"
+            ? benefit.boardingDiscount
+            : 1;
+    const rate = l.manualDiscount ?? memberRate;
+    const unit =
+      l.finalPriceCents != null
+        ? l.finalPriceCents
+        : Math.round(l.unitPriceCents * rate);
+    return { ...l, unitCents: unit, subtotalCents: unit * l.quantity };
+  });
+  const totalCents = lineAmounts.reduce((s, l) => s + l.subtotalCents, 0);
+
+  // 3. 券抵扣（与会员等级折扣互斥取更优，避免叠加导致负价；金额基于折前原价）
+  let finalBaseCents = totalCents;
+  let couponBenefitCents = 0;
+  let couponId: string | null = null;
+  if (coupon) {
+    const thresholdCents = toCents(coupon.threshold);
+    if (thresholdCents > 0 && preDiscountTotalCents < thresholdCents) {
+      throw new Error(`订单需满 ${toYuan(thresholdCents).toFixed(2)} 元可用该券`);
+    }
+    const value = Number(coupon.value);
+    const benefitCents =
+      coupon.type === "FIXED_AMOUNT"
+        ? Math.min(toCents(value), preDiscountTotalCents)
+        : Math.round(preDiscountTotalCents * (value / 100));
+    const couponOnly = preDiscountTotalCents - benefitCents;
+    if (couponOnly < finalBaseCents) finalBaseCents = couponOnly;
+    couponBenefitCents = benefitCents;
+    couponId = coupon.couponId;
+  }
+
+  // 4. 整单抹零：0 ≤ waive ≤ 券后应付基数
+  const waiveCents = input.waiveCents ?? 0;
+  if (!Number.isInteger(waiveCents) || waiveCents < 0)
+    throw new Error("抹零金额无效");
+  if (waiveCents > finalBaseCents) throw new Error("抹零金额超过订单金额");
+  const payableCents = finalBaseCents - waiveCents;
+
+  // 5. 累计已享会员等级折扣（仅会员折扣，不含手动折扣 / 券 / 抹零）
+  const memberDiscountCents = lineAmounts.reduce((s, l) => {
+    if (!benefit || benefit.status !== "ACTIVE") return s;
+    if (l.manualDiscount != null || l.finalPriceCents != null) return s;
+    if (l.kind !== "SERVICE" && l.kind !== "PRODUCT" && l.kind !== "BOARDING_FEE")
+      return s;
+    return s + (l.unitPriceCents - l.unitCents) * l.quantity;
+  }, 0);
+
+  return {
+    lineAmounts,
+    preDiscountTotalCents,
+    totalCents,
+    couponBenefitCents,
+    couponId,
+    finalBaseCents,
+    waiveCents,
+    payableCents,
+    memberDiscountCents,
+  };
+}
+
+// 券规则解析：查库 + 状态/归属/有效期校验（不传 orderAmount；门槛校验在 quoteOrder 内基于折前合计）
+export async function resolveCouponForQuote(
+  tx: Tx,
+  code: string | undefined,
+  memberId: string | null
+): Promise<QuoteCouponRule | null> {
+  if (!code) return null;
+  const coupon = await tx.coupon.findUnique({
+    where: { code },
+    include: { template: true },
+  });
+  if (!coupon) throw new Error("优惠券不存在");
+  if (coupon.status !== "AVAILABLE") throw new Error("优惠券不可用（已使用或作废）");
+  if (coupon.expiresAt < new Date()) throw new Error("优惠券已过期");
+  // D3：模板停用只停止新发券 / 新领券，存量券在有效期内仍可核销
+  if (coupon.memberId && coupon.memberId !== memberId) {
+    throw new Error("该优惠券不适用于当前会员");
+  }
+  if (coupon.memberId && !memberId) {
+    throw new Error("该优惠券已绑定会员，需选择对应会员下单");
+  }
+  if (new Date() < coupon.template.startAt) throw new Error("券活动尚未开始");
+  return {
+    couponId: coupon.id,
+    type: coupon.template.type,
+    value: Number(coupon.template.value),
+    threshold: Number(coupon.template.threshold),
+  };
+}
+
 export type SettleOrderInput = {
   memberId: string | null;
   // 销售 / 服务人员（员工名册，可空：老板开单不关联）
@@ -434,15 +592,25 @@ export async function settleOrderTx(
   if (input.lines.length === 0) throw new Error("订单为空");
 
   // WS3/WS5：结算已有 PENDING 订单（挂单 / 预约签到）时更新原单，不加新订单
-  let existingOrder: { id: string; orderNo: string; memberId: string | null } | null = null;
+  let existingOrder: {
+    id: string;
+    orderNo: string;
+    memberId: string | null;
+    staffId: string | null;
+  } | null = null;
   if (input.orderId) {
     const found = await tx.order.findUnique({
       where: { id: input.orderId },
-      select: { id: true, orderNo: true, status: true, memberId: true },
+      select: { id: true, orderNo: true, status: true, memberId: true, staffId: true },
     });
     if (!found) throw new Error("订单不存在");
     if (found.status !== "PENDING") throw new Error("订单已结算或已关闭");
-    existingOrder = { id: found.id, orderNo: found.orderNo, memberId: found.memberId };
+    existingOrder = {
+      id: found.id,
+      orderNo: found.orderNo,
+      memberId: found.memberId,
+      staffId: found.staffId,
+    };
   }
   const memberId = input.memberId ?? existingOrder?.memberId ?? null;
 
@@ -475,86 +643,33 @@ export async function settleOrderTx(
 
   const settings = await tx.storeSettings.findUnique({ where: { id: 1 } });
 
-  // 1. 逐条算折后金额（会员折扣由服务端按权益状态判定；manualDiscount 覆盖，P0-T1）
-  const preDiscountTotal = input.lines.reduce(
-    (s, l) => s + l.unitPriceCents * l.quantity,
-    0
-  );
-  const benefit = member
-    ? resolveMemberBenefit(member, settings, preDiscountTotal)
-    : null;
-  const lineAmounts = input.lines.map((l) => {
-    if (l.manualDiscount != null && !(l.manualDiscount > 0 && l.manualDiscount <= 1)) {
-      throw new Error(`折扣率无效：${l.name}`);
-    }
-    if (
-      l.finalPriceCents != null &&
-      (!Number.isInteger(l.finalPriceCents) || l.finalPriceCents < 0)
-    ) {
-      throw new Error(`最终价格无效：${l.name}`);
-    }
-    const memberRate = !benefit
-      ? 1
-      : l.kind === "SERVICE"
-        ? benefit.serviceDiscount
-        : l.kind === "PRODUCT"
-          ? benefit.productDiscount
-          : l.kind === "BOARDING_FEE"
-            ? benefit.boardingDiscount
-            : 1;
-    const rate = l.manualDiscount ?? memberRate;
-    // 直接指定最终价优先于所有折扣计算
-    const unit =
-      l.finalPriceCents != null
-        ? l.finalPriceCents
-        : Math.round(l.unitPriceCents * rate);
-    return { ...l, unitCents: unit, subtotalCents: unit * l.quantity };
+  // 1~1.5 统一计价：逐行折扣 → 券（互斥取更优）→ 抹零 → 应付。
+  //    与寄养预览共用 quoteOrder，杜绝「实收与应收不一致」。
+  const couponRule = await resolveCouponForQuote(tx, input.couponCode, memberId);
+  const quote = quoteOrder({
+    lines: input.lines,
+    member,
+    settings,
+    coupon: couponRule,
+    waiveCents: input.waiveCents ?? 0,
   });
-  // 折后合计（行折扣后、抹零前）
-  const totalCents = lineAmounts.reduce((s, l) => s + l.subtotalCents, 0);
-
-  // 1.4 P1-D：优惠券抵扣（与会员等级折扣互斥取更优，避免叠加导致负价）
-  // 券金额基于折前原价计算；最终应付 = min(等级折扣价, 仅用券价)
-  let finalBaseCents = totalCents;
-  let orderCouponId: string | null = null;
-  if (input.couponCode) {
-    const coupon = await tx.coupon.findUnique({
-      where: { code: input.couponCode },
-      include: { template: true },
-    });
-    if (!coupon) throw new Error("优惠券不存在");
-    if (coupon.status !== "AVAILABLE") throw new Error("优惠券不可用（已使用或作废）");
-    if (coupon.expiresAt < new Date()) throw new Error("优惠券已过期");
-    // D3：模板停用只停止新发券 / 新领券，存量券在有效期内仍可核销
-    if (coupon.memberId && coupon.memberId !== memberId) {
-      throw new Error("该优惠券不适用于当前会员");
-    }
-    if (coupon.memberId && !memberId) {
-      throw new Error("该优惠券已绑定会员，需选择对应会员下单");
-    }
-    const now = new Date();
-    if (now < coupon.template.startAt) throw new Error("券活动尚未开始");
-
-    const thresholdCents = toCents(Number(coupon.template.threshold));
-    if (thresholdCents > 0 && preDiscountTotal < thresholdCents) {
-      throw new Error(`订单需满 ${toYuan(thresholdCents).toFixed(2)} 元可用该券`);
-    }
-    const value = Number(coupon.template.value);
-    const benefit =
-      coupon.template.type === "FIXED_AMOUNT"
-        ? Math.min(toCents(value), preDiscountTotal)
-        : Math.round(preDiscountTotal * (value / 100));
-    const couponOnly = preDiscountTotal - benefit;
-    if (couponOnly < finalBaseCents) finalBaseCents = couponOnly;
-    orderCouponId = coupon.id;
-  }
-
-  // 1.5 整单抹零（P0-T1）：整数分，0 ≤ waive ≤ 最终应付基数；应付 = 基数 - 抹零
-  const waiveCents = input.waiveCents ?? 0;
-  if (!Number.isInteger(waiveCents) || waiveCents < 0)
-    throw new Error("抹零金额无效");
-  if (waiveCents > finalBaseCents) throw new Error("抹零金额超过订单金额");
-  const payableCents = finalBaseCents - waiveCents;
+  const {
+    lineAmounts,
+    preDiscountTotal,
+    finalBaseCents,
+    payableCents,
+    waiveCents,
+    couponId: orderCouponId,
+    memberDiscountCents,
+  } = {
+    lineAmounts: quote.lineAmounts,
+    preDiscountTotal: quote.preDiscountTotalCents,
+    finalBaseCents: quote.finalBaseCents,
+    payableCents: quote.payableCents,
+    waiveCents: quote.waiveCents,
+    couponId: quote.couponId,
+    memberDiscountCents: quote.memberDiscountCents,
+  };
 
   // 2. 实收必须等于应付。历史前端取整可能产生 ±1 分尾差：并入一笔非储值支付，
   //    保证订单金额与支付流水一致（不再出现「订单记应付、流水记实收」的永久差额）。
@@ -581,16 +696,7 @@ export async function settleOrderTx(
   const balancePaidCents =
     payments.find((p) => p.method === "BALANCE")?.cents ?? 0;
 
-  // 3. 累计已享会员等级折扣（仅会员折扣，不含手动折扣 / 券 / 抹零）
-  const memberDiscountCents = lineAmounts.reduce((s, l) => {
-    if (!benefit || benefit.status !== "ACTIVE") return s;
-    if (l.manualDiscount != null || l.finalPriceCents != null) return s;
-    if (l.kind !== "SERVICE" && l.kind !== "PRODUCT" && l.kind !== "BOARDING_FEE")
-      return s;
-    return s + (l.unitPriceCents - l.unitCents) * l.quantity;
-  }, 0);
-
-  // 4. 校验余额支付（余额充足；会员等级不再限制单笔抵扣上限）
+  // 3. 校验余额支付（余额充足；会员等级不再限制单笔抵扣上限）
   if (balancePaidCents > balanceCents) throw new Error("储值余额不足");
 
   // 5. 校验商品库存（用条件查询确保并发安全，扣减时再用条件 update 二次校验）
@@ -676,7 +782,9 @@ export async function settleOrderTx(
   //    discountAmount 含行折扣 + 券优惠（若采用券）的总折让；抹零独立记 waiveAmount
   const orderData = {
     memberId,
-    staffId: input.staffId,
+    // 结算已载入的待结算单时，未指定销售员则沿用原单销售员：
+    // 预约签到的 PENDING 单带指派员工，若此处写成 null 会把原单销售员抹掉。
+    staffId: input.staffId ?? existingOrder?.staffId ?? null,
     status: "PAID" as const,
     totalAmount: toYuan(preDiscountTotal),
     discountAmount: toYuan(preDiscountTotal - finalBaseCents),

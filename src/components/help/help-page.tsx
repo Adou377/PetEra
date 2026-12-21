@@ -161,7 +161,7 @@ export function HelpPage() {
           <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
             <BrandIcon className="h-14 w-14 shrink-0" />
             <div className="min-w-0">
-              <div className="text-caption font-medium tracking-wide text-primary">
+              <div className="text-caption font-medium tracking-wide text-primary-ink">
                 帮助中心
               </div>
               <h1 className="mt-1 text-display">使用手册</h1>
@@ -267,7 +267,7 @@ function TocButton({
       className={cn(
         "block w-full truncate rounded-lg px-2 py-1.5 text-left text-caption transition-colors",
         active
-          ? "bg-primary-soft font-medium text-primary"
+          ? "bg-primary-soft font-medium text-primary-ink"
           : "text-muted-foreground hover:bg-secondary hover:text-foreground"
       )}
     >
@@ -312,7 +312,7 @@ function SectionCard({ section }: { section: ManualSection }) {
 function SectionIcon({ id }: { id: string }) {
   const Icon = SECTION_ICONS[id] ?? Sparkles;
   return (
-    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary-ink">
       <Icon className="h-4 w-4" />
     </span>
   );
@@ -327,7 +327,7 @@ function BlockView({ block }: { block: ManualBlock }) {
         <ol className="space-y-2.5">
           {block.items.map((item, index) => (
             <li key={index} className="flex gap-3">
-              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary-soft text-[11px] font-semibold text-primary">
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary-soft text-[11px] font-semibold text-primary-ink">
                 {index + 1}
               </span>
               <span className="text-body leading-6 text-foreground/85">{item}</span>
@@ -349,7 +349,7 @@ function BlockView({ block }: { block: ManualBlock }) {
     case "note":
       return (
         <div className="flex gap-2.5 rounded-lg bg-primary-soft/50 px-3.5 py-3 text-[13px] leading-6 text-foreground/80">
-          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-ink" />
           <span>{block.text}</span>
         </div>
       );

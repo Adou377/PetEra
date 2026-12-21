@@ -164,7 +164,7 @@ function ServiceForm({
               className={cn(
                 "flex-1 rounded-lg border px-3 py-2 text-body",
                 commType === "PERCENT"
-                  ? "border-primary bg-primary-soft font-medium text-primary"
+                  ? "border-primary bg-primary-soft font-medium text-primary-ink"
                   : "border-border/60 bg-card hover:border-primary/40"
               )}
             >
@@ -176,7 +176,7 @@ function ServiceForm({
               className={cn(
                 "flex-1 rounded-lg border px-3 py-2 text-body",
                 commType === "FIXED"
-                  ? "border-primary bg-primary-soft font-medium text-primary"
+                  ? "border-primary bg-primary-soft font-medium text-primary-ink"
                   : "border-border/60 bg-card hover:border-primary/40"
               )}
             >

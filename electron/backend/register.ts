@@ -50,7 +50,9 @@ export function registerAll(): void {
   // 销售员列表（员工名册）
   registerChannel(Channel.posStaffList, pos.listPosStaff);
   registerChannel(Channel.posSearchMembers, pos.searchMembers);
+  registerChannel(Channel.posGetMember, pos.getPosMemberById);
   registerChannel(Channel.posMemberPackages, pos.getMemberPackages);
+  registerChannel(Channel.posMemberBoardings, pos.listMemberCheckedInBoardings);
   registerChannel(Channel.posSettleOrder, pos.settleOrder);
   // 待结算（挂单 / 预约签到统一入口）
   registerChannel(Channel.posListPending, pos.listPendingOrders);
@@ -149,7 +151,7 @@ export function registerAll(): void {
   registerChannel(Channel.boardingList, boarding.listBoardings);
   registerChannel(Channel.boardingCheckOutData, boarding.getCheckOutData);
   registerChannel(Channel.boardingPreviewFee, boarding.previewBoardingFee);
-  registerChannel(Channel.boardingCheckOut, boarding.checkOutBoarding);
+  registerChannel(Channel.boardingRegisterCheckOut, boarding.registerBoardingCheckOut);
   registerChannel(Channel.boardingCalendar, boarding.listWeeklyBoardings);
 
   // ===== 看板 =====

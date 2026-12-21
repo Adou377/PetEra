@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Search, Plus, LogOut, Bell, X } from "lucide-react";
+import { Search, Plus, LogOut, Bell, X, ChevronDown } from "lucide-react";
+import { Popover } from "@base-ui/react/popover";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
@@ -13,8 +14,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useAuth } from "@/providers/auth-provider";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { SearchPalette } from "@/components/layout/search-palette";
+import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { listReminders } from "@/app/(app)/reminders/actions";
 
 export function Topbar() {
@@ -22,6 +25,7 @@ export function Topbar() {
   const { user, signOut } = useAuth();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const name = user?.name || "老板";
 
@@ -32,7 +36,9 @@ export function Topbar() {
   };
 
   return (
-    <header className="material z-30 flex h-16 shrink-0 items-center gap-4 border-b border-border/50 px-8">
+    // 右留白用 --gutter-end（内容留白 + 滚动条占位），
+    // 右侧的角色信息模块才能和下方内容列的右边界严格对齐
+    <header className="material z-30 flex h-16 shrink-0 items-center gap-4 border-b border-border/50 pl-[var(--gutter)] pr-[var(--gutter-end)]">
       <button
         type="button"
         onClick={() => setPaletteOpen(true)}
@@ -47,7 +53,7 @@ export function Topbar() {
 
       <SearchPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
 
-      <div className="ml-auto flex items-center gap-3">
+      <div className="ml-auto flex shrink-0 items-center gap-3">
         <Button size="default" nativeButton={false} render={<Link href="/members?new=1" />}>
           <Plus className="h-4 w-4" />
           新建会员
@@ -55,24 +61,72 @@ export function Topbar() {
 
         <ReminderBell />
 
-        <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-card px-2.5 py-1.5">
-          <Avatar className="h-7 w-7">
-            <AvatarFallback className="bg-primary-soft text-[12px] font-semibold text-primary">
-              {name.slice(0, 1)}
-            </AvatarFallback>
-          </Avatar>
-          <div className="text-caption font-medium text-foreground">{name}</div>
-        </div>
+        <ThemeToggle />
 
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => setConfirmOpen(true)}
-          title="退出登录"
-          className="text-muted-foreground hover:text-foreground"
-        >
-          <LogOut className="h-4 w-4" />
-        </Button>
+        <Popover.Root open={menuOpen} onOpenChange={setMenuOpen}>
+          <Popover.Trigger
+            className={cn(
+              // max-w + 内部 truncate：名字过长时省略号收尾，不撑破胶囊边界
+              "group/user-menu flex max-w-[11rem] items-center gap-2 rounded-lg border border-border/60 bg-card px-2.5 py-1.5 transition-colors outline-none",
+              "hover:bg-secondary/60 focus-visible:ring-3 focus-visible:ring-ring/50",
+              "data-popup-open:border-ring data-popup-open:ring-3 data-popup-open:ring-ring/50"
+            )}
+          >
+            <Avatar className="h-7 w-7">
+              <AvatarFallback className="bg-primary-soft text-[12px] font-semibold text-primary-ink">
+                {name.slice(0, 1)}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 truncate text-caption font-medium text-foreground">{name}</div>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-data-popup-open/user-menu:rotate-180" />
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner
+              side="bottom"
+              align="end"
+              sideOffset={8}
+              collisionPadding={8}
+              className="z-[80]"
+            >
+              <Popover.Popup
+                className={cn(
+                  "origin-(--transform-origin) w-56 rounded-popover border border-border/60 bg-popover p-1.5 text-popover-foreground shadow-popover outline-none",
+                  "duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+                )}
+              >
+                <Popover.Title className="sr-only">账号菜单</Popover.Title>
+                <div className="flex items-center gap-2.5 border-b border-border/60 px-2.5 py-2 pb-2.5">
+                  <Avatar className="h-9 w-9">
+                    <AvatarFallback className="bg-primary-soft text-sm font-semibold text-primary-ink">
+                      {name.slice(0, 1)}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold text-foreground">
+                      {name}
+                    </div>
+                    <div className="truncate text-[11px] text-muted-foreground">
+                      {user?.username}
+                    </div>
+                  </div>
+                </div>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setConfirmOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-foreground transition-colors outline-none hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/50"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    退出登录
+                  </button>
+                </div>
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
       </div>
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>

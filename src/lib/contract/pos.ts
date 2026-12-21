@@ -133,6 +133,14 @@ export type SettlePaymentInput = {
   cents: number;
 };
 
+// 寄养离店草稿（收银台在住寄养加入清单，结算时才正式离店）：可多条 = 多只同单结算
+export type BoardingDraftInput = {
+  boardingId: string;
+  actualCheckOutAt: string;
+  discountCents: number;
+  extraFeeCents: number;
+};
+
 export type SettleOrderInput = {
   memberId?: string | null;
   lines: SettleLineInput[];
@@ -141,16 +149,42 @@ export type SettleOrderInput = {
   waiveCents?: number;
   // P1-D：优惠券码（可空）
   couponCode?: string;
-  // 结算已有 PENDING 订单（挂单 / 预约签到）
+  // 结算已有 PENDING 订单（挂单 / 预约签到 / 预登记寄养单）
   orderId?: string;
+  // 寄养草稿：结算时校验仍在住、服务端计费并同事务关单放笼位
+  boardingDrafts?: BoardingDraftInput[];
+};
+
+// 会员名下在住寄养（收银台在住寄养卡片用）
+export type MemberCheckedInBoarding = {
+  boardingId: string;
+  boardingNo: string;
+  petName: string;
+  cageCode: string;
+  checkInAt: string;
+  expectedCheckOutAt: string;
+  dailyRateCents: number;
+  depositCents: number;
 };
 
 export type SettleActionResult =
   | { ok: true; data: SettleResult }
   | { ok: false; error: string };
 
-// 待结算订单来源：挂单 / 预约签到
-export type PendingOrderSource = "HOLD" | "APPOINTMENT";
+// 待结算订单来源：挂单 / 预约签到 / 寄养离店登记
+export type PendingOrderSource = "HOLD" | "APPOINTMENT" | "BOARDING";
+
+// 寄养来源待结算单的附带信息（列表与取单卡片共用）
+export type BoardingPendingInfo = {
+  boardingId: string;
+  boardingNo: string;
+  petName: string;
+  cageCode: string;
+  checkInAt: string;
+  checkOutAt: string;
+  days: number;
+  depositCents: number;
+};
 
 export type PendingOrderView = {
   id: string;
@@ -162,6 +196,8 @@ export type PendingOrderView = {
   totalAmount: number;
   source: PendingOrderSource;
   createdAt: string;
+  // 寄养来源单的附带信息（source=BOARDING 时存在）
+  boardingInfo?: BoardingPendingInfo;
 };
 
 export type PendingOrderLine = {
@@ -187,6 +223,8 @@ export type PendingOrderData = {
   items: PendingOrderLine[];
   // 载入时库存不足的行序号（items 下标）
   outOfStockLines: number[];
+  // 寄养来源单的附带信息（source=BOARDING 时存在）
+  boardingInfo?: BoardingPendingInfo;
 };
 
 // 挂单 = 创建 PENDING Order（不扣库存、不收款）

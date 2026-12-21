@@ -149,6 +149,8 @@ enum ReminderType {
   STOCK_LOW
   // 会员权益即将到期（储值即会员，会员体系迭代）
   MEMBER_EXPIRY
+  // 寄养登记离店后待结算单创建满 1 天仍未结清
+  BOARDING_UNSETTLED
 }
 
 enum ReminderStatus {

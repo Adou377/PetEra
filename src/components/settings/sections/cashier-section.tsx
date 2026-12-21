@@ -135,7 +135,7 @@ function CashierForm() {
         <div className="divide-y divide-border/50">
           <SwitchField
             label="智能提醒"
-            description="启动时自动扫描会员生日、疫苗到期、寄养到期与会员权益到期。关闭后不再生成新提醒，已有提醒保留。"
+            description="启动时自动扫描会员生日、疫苗到期、寄养到期、寄养待结算超 1 天与会员权益到期。关闭后不再生成新提醒，已有提醒保留。"
             checked={reminderEnabled}
             onCheckedChange={(next) => toggle("reminder", next)}
             disabled={pendingKey === "reminder"}

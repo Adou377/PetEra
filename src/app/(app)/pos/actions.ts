@@ -14,6 +14,7 @@ import type {
   PendingOrderData,
   PendingCreateInput,
   PendingActionResult,
+  MemberCheckedInBoarding,
 } from "@/lib/contract/pos";
 
 export type * from "@/lib/contract/pos";
@@ -27,8 +28,20 @@ export async function searchMembers(query: string): Promise<PosMember[]> {
   return invoke<PosMember[]>(Channel.posSearchMembers, { query });
 }
 
+// 按 id 取收银台会员视图（寄养页跳转收银台带入草稿用）
+export async function getPosMemberById(memberId: string): Promise<PosMember | null> {
+  return invoke<PosMember | null>(Channel.posGetMember, { memberId });
+}
+
 export async function getMemberPackages(memberId: string): Promise<PosPackage[]> {
   return invoke<PosPackage[]>(Channel.posMemberPackages, { memberId });
+}
+
+// 会员名下在住寄养（收银台在住寄养卡片）
+export async function listMemberCheckedInBoardings(
+  memberId: string
+): Promise<MemberCheckedInBoarding[]> {
+  return invoke<MemberCheckedInBoarding[]>(Channel.posMemberBoardings, { memberId });
 }
 
 export const settleOrder = createInvoke<SettleActionResult, SettleOrderInput>(

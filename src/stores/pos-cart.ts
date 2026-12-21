@@ -58,20 +58,60 @@ export type PaymentEntry = {
   cents: number;
 };
 
+// 收银台寄养离店草稿：仅存在于购物车内存态；结算收银成功才正式离店
+export type BoardingDraft = {
+  boardingId: string;
+  boardingNo: string;
+  petName: string;
+  cageCode: string;
+  checkInAt: string;
+  dailyRateCents: number;
+  depositCents: number;
+  // 离店时间（确认弹窗确定）
+  actualCheckOutAt: string;
+  // 手动优惠 / 加收服务费（分）
+  discountCents: number;
+  extraFeeCents: number;
+  // 展示用标准寄养费（天数×日价 + 加收 − 优惠；未计会员折扣）
+  standardFeeCents: number;
+};
+
 type PosCartState = {
   member: PosMember | null;
   items: CartItem[];
   payments: PaymentEntry[];
   editingPayment: boolean; // 支付面板是否展开
   lastOrderNo: string | null;
-  // 当前载入的待结算订单（挂单 / 预约签到统一模型），结算时传 orderId
+  // 当前载入的待结算订单（挂单 / 预约签到 / 寄养统一模型），结算时传 orderId
   pendingOrderId: string | null;
   pendingOrderNo: string | null;
+  // 寄养来源单附带信息（source=BOARDING 时存在，供结算栏展示押金抵充）
+  boardingInfo: {
+    boardingId: string;
+    boardingNo: string;
+    petName: string;
+    cageCode: string;
+    checkInAt: string;
+    checkOutAt: string;
+    days: number;
+    depositCents: number;
+  } | null;
   // 整单抹零（分，T1）
   waiveCents: number;
+  // 待自动载入的待结算单 id（寄养登记后「跳转收银台结账」：跳转前写入，收银台挂载时取单并清除）
+  autoLoadOrderId: string | null;
+  setAutoLoadOrderId: (id: string | null) => void;
+
+  // 寄养离店草稿（可多只同单）：载入仅入车，结算才关单放笼位
+  boardingDrafts: BoardingDraft[];
+  addBoardingDraft: (draft: BoardingDraft) => void;
+  removeBoardingDraft: (boardingId: string) => void;
 
   // 会员
   setMember: (m: PosMember | null) => void;
+  // 会员变动（切换/清空）时清空收银台已有信息：清单行、支付分配、抹零、
+  // 寄养待离店草稿、已载入待结算单（结算后的小票 lastOrderNo 保留，不影响已弹出的电子小票）
+  resetForMemberChange: (m: PosMember | null) => void;
 
   // 购物车
   addItem: (item: Omit<CartItem, "lineId" | "quantity" | "discount">) => void;
@@ -92,6 +132,16 @@ type PosCartState = {
     member: PosMember | null;
     items: (Omit<CartItem, "lineId" | "discount">)[];
     waiveCents?: number;
+    boardingInfo?: {
+      boardingId: string;
+      boardingNo: string;
+      petName: string;
+      cageCode: string;
+      checkInAt: string;
+      checkOutAt: string;
+      days: number;
+      depositCents: number;
+    } | null;
   }) => void;
   clearPendingOrder: () => void;
 
@@ -124,7 +174,43 @@ export const usePosCart = create<PosCartState>((set) => ({
   lastOrderNo: null,
   pendingOrderId: null,
   pendingOrderNo: null,
+  boardingInfo: null,
   waiveCents: 0,
+  autoLoadOrderId: null,
+  setAutoLoadOrderId: (id) => set({ autoLoadOrderId: id }),
+  boardingDrafts: [],
+
+  addBoardingDraft: (draft) =>
+    set((s) => {
+      // 同一只寄养不能重复加入；已存在则忽略
+      if (s.boardingDrafts.some((d) => d.boardingId === draft.boardingId)) return s;
+      const key = lineKey("BOARDING_FEE", draft.boardingId);
+      if (s.items.some((i) => i.lineId === key)) return s;
+      const item: CartItem = {
+        lineId: key,
+        kind: "BOARDING_FEE",
+        refId: draft.boardingId,
+        name: `寄养结算 · ${draft.boardingNo}（${draft.petName}）`,
+        unitPriceCents: draft.standardFeeCents,
+        quantity: 1,
+        discount: discountFor({ kind: "BOARDING_FEE" }, s.member),
+      };
+      // 金额变化：清空支付分配、重置抹零（券由结算组件按新合计自动重校验）
+      return {
+        boardingDrafts: [...s.boardingDrafts, draft],
+        items: [...s.items, item],
+        payments: [],
+        waiveCents: 0,
+      };
+    }),
+
+  removeBoardingDraft: (boardingId) =>
+    set((s) => ({
+      boardingDrafts: s.boardingDrafts.filter((d) => d.boardingId !== boardingId),
+      items: s.items.filter((i) => i.lineId !== lineKey("BOARDING_FEE", boardingId)),
+      payments: [],
+      waiveCents: 0,
+    })),
 
   setMember: (m) => {
     // 切换会员时重新计算折扣（手动折扣行保留 manualDiscount，不被覆盖）
@@ -138,6 +224,20 @@ export const usePosCart = create<PosCartState>((set) => ({
       return { member, items, payments: [] };
     });
   },
+
+  // 会员变动（切换/清空）：清空收银台已有信息，避免旧会员的行/草稿/待结算单带入新会员
+  resetForMemberChange: (m) =>
+    set({
+      member: m,
+      items: [],
+      payments: [],
+      editingPayment: false,
+      pendingOrderId: null,
+      pendingOrderNo: null,
+      boardingInfo: null,
+      waiveCents: 0,
+      boardingDrafts: [],
+    }),
 
   addItem: (item) =>
     set((s) => {
@@ -208,7 +308,9 @@ export const usePosCart = create<PosCartState>((set) => ({
       lastOrderNo: null,
       pendingOrderId: null,
       pendingOrderNo: null,
+      boardingInfo: null,
       waiveCents: 0,
+      boardingDrafts: [],
     }),
 
   setLineManualDiscount: (lineId, rate) =>
@@ -287,7 +389,9 @@ export const usePosCart = create<PosCartState>((set) => ({
         payments: [],
         pendingOrderId: o.orderId,
         pendingOrderNo: o.orderNo,
+        boardingInfo: o.boardingInfo ?? null,
         waiveCents: o.waiveCents ?? 0,
+        boardingDrafts: [],
       };
     }),
 
@@ -295,11 +399,13 @@ export const usePosCart = create<PosCartState>((set) => ({
     set({
       pendingOrderId: null,
       pendingOrderNo: null,
+      boardingInfo: null,
       items: [],
       payments: [],
       member: null,
       editingPayment: false,
       waiveCents: 0,
+      boardingDrafts: [],
     }),
 
   setPayments: (payments) => set({ payments }),
@@ -314,9 +420,10 @@ function discountFor(
   member: PosMember | null
 ): number {
   if (!member) return 1;
-  // 套餐核销 0 金额、寄养费用不打折，仅服务/商品按等级折扣
+  // 套餐核销 0 金额、套餐购买按原价；服务 / 商品 / 寄养费用按等级折扣（与后端 quoteOrder 同口径）
   if (item.kind === "SERVICE") return member.serviceDiscount;
   if (item.kind === "PRODUCT") return member.productDiscount;
+  if (item.kind === "BOARDING_FEE") return member.boardingDiscount;
   return 1;
 }
 

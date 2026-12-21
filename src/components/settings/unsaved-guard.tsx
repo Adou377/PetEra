@@ -12,12 +12,13 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { setActiveNavigationGuard } from "@/lib/navigation-guard";
+import { setActiveCloseGuard } from "@/lib/window-close-guard";
 
 /** 保存函数返回 true 表示已完成保存，可继续导航 */
 type SaveHandler = () => Promise<boolean> | boolean;
 
-/** push=站内跳转（链接/程序化）；back=浏览器后退 */
-type LeaveIntent = { kind: "push"; href: string } | { kind: "back" };
+/** push=站内跳转（链接/程序化）；back=浏览器后退；close=关闭应用 */
+type LeaveIntent = { kind: "push"; href: string } | { kind: "back" } | { kind: "close" };
 
 type UnsavedGuardContextValue = {
   dirty: boolean;
@@ -56,6 +57,8 @@ export function UnsavedGuardProvider({ children }: { children: ReactNode }) {
   const guardArmedRef = useRef(false);
   const guardUrlRef = useRef("");
   const leavingRef = useRef(false);
+  // 用户已在应用内确认关闭：放行 beforeunload，避免 Chromium 原生系统弹窗
+  const closeApprovedRef = useRef(false);
 
   useEffect(() => {
     pathnameRef.current = pathname;
@@ -96,10 +99,21 @@ export function UnsavedGuardProvider({ children }: { children: ReactNode }) {
     return () => setActiveNavigationGuard(null);
   }, [requestPush]);
 
+  // 注册关闭守卫：主进程询问能否关闭时，由本页弹应用内确认框（而非系统弹窗）
+  useEffect(() => {
+    setActiveCloseGuard({
+      isDirty: () => dirtyRef.current,
+      request: () => setPending({ kind: "close" }),
+    });
+    return () => setActiveCloseGuard(null);
+  }, []);
+
   // 关闭窗口/刷新时同样拦截，避免表单内容静默丢失
   useEffect(() => {
     if (!dirty) return;
     const handler = (event: BeforeUnloadEvent) => {
+      // 已在应用内确认关闭：放行，不再触发原生 beforeunload 弹窗
+      if (closeApprovedRef.current) return;
       event.preventDefault();
       event.returnValue = "";
     };
@@ -198,6 +212,15 @@ export function UnsavedGuardProvider({ children }: { children: ReactNode }) {
     window.history.back();
   }, [setDirty]);
 
+  // 关闭应用：应用内确认后放行主进程真正关闭窗口
+  const proceedClose = useCallback(() => {
+    setDirty(false);
+    setPending(null);
+    closeApprovedRef.current = true;
+    const win = typeof window !== "undefined" ? window.desktop?.win : undefined;
+    void win?.confirmClose();
+  }, [setDirty]);
+
   const handleSaveAndLeave = useCallback(async () => {
     if (!pending) return;
     setSaving(true);
@@ -206,13 +229,14 @@ export function UnsavedGuardProvider({ children }: { children: ReactNode }) {
       const saved = handler ? await handler() : false;
       if (!saved) return;
       if (pending.kind === "back") proceedBack();
+      else if (pending.kind === "close") proceedClose();
       else proceedPush(pending.href);
     } catch {
       // 保存函数内部已提示错误，这里保留弹窗与脏状态，便于用户重试
     } finally {
       setSaving(false);
     }
-  }, [pending, proceedBack, proceedPush]);
+  }, [pending, proceedBack, proceedClose, proceedPush]);
 
   return (
     <UnsavedGuardContext.Provider value={{ dirty, setDirty, registerSave, navigate }}>
@@ -226,19 +250,22 @@ export function UnsavedGuardProvider({ children }: { children: ReactNode }) {
         description={
           pending?.kind === "back"
             ? "返回上一页将丢失尚未保存的修改。"
-            : "离开当前设置页将丢失尚未保存的修改。"
+            : pending?.kind === "close"
+              ? "关闭应用将丢失尚未保存的修改。"
+              : "离开当前设置页将丢失尚未保存的修改。"
         }
-        confirmLabel="放弃修改"
+        confirmLabel={pending?.kind === "close" ? "放弃修改并关闭" : "放弃修改"}
         cancelLabel="继续编辑"
         tone="destructive"
         pending={saving}
         onConfirm={() => {
           if (!pending) return;
           if (pending.kind === "back") proceedBack();
+          else if (pending.kind === "close") proceedClose();
           else proceedPush(pending.href);
         }}
         secondaryAction={{
-          label: "保存并离开",
+          label: pending?.kind === "close" ? "保存并关闭" : "保存并离开",
           onClick: handleSaveAndLeave,
           pending: saving,
         }}

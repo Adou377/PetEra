@@ -1,5 +1,5 @@
 // 智能提醒引擎（P0-T4）— server-only，仅服务端可调用
-// 幂等扫描五类来源（会员生日 / 疫苗到期 / 寄养到期 / 库存预警 / 会员权益到期），
+// 幂等扫描六类来源（会员生日 / 疫苗到期 / 寄养到期 / 库存预警 / 会员权益到期 / 寄养待结算超 1 天），
 // 按 refKey（type:refId[:年度]）upsert PENDING；同一事项未处理不重复生成，
 // 处理后（DONE/DISMISSED）不再重新生成（生日类跨年度因 refKey 含年份可再生成）。
 import "server-only";
@@ -55,7 +55,8 @@ async function createIfAbsent(
       | "VACCINE"
       | "BOARDING_EXPIRY"
       | "STOCK_LOW"
-      | "MEMBER_EXPIRY";
+      | "MEMBER_EXPIRY"
+      | "BOARDING_UNSETTLED";
     memberId?: string | null;
     petId?: string | null;
     productId?: string | null;
@@ -221,7 +222,45 @@ export async function scanReminders(
       if (ok) created++;
     }
 
-    // 6. 库存恢复自动处理：PENDING 库存预警对应商品已回升（或下架/删除）→ DONE
+    // 6. 寄养待结算超 1 天：BOARDING 来源 PENDING 单（登记离店生成）创建满 1 天仍在挂账。
+    //    待结算单不限期保留、不自动关闭，仅通过提醒提示店员到收银台结清。
+    const overdueBefore = new Date(now.getTime() - DAY_MS);
+    const unsettledOrders = await tx.order.findMany({
+      where: {
+        status: "PENDING",
+        createdAt: { lte: overdueBefore },
+        boardings: { some: {} },
+      },
+      include: {
+        boardings: {
+          take: 1,
+          include: {
+            pet: { select: { id: true, name: true } },
+            cage: { select: { code: true } },
+          },
+        },
+      },
+    });
+    for (const o of unsettledOrders) {
+      const b = o.boardings[0];
+      if (!b) continue;
+      const days = Math.max(
+        1,
+        Math.floor((now.getTime() - o.createdAt.getTime()) / DAY_MS)
+      );
+      const ok = await createIfAbsent(tx, {
+        refKey: `BOARDING_UNSETTLED:${o.id}`,
+        type: "BOARDING_UNSETTLED",
+        memberId: o.memberId ?? b.memberId,
+        petId: b.petId,
+        title: `寄养待结算超 1 天：${b.pet.name}`,
+        detail: `寄养单 ${b.boardingNo}（${b.cage.code} 笼）已登记离店 ${days} 天，待结算单 ${o.orderNo} 尚未结清，请到收银台「待结算」中结清`,
+        dueAt: new Date(o.createdAt.getTime() + DAY_MS),
+      });
+      if (ok) created++;
+    }
+
+    // 7. 库存恢复自动处理：PENDING 库存预警对应商品已回升（或下架/删除）→ DONE
     let resolved = 0;
     const pendingStock = await tx.reminder.findMany({
       where: { type: "STOCK_LOW", status: "PENDING" },
@@ -236,6 +275,27 @@ export async function scanReminders(
       const recovered =
         !p || p.status === "OFF_SALE" || p.stock > p.warningThreshold;
       if (recovered) {
+        await tx.reminder.update({
+          where: { id: r.id },
+          data: { status: "DONE", resolvedAt: now },
+        });
+        resolved++;
+      }
+    }
+
+    // 8. 寄养待结算已结清（订单不再 PENDING）→ 对应提醒自动完成
+    const pendingUnsettled = await tx.reminder.findMany({
+      where: { type: "BOARDING_UNSETTLED", status: "PENDING" },
+      select: { id: true, refKey: true },
+    });
+    for (const r of pendingUnsettled) {
+      const orderId = r.refKey.split(":")[1];
+      if (!orderId) continue;
+      const o = await tx.order.findUnique({
+        where: { id: orderId },
+        select: { status: true },
+      });
+      if (!o || o.status !== "PENDING") {
         await tx.reminder.update({
           where: { id: r.id },
           data: { status: "DONE", resolvedAt: now },

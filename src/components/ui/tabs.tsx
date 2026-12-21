@@ -109,7 +109,7 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
         "group-data-vertical/tabs:h-auto group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start",
         "group-data-[stretch=full]/tabs-list:flex-1 group-data-[stretch=responsive]/tabs-list:flex-1 sm:group-data-[stretch=responsive]/tabs-list:flex-none",
         // 品牌胶囊：选中态背景由 TabsIndicator 滑动底板承载，这里只切换文字色
-        "group-data-[variant=default]/tabs-list:data-active:text-primary group-data-[variant=default]/tabs-list:data-active:hover:text-primary",
+        "group-data-[variant=default]/tabs-list:data-active:text-primary-ink group-data-[variant=default]/tabs-list:data-active:hover:text-primary-ink",
         // 下划线：选中态色条同样由滑动底板承载
         "group-data-[variant=line]/tabs-list:h-10 group-data-[variant=line]/tabs-list:rounded-none group-data-[variant=line]/tabs-list:px-0.5 group-data-[variant=line]/tabs-list:data-active:text-foreground group-data-[variant=line]/tabs-list:data-active:hover:text-foreground",
         className

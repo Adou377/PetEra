@@ -54,7 +54,7 @@ export function MemberProfile({ member }: { member: MemberDetail }) {
         <div className="flex items-center gap-2">
           <Badge
             variant="secondary"
-            className="rounded-md bg-primary-soft px-2.5 py-1 font-medium text-primary"
+            className="rounded-md bg-primary-soft px-2.5 py-1 font-medium text-primary-ink"
           >
             {member.level.label}
           </Badge>

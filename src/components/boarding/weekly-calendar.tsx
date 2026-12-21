@@ -97,7 +97,7 @@ export function WeeklyCalendar({ weekStart }: { weekStart: Date }) {
               <tr className="border-b border-border/60">
                 <th className="sticky left-0 z-10 bg-card px-4 py-2.5 text-label font-medium text-muted-foreground">笼位</th>
                 {days.map((d) => (
-                  <th key={d.toISOString()} className={cn("px-2 py-2.5 text-center text-caption font-medium", isToday(d) ? "text-primary" : "text-muted-foreground")}>
+                  <th key={d.toISOString()} className={cn("px-2 py-2.5 text-center text-caption font-medium", isToday(d) ? "text-primary-ink" : "text-muted-foreground")}>
                     <div>周{weekdayLabel(d)}</div>
                     <div className={cn("tabular", isToday(d) ? "font-semibold" : "")}>{d.getMonth() + 1}/{d.getDate()}</div>
                   </th>

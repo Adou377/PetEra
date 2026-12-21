@@ -218,7 +218,7 @@ function WeekGrid({
             <span
               className={cn(
                 "text-title font-semibold",
-                isToday(d) ? "text-primary" : "text-foreground"
+                isToday(d) ? "text-primary-ink" : "text-foreground"
               )}
             >
               {d.getMonth() + 1}月{d.getDate()}日
@@ -304,7 +304,7 @@ function DayColumns({
         <span
           className={cn(
             "text-title font-semibold",
-            isToday(day) ? "text-primary" : "text-foreground"
+            isToday(day) ? "text-primary-ink" : "text-foreground"
           )}
         >
           {day.getMonth() + 1}月{day.getDate()}日
@@ -421,7 +421,7 @@ function AppointmentCard({
     >
       <div className="flex items-center gap-1">
         {appt.kind === "SERVICE" ? (
-          <Scissors className="h-3 w-3 text-primary" />
+          <Scissors className="h-3 w-3 text-primary-ink" />
         ) : (
           <HomeIcon className="h-3 w-3 text-info" />
         )}

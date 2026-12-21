@@ -14,6 +14,7 @@ import {
   DataTableState,
 } from "@/components/layout/list-page";
 import { PromptDialog } from "@/components/ui/prompt-dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
@@ -49,6 +50,8 @@ export function StocktakePanel({
   const [detail, setDetail] = useState<StocktakeDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  // 取消盘点单的二次确认
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [, startTransition] = useTransition();
 
   const loadList = useCallback(() => {
@@ -109,7 +112,7 @@ export function StocktakePanel({
 
   const doCancel = async () => {
     if (!detail) return;
-    if (!window.confirm("确定取消该盘点单吗？")) return;
+    setCancelOpen(false);
     const r = await cancelStocktake({ stocktakeId: detail.id });
     if (r.ok) {
       toast.success("盘点单已取消");
@@ -289,7 +292,7 @@ export function StocktakePanel({
                   </div>
                   {detail.status === "DRAFT" && (
                     <div className="flex items-center gap-2">
-                      <label className="cursor-pointer text-caption text-primary hover:underline">
+                      <label className="cursor-pointer text-caption text-primary-ink hover:underline">
                         <FileUp className="mr-1 inline h-3.5 w-3.5" />
                         导入 CSV
                         <input
@@ -303,7 +306,7 @@ export function StocktakePanel({
                           }}
                         />
                       </label>
-                      <Button variant="outline" size="sm" onClick={doCancel}>
+                      <Button variant="outline" size="sm" onClick={() => setCancelOpen(true)}>
                         <XCircle className="h-3.5 w-3.5" />
                         取消
                       </Button>
@@ -394,6 +397,17 @@ export function StocktakePanel({
         maxLength={100}
         required={false}
         onSubmit={doCreate}
+      />
+
+      {/* 取消盘点单 */}
+      <ConfirmDialog
+        open={cancelOpen}
+        onOpenChange={(open) => setCancelOpen(open)}
+        title="取消该盘点单？"
+        description="取消后不可恢复，已录入的实盘数会一并丢弃。"
+        confirmLabel="取消盘点单"
+        tone="destructive"
+        onConfirm={() => void doCancel()}
       />
     </>
   );

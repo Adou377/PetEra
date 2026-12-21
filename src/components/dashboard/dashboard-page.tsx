@@ -65,7 +65,7 @@ function Section({
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2.5 text-title">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-soft text-primary">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-soft text-primary-ink">
             <Icon className="h-4 w-4" />
           </span>
           {title}
@@ -326,7 +326,7 @@ export function DashboardPage() {
                         {c.serviceCount} 单服务 · 实收 ¥{c.revenue.toLocaleString("zh-CN")}
                       </div>
                     </div>
-                    <div className="tabular text-body font-semibold text-primary">
+                    <div className="tabular text-body font-semibold text-primary-ink">
                       ¥{c.commission.toLocaleString("zh-CN")}
                     </div>
                   </div>

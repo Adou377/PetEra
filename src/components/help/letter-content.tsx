@@ -39,7 +39,7 @@ export function LetterContent({ className }: { className?: string }) {
 
       <p>愿你和小店，还有每一只来的毛孩子，都被好好对待。</p>
 
-      <p className="font-medium text-primary">宠爱有纪，经营有据。</p>
+      <p className="font-medium text-primary-ink">宠爱有纪，经营有据。</p>
 
       <p className="pt-2 text-right text-caption text-muted-foreground">
         —— 宠纪 PetEra 开发者

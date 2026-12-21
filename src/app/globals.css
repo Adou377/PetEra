@@ -43,6 +43,7 @@
   /* 设计文档扩展 token */
   --color-primary-soft: var(--primary-soft);
   --color-primary-hover: var(--primary-hover);
+  --color-primary-ink: var(--primary-ink);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);
@@ -67,8 +68,16 @@
 }
 
 :root {
+  /* 无此声明时深色态的原生滚动条、日期弹层、select 下拉仍是浅色 */
+  color-scheme: light;
   /* 自绘标题栏高度：桌面客户端由 TitleBar 动态设为 2.25rem，浏览器环境为 0 */
   --titlebar-h: 0px;
+  /* 页面左右留白：顶栏与内容区共用同一档，避免两侧各写各的 px 值导致边界错位 */
+  --gutter: 2rem;
+  /* 主内容滚动条宽度：固定宽度（不跟系统默认走），顶栏右留白要加上它才能与内容右边界对齐 */
+  --sbw: 8px;
+  /* 顶栏右留白 = 内容留白 + 滚动条占位 */
+  --gutter-end: calc(var(--gutter) + var(--sbw));
   /* 允许 height: auto 参与 CSS 过渡（Chromium 129+）。
      配合 transition-[height] 可让内容高度变化平滑；不支持的浏览器退化为瞬时变化。 */
   interpolate-size: allow-keywords;
@@ -79,25 +88,26 @@
   --card-foreground: #3a342e;
   --popover: #ffffff;
   --popover-foreground: #3a342e;
-  --primary: #ff8a5b; /* 珊瑚橙，品牌强调色 */
+  --primary: #E9663E; /* 珊瑚橙，品牌强调色（= 派生引擎默认输出，见 src/lib/theme/color.ts） */
   --primary-foreground: #ffffff;
-  --primary-soft: #fff0e8; /* 浅珊瑚强调底 */
-  --primary-hover: #f4734a;
+  --primary-soft: #FFEDE7; /* 浅珊瑚强调底 */
+  --primary-ink: #A73A16; /* 落在浅底上的品牌色文字/图标（白字 3.26:1 不够读正文） */
+  --primary-hover: #D45229;
   --secondary: #f1ede8; /* 暖灰填充 */
   --secondary-foreground: #3a342e;
   --muted: #f1ede8;
-  --muted-foreground: #8a8278; /* 暖灰棕次级文字 */
+  --muted-foreground: #736A60; /* 暖灰棕次级文字 */
   --accent: #fff0e8;
   --accent-foreground: #3a342e;
-  --destructive: #e05b4b; /* 暖红，退款/报损/删除 */
+  --destructive: #C0392B; /* 暖红，退款/报损/删除 */
   --destructive-foreground: #ffffff;
-  --success: #4c9a6e; /* 到账/核销/空闲 */
-  --warning: #e8a13a; /* 预警/即将过期 */
-  --info: #5b7fb5; /* 暖蓝，信息/链接 */
+  --success: #2F7A50; /* 到账/核销/空闲 */
+  --warning: #9A6100; /* 预警/即将过期 */
+  --info: #3E5F96; /* 暖蓝，信息/链接 */
   --border: rgba(58, 52, 46, 0.16); /* 暖色分隔线 */
   --input: rgba(58, 52, 46, 0.24);
-  --ring: #ff8a5b;
-  --chart-1: #ff8a5b;
+  --ring: #E9663E;
+  --chart-1: #E9663E;
   --chart-2: #4c9a6e;
   --chart-3: #5b7fb5;
   --chart-4: #af7ab3;
@@ -105,12 +115,84 @@
   --radius: 0.625rem;
   --sidebar: #ffffff;
   --sidebar-foreground: #3a342e;
-  --sidebar-primary: #ff8a5b;
+  --sidebar-primary: #E9663E;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #fff0e8;
   --sidebar-accent-foreground: #3a342e;
   --sidebar-border: rgba(58, 52, 46, 0.14);
-  --sidebar-ring: #ff8a5b;
+  --sidebar-ring: #E9663E;
+}
+
+/* 深色主题（暖黑基底）。:root 的派生 token 会被运行时注入的 inline style 覆盖，
+ * 这里的值同时是"JS 未跑 / 无存储"时的首帧默认。 */
+.dark {
+  color-scheme: dark;
+  --background: #1C1815;
+  --foreground: #F5EFE9;
+  --card: #26211D;
+  --card-foreground: #F5EFE9;
+  --popover: #26211D;
+  --popover-foreground: #F5EFE9;
+  --primary: #FF8A62;
+  --primary-foreground: #2A130D;
+  --primary-hover: #FFA886;
+  --primary-soft: #3D2821;
+  --primary-ink: #FF9C7C;
+  --secondary: #2E2823;
+  --secondary-foreground: #F5EFE9;
+  --muted: #2E2823;
+  --muted-foreground: #A89B8E;
+  --accent: #3A2A20;
+  --accent-foreground: #F5EFE9;
+  --destructive: #F27A6A;
+  --destructive-foreground: #2A130D;
+  --success: #6CC79A;
+  --warning: #F2BC6B;
+  --info: #8FB0DE;
+  --border: rgba(245, 239, 233, 0.14);
+  --input: rgba(245, 239, 233, 0.22);
+  --ring: #FF8A62;
+  --chart-1: #FF8A62;
+  --chart-2: #6CC79A;
+  --chart-3: #8FB0DE;
+  --chart-4: #C99FD0;
+  --chart-5: #F2BC6B;
+  --sidebar: #201B17;
+  --sidebar-foreground: #F5EFE9;
+  --sidebar-primary: #FF8A62;
+  --sidebar-primary-foreground: #2A130D;
+  --sidebar-accent: #3A2A20;
+  --sidebar-accent-foreground: #F5EFE9;
+  --sidebar-border: rgba(245, 239, 233, 0.12);
+  --sidebar-ring: #FF8A62;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.32);
+  --shadow-popover: 0 16px 48px rgba(0, 0, 0, 0.55);
+}
+
+/* 宽屏（≥1024px）留白放宽，与原先 lg:px-10 保持一致 */
+@media (min-width: 64rem) {
+  :root {
+    --gutter: 2.5rem;
+  }
+}
+
+/* 主内容区滚动条：宽度锁定 --sbw。
+ * 系统默认经典滚动条宽度不固定（Windows ~15px / macOS 覆盖式 0px），
+ * 会让顶栏右侧模块与内容右边界错位；固定宽度后 --gutter-end 才能算准。 */
+.app-scroll::-webkit-scrollbar {
+  width: var(--sbw);
+}
+.app-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.app-scroll::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 9999px;
+  background: var(--border);
+  background-clip: padding-box;
+}
+.app-scroll::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 @layer base {
@@ -168,6 +250,78 @@
   backdrop-filter: blur(20px) saturate(180%);
 }
 
+/* 深色下的毛玻璃底：仍是半透明，避免侧栏/顶栏在暖黑底上发白 */
+.dark .material {
+  background: rgba(38, 33, 29, 0.78);
+}
+
+/* ============ 饱和度滑块（外观设置页） ============
+ * 原生 input[type="range"] 重样式：本仓没有 slider 组件，自绘会丢掉键盘 / 读屏 / 触摸支持。
+ * 已填充段由 --range-fill（由组件按当前百分比写入的行内变量）裁剪，颜色只用 token。 */
+.theme-range {
+  -webkit-appearance: none;
+  appearance: none;
+  align-self: center;
+  background: transparent;
+  cursor: pointer;
+}
+
+.theme-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    var(--primary) 0 var(--range-fill, 50%),
+    var(--secondary) var(--range-fill, 50%) 100%
+  );
+}
+
+.theme-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px; /* (16 - 6) / 2，让 thumb 居中于 6px 轨道 */
+  border: 1px solid color-mix(in oklch, var(--foreground) 15%, transparent);
+  border-radius: 9999px;
+  background: var(--card);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.theme-range:focus-visible {
+  outline: none;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent);
+}
+
+/* 外观页「实时预览」状态位：刚落盘时的小圆点淡入（180ms，不产生移动） */
+@keyframes theme-status-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ============ 主题切换过渡 ============
+ * 切换明暗的瞬间由 theme-provider 给 <html> 加 .theme-switching，约 200ms 后移除。
+ * 过渡挂在 <html> 的短时类上（不是 body —— body 上的 color/background 过渡只影响
+ * body 自身，效果是"背景淡变、卡片瞬跳"）。只过渡色彩属性，不碰 transform / 布局，
+ * 因此不产生位移、不触发重排。拖动色相环与滑块时不加此类（跟手刷新）。 */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease,
+    border-color 0.18s ease,
+    fill 0.18s ease,
+    stroke 0.18s ease !important;
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .material {
     background: var(--card);
@@ -182,6 +336,16 @@
   *::after {
     animation-duration: 0.15s !important;
     transition-duration: 0.15s !important;
+  }
+
+  /* 主题切换必须瞬时完成（上面的通用降级是 0.15s，不是 0）。
+   * 选择器更具体 + 同为 !important → 在层叠中胜出；不新增媒体查询。 */
+  html.theme-switching,
+  html.theme-switching *,
+  html.theme-switching *::before,
+  html.theme-switching *::after {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
   }
 }
 

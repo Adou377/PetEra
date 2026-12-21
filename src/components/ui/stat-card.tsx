@@ -12,7 +12,7 @@ const TONE_CLASS: Record<StatCardTone, string> = {
   default: "text-foreground",
   success: "text-success",
   info: "text-info",
-  primary: "text-primary",
+  primary: "text-primary-ink",
   warning: "text-warning",
   danger: "text-destructive",
 };

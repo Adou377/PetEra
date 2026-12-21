@@ -232,7 +232,7 @@ export function StoragePanel() {
               全部业务数据保存在本机，断网也能正常使用。建议定期备份到外部磁盘。
             </p>
           </div>
-          <span className="shrink-0 rounded-md bg-primary-soft px-2 py-0.5 text-caption font-medium text-primary">
+          <span className="shrink-0 rounded-md bg-primary-soft px-2 py-0.5 text-caption font-medium text-primary-ink">
             本地模式
           </span>
         </div>

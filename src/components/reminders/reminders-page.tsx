@@ -12,6 +12,7 @@ import {
   Check,
   EyeOff,
   ChevronRight,
+  ClipboardList,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -47,7 +48,7 @@ const TYPE_META: Record<
   BIRTHDAY: {
     label: "会员生日",
     icon: Cake,
-    className: "bg-primary-soft text-primary",
+    className: "bg-primary-soft text-primary-ink",
   },
   VACCINE: {
     label: "疫苗到期",
@@ -68,6 +69,11 @@ const TYPE_META: Record<
     label: "会员到期",
     icon: CreditCard,
     className: "bg-warning/15 text-warning",
+  },
+  BOARDING_UNSETTLED: {
+    label: "寄养待结算",
+    icon: ClipboardList,
+    className: "bg-destructive/10 text-destructive",
   },
 };
 
@@ -94,6 +100,7 @@ function dueLabel(iso: string): string {
 function jumpTarget(r: ReminderView): { href: string; label: string } | null {
   if (r.type === "STOCK_LOW") return { href: "/inventory", label: "查看库存" };
   if (r.type === "BOARDING_EXPIRY") return { href: "/boarding", label: "查看寄养" };
+  if (r.type === "BOARDING_UNSETTLED") return { href: "/pos", label: "去收银台" };
   if (r.memberId)
     return { href: `/members?member=${r.memberId}`, label: "查看会员" };
   return null;
