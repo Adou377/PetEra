@@ -29,6 +29,12 @@ export type UseDateRangeOptions<TPreset extends string> = {
   monthPreset?: string;
   /** “自定义区间”对应的 preset 值，默认 "custom" */
   customPreset?: string;
+  /**
+   * 初始查询范围（可来自 URL 查询参数）。
+   * 传入时以其为准初始化 preset / month / custom 三态，
+   * 用于「从别处带周期跳转过来」的场景（如看板 → 提成页）。
+   */
+  initialRange?: DateRangeSelection<TPreset>;
 };
 
 /**
@@ -39,13 +45,22 @@ export function useDateRange<TPreset extends string>({
   initialPreset,
   monthPreset = "month",
   customPreset = "custom",
+  initialRange,
 }: UseDateRangeOptions<TPreset>) {
-  const [preset, setPreset] = React.useState<TPreset>(initialPreset);
-  const [month, setMonth] = React.useState(currentMonthLabel);
-  const [custom, setCustom] = React.useState<DateRangeCustom>(defaultCustomRange);
-  const [range, setRange] = React.useState<DateRangeSelection<TPreset>>({
-    preset: initialPreset,
-  });
+  const [preset, setPreset] = React.useState<TPreset>(
+    initialRange?.preset ?? initialPreset
+  );
+  const [month, setMonth] = React.useState(
+    initialRange?.month ?? currentMonthLabel
+  );
+  const [custom, setCustom] = React.useState<DateRangeCustom>(
+    initialRange && initialRange.preset === customPreset
+      ? { start: initialRange.start ?? "", end: initialRange.end ?? "" }
+      : defaultCustomRange
+  );
+  const [range, setRange] = React.useState<DateRangeSelection<TPreset>>(
+    initialRange ?? { preset: initialPreset }
+  );
 
   const customError =
     preset === customPreset ? customRangeError(custom.start, custom.end) : null;

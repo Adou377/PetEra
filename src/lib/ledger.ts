@@ -869,8 +869,39 @@ export async function settleOrderTx(
       })
     : [];
   const skuById = new Map(skus.map((s) => [s.id, s]));
+  // 提成规则快照预取（SERVICE 行）：结算时冻结服务当前的提成规则，
+  // 服务后续改价改率不影响历史订单的提成。
+  const serviceIds = [
+    ...new Set(
+      lineAmounts.filter((l) => l.kind === "SERVICE").map((l) => l.refId)
+    ),
+  ];
+  const services = serviceIds.length
+    ? await tx.service.findMany({
+        where: { id: { in: serviceIds } },
+        select: {
+          id: true,
+          commissionType: true,
+          commissionRate: true,
+          commissionFixed: true,
+        },
+      })
+    : [];
+  const serviceRuleById = new Map(services.map((s) => [s.id, s]));
   for (const [lineIdx, line] of lineAmounts.entries()) {
     const sku = line.skuId ? skuById.get(line.skuId) : undefined;
+    // 提成规则快照：仅 SERVICE 行且服务存在时写入；
+    // 服务缺失或未配提成（rate/fixed 为空）时留空，查询时按「无规则」处理。
+    const serviceRule =
+      line.kind === "SERVICE" ? serviceRuleById.get(line.refId) : undefined;
+    const snapshotRate =
+      serviceRule?.commissionType === "PERCENT" && serviceRule.commissionRate !== null
+        ? serviceRule.commissionRate
+        : null;
+    const snapshotFixed =
+      serviceRule?.commissionType === "FIXED" && serviceRule.commissionFixed !== null
+        ? serviceRule.commissionFixed
+        : null;
     const item = await tx.orderItem.create({
       data: {
         orderId: order.id,
@@ -901,6 +932,10 @@ export async function settleOrderTx(
           line.kind === "PRODUCT"
             ? (sku ? Number(sku.costPrice) : costByProduct.get(line.refId) ?? null)
             : null,
+        // 提成规则快照：结算时冻结，服务后续改价改率不影响历史订单提成
+        commissionType: serviceRule?.commissionType ?? null,
+        commissionRate: snapshotRate,
+        commissionFixed: snapshotFixed,
       },
     });
     itemIds.push(item.id);

@@ -153,8 +153,8 @@ export function ServicesPage() {
                         </Td>
                         <Td className="text-caption">
                           {s.commissionType === "FIXED"
-                            ? `固定 ¥${s.commissionFixed?.toFixed(2)}`
-                            : `按 ${s.commissionRate}%`}
+                            ? `固定 ¥${s.commissionFixed?.toFixed(2)} / 件`
+                            : `按实收 ${s.commissionRate}%`}
                         </Td>
                         <Td>
                           <Badge

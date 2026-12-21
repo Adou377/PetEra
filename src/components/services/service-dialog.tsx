@@ -213,7 +213,7 @@ function ServiceForm({
                   className="tabular min-w-0 flex-1"
                 />
                 <span className="shrink-0 whitespace-nowrap text-caption text-muted-foreground">
-                  元 / 单
+                  元 / 件
                 </span>
               </>
             )}

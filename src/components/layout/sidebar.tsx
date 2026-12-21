@@ -20,6 +20,7 @@ import {
   Wallet,
   Megaphone,
   BookOpen,
+  Coins,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -50,6 +51,7 @@ const navGroups: NavGroup[] = [
       { href: "/appointments", label: "预约管理", icon: CalendarDays },
       { href: "/boarding", label: "寄养管理", icon: HomeIcon },
       { href: "/finance", label: "财务管理", icon: Wallet },
+      { href: "/commission", label: "员工提成", icon: Coins },
       { href: "/marketing", label: "营销中心", icon: Megaphone },
     ],
   },

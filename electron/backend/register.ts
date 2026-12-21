@@ -19,6 +19,7 @@ import * as reminders from "./reminders";
 import * as finance from "./finance";
 import * as marketing from "./marketing";
 import * as storage from "./storage";
+import * as commission from "./commission";
 
 export function registerAll(): void {
   // ===== 认证（无需登录态） =====
@@ -166,8 +167,17 @@ export function registerAll(): void {
   registerChannel(Channel.financeProfitReport, finance.getProfitReport);
   registerChannel(Channel.financeProfitDaily, finance.getProfitDaily);
 
-  // ===== P1-D：营销 =====
-  registerChannel(Channel.marketingListTemplates, marketing.listCouponTemplates);
+  // ===== 员工提成 =====
+  registerChannel(Channel.commissionOverview, commission.getCommissionOverview);
+  registerChannel(Channel.commissionExportDetails, commission.exportCommissionDetails);
+  registerChannel(Channel.commissionPeriods, commission.listCommissionPeriods);
+  registerChannel(Channel.commissionGeneratePeriod, commission.generateCommissionPeriod);
+  registerChannel(Channel.commissionConfirmPeriod, commission.confirmCommissionPeriod);
+  registerChannel(Channel.commissionMarkPaid, commission.markCommissionPeriodPaid);
+  registerChannel(Channel.commissionVoidPeriod, commission.voidCommissionPeriod);
+  registerChannel(Channel.commissionResetPeriod, commission.resetCommissionPeriod);
+
+  // ===== P1-D：营销 =====  registerChannel(Channel.marketingListTemplates, marketing.listCouponTemplates);
   registerChannel(Channel.marketingCreateTemplate, marketing.createCouponTemplate);
   registerChannel(Channel.marketingToggleTemplate, marketing.toggleCouponTemplate);
   registerChannel(Channel.marketingIssueCoupon, marketing.issueCoupon);

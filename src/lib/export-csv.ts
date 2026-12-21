@@ -84,6 +84,127 @@ export function inventoryToCsv(rows: InventoryExportRow[]): string {
   return "\ufeff" + [header.join(","), ...lines].join("\r\n");
 }
 
+// ============ 员工提成导出 ============
+
+export type CommissionStaffExportRow = {
+  staffName: string;
+  position: string | null;
+  /** 未归属行标记（不分配给任何员工，但计入合计） */
+  unassigned: boolean;
+  serviceCount: number;
+  orderCount: number;
+  revenue: number;
+  commission: number;
+  /** 综合提成率（0-1）；实收为 0 时为 null */
+  avgRate: number | null;
+};
+
+/**
+ * 员工提成汇总表。
+ * 末尾附合计行：与页面顶部指标卡一致（提成合计含未归属）。
+ */
+export function commissionStaffToCsv(rows: CommissionStaffExportRow[]): string {
+  const header = [
+    "员工",
+    "岗位",
+    "计提单数",
+    "订单数",
+    "服务实收(元)",
+    "提成合计(元)",
+    "提成率",
+  ];
+  const lines = rows.map((r) =>
+    [
+      r.staffName,
+      r.position ?? "",
+      r.serviceCount,
+      r.orderCount,
+      r.revenue.toFixed(2),
+      r.commission.toFixed(2),
+      r.avgRate === null ? "" : `${(r.avgRate * 100).toFixed(1)}%`,
+    ]
+      .map(esc)
+      .join(",")
+  );
+  const totalService = rows.reduce((s, r) => s + r.serviceCount, 0);
+  const totalOrder = rows.reduce((s, r) => s + r.orderCount, 0);
+  const totalRevenue = rows.reduce((s, r) => s + r.revenue, 0);
+  const totalCommission = rows.reduce((s, r) => s + r.commission, 0);
+  const totalRate = totalRevenue > 0 ? totalCommission / totalRevenue : null;
+  const totalLine = [
+    "合计",
+    "",
+    totalService,
+    totalOrder,
+    totalRevenue.toFixed(2),
+    totalCommission.toFixed(2),
+    totalRate === null ? "" : `${(totalRate * 100).toFixed(1)}%`,
+  ]
+    .map(esc)
+    .join(",");
+  return "\ufeff" + [header.join(","), ...lines, totalLine].join("\r\n");
+}
+
+export type CommissionDetailExportRow = {
+  occurredAt: string;
+  orderNo: string;
+  memberName: string | null;
+  staffName: string | null;
+  /** 归属来源：条目销售员 / 整单回退 / 未归属 */
+  attribution: string;
+  serviceName: string | null;
+  quantity: number;
+  unitPrice: number;
+  revenue: number;
+  refundedAmount: number;
+  /** 提成规则展示文本，如「30%」「固定 ¥5.00」 */
+  ruleText: string;
+  commission: number;
+  /** 规则来源为「服务当前值」回退（缺快照） */
+  estimated: boolean;
+};
+
+/** 计提明细表（逐条，可用于与员工对账） */
+export function commissionDetailToCsv(rows: CommissionDetailExportRow[]): string {
+  const header = [
+    "日期",
+    "订单号",
+    "会员",
+    "归属员工",
+    "归属来源",
+    "服务项目",
+    "数量",
+    "单价(元)",
+    "实收(元)",
+    "退款扣减(元)",
+    "提成规则",
+    "提成金额(元)",
+  ];
+  const lines = rows.map((r) =>
+    [
+      r.occurredAt,
+      r.orderNo,
+      r.memberName ?? "",
+      r.staffName ?? "",
+      r.attribution,
+      r.serviceName ?? "",
+      r.quantity,
+      r.unitPrice.toFixed(2),
+      r.revenue.toFixed(2),
+      r.refundedAmount.toFixed(2),
+      r.ruleText,
+      r.commission.toFixed(2),
+    ]
+      .map(esc)
+      .join(",")
+  );
+  const total = rows.reduce((s, r) => s + r.commission, 0);
+  const totalLine = ["合计", "", "", "", "", "", "", "", "", "", "", total.toFixed(2)]
+    .map(esc)
+    .join(",");
+  return "\ufeff" + [header.join(","), ...lines, totalLine].join("\r\n");
+}
+
 // 触发浏览器下载
 export function downloadCsv(filename: string, csv: string): void {
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });

@@ -3,6 +3,10 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { getLevelByKey, resolveLevels } from "@/lib/member-level";
 import {
+  computeCommission,
+  type CommissionSourceItem,
+} from "@/lib/commission";
+import {
   MAX_CUSTOM_DAYS,
   dateKey,
   dayStart,
@@ -546,6 +550,7 @@ export async function getDashboardData(input?: DashboardRangeInput): Promise<Das
     prisma.order.findMany({
       where: { status: "PAID", createdAt: { gte: start, lt: end } },
       select: {
+        id: true,
         actualAmount: true,
         refundedAmount: true,
         totalAmount: true,
@@ -554,13 +559,22 @@ export async function getDashboardData(input?: DashboardRangeInput): Promise<Das
         staff: { select: { name: true } },
         items: {
           select: {
+            id: true,
             kind: true,
+            name: true,
             quantity: true,
+            refundedQuantity: true,
             subtotal: true,
+            paidAmount: true,
+            refundedAmount: true,
             costPrice: true,
             staffId: true,
             staff: { select: { name: true } },
             product: { select: { costPrice: true } },
+            // 提成规则快照（结算时冻结）；无快照时回退服务当前值
+            commissionType: true,
+            commissionRate: true,
+            commissionFixed: true,
             service: {
               select: { commissionType: true, commissionRate: true, commissionFixed: true },
             },
@@ -621,49 +635,65 @@ export async function getDashboardData(input?: DashboardRangeInput): Promise<Das
   const profitValue = revenue - productCost - expense;
   const grossMargin = revenue > 0 ? (revenue - productCost) / revenue : 0;
 
-  // 员工提成：条目级销售员优先（历史订单回退订单级）；空 = 老板，不参与提成
-  const commissionBuckets = new Map<
-    string,
-    { staffId: string; staffName: string; serviceCount: number; revenue: number; commission: number }
-  >();
-  let commissionTotal = 0;
+  // 员工提成：统一走 @/lib/commission 内核（与「员工提成」页同一份实现，口径不会漂移）。
+  // 内核负责：净额折算、三级归属（条目销售员 → 整单回退 → 未归属）、规则计价、汇总。
+  // 看板只做「查数 → 映射 → 调内核 → 取汇总」。
+  const commissionSources: CommissionSourceItem[] = [];
   for (const o of paidOrders) {
-    const perItemStaff = o.items.some((i) => i.staffId != null);
+    // 有效订单：未全额退款（部分退款订单仍有效，条目级再按净额扣减）
+    if (Number(o.refundedAmount) >= Number(o.totalAmount)) continue;
     for (const i of o.items) {
-      if (i.kind !== "SERVICE" || !i.service) continue;
-      const svc = i.service;
-      let itemCommission = 0;
-      if (svc.commissionType === "FIXED" && svc.commissionFixed !== null) {
-        itemCommission = Number(svc.commissionFixed) * i.quantity;
-      } else if (svc.commissionType === "PERCENT" && svc.commissionRate !== null) {
-        itemCommission = Number(i.subtotal) * (Number(svc.commissionRate) / 100);
-      }
-      commissionTotal += itemCommission;
-
-      const staffId = perItemStaff ? i.staffId : o.staffId;
-      if (!staffId) continue;
-      const bucket = commissionBuckets.get(staffId) ?? {
-        staffId,
-        staffName: i.staff?.name ?? o.staff?.name ?? "未知",
-        serviceCount: 0,
-        revenue: 0,
-        commission: 0,
-      };
-      bucket.serviceCount += i.quantity;
-      bucket.revenue += Number(i.subtotal);
-      bucket.commission += itemCommission;
-      commissionBuckets.set(staffId, bucket);
+      commissionSources.push({
+        orderItemId: i.id,
+        orderId: o.id,
+        orderNo: "",
+        occurredAt: o.createdAt.toISOString(),
+        memberName: null,
+        kind: i.kind,
+        quantity: i.quantity,
+        refundedQuantity: i.refundedQuantity,
+        unitPrice: Number(i.subtotal) / Math.max(1, i.quantity),
+        paidAmount: Number(i.paidAmount),
+        refundedAmount: Number(i.refundedAmount),
+        itemStaffId: i.staffId,
+        itemStaffName: i.staff?.name ?? null,
+        orderStaffId: o.staffId,
+        orderStaffName: o.staff?.name ?? null,
+        serviceName: i.name,
+        snapshot:
+          i.commissionType === null
+            ? null
+            : {
+                type: i.commissionType as "FIXED" | "PERCENT",
+                rate: i.commissionRate === null ? null : Number(i.commissionRate),
+                fixed: i.commissionFixed === null ? null : Number(i.commissionFixed),
+              },
+        current: i.service
+          ? {
+              type: i.service.commissionType as "FIXED" | "PERCENT",
+              rate:
+                i.service.commissionRate === null ? null : Number(i.service.commissionRate),
+              fixed:
+                i.service.commissionFixed === null
+                  ? null
+                  : Number(i.service.commissionFixed),
+            }
+          : null,
+      });
     }
   }
-  const commission: CommissionSummary[] = [...commissionBuckets.values()]
-    .map((b) => ({
-      staffId: b.staffId,
-      staffName: b.staffName,
-      serviceCount: b.serviceCount,
-      revenue: round2(b.revenue),
-      commission: round2(b.commission),
-    }))
-    .sort((a, b) => b.commission - a.commission);
+  const commissionResult = computeCommission(commissionSources);
+  // 看板只展示「已分配到员工」的提成行；未归属（老板自单）在提成页单列说明
+  const commission: CommissionSummary[] = commissionResult.byStaff
+    .filter((r) => !r.unassigned)
+    .map((r) => ({
+      staffId: r.staffId as string,
+      staffName: r.staffName,
+      serviceCount: r.serviceCount,
+      revenue: r.revenue,
+      commission: r.commission,
+    }));
+  const commissionTotal = commissionResult.totals.commission;
 
   const profit: DashboardProfit = {
     revenue: round2(revenue),

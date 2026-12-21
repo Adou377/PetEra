@@ -167,6 +167,16 @@ export const Channel = {
   reminderDismiss: "reminder:dismiss",
   reminderScan: "reminder:scan",
 
+  // 员工提成
+  commissionOverview: "commission:overview",
+  commissionExportDetails: "commission:exportDetails",
+  commissionPeriods: "commission:periods",
+  commissionGeneratePeriod: "commission:generatePeriod",
+  commissionConfirmPeriod: "commission:confirmPeriod",
+  commissionMarkPaid: "commission:markPaid",
+  commissionVoidPeriod: "commission:voidPeriod",
+  commissionResetPeriod: "commission:resetPeriod",
+
   // 数据存储（本地库信息 / 备份 / 恢复）
   storageInfo: "storage:info",
   storageBackup: "storage:backup",

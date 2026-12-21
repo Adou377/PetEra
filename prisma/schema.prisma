@@ -201,8 +201,69 @@ model Staff {
   appointments Appointment[]
   boardings    Boarding[]
   refundRecords RefundRecord[]
+  commissionPeriods CommissionPeriod[]
 
   @@index([active])
+}
+
+// ============ 员工提成结算单 ============
+// 一条记录 = 某员工某结算月（yyyy-MM）的提成封存。
+// 状态机：DRAFT（草稿）→ CONFIRMED（已锁定）→ PAID（已发放）；VOID（已作废）。
+// 锁定后金额不再随订单改动 / 退款变化，保证「已发工资不再变」。
+model CommissionPeriod {
+  id           String   @id @default(cuid())
+  staffId      String
+  // 结算月 yyyy-MM
+  period       String
+  // DRAFT | CONFIRMED | PAID | VOID
+  status       String   @default("DRAFT")
+  // 锁定时的汇总快照
+  serviceCount Int      @default(0)
+  revenue      Decimal  @default(0)
+  commission   Decimal  @default(0)
+  confirmedAt  DateTime?
+  paidAt       DateTime?
+  voidedAt     DateTime?
+  voidReason   String?
+  note         String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  staff Staff                  @relation(fields: [staffId], references: [id])
+  items CommissionPeriodItem[]
+
+  // 同一员工同一结算月唯一（生成结算单走幂等：已存在则复用）
+  @@unique([staffId, period])
+  @@index([period])
+  @@index([status])
+}
+
+// 结算单明细快照：锁定那一刻的逐条计提结果。
+// 快照而非引用订单，是为了让「已发放的提成」与后续订单改动彻底解耦。
+model CommissionPeriodItem {
+  id                String   @id @default(cuid())
+  periodId          String
+  orderItemId       String
+  orderNo           String
+  occurredAt        DateTime
+  staffId           String?
+  serviceName       String
+  quantity          Int
+  effectiveQuantity Int
+  unitPrice         Decimal
+  revenue           Decimal
+  refundedAmount    Decimal  @default(0)
+  commissionType    String
+  commissionRate    Decimal?
+  commissionFixed   Decimal?
+  commission        Decimal
+  // 该行是否因缺少规则快照而按服务当前规则估算
+  estimated         Boolean  @default(false)
+
+  period CommissionPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+
+  @@unique([periodId, orderItemId])
+  @@index([periodId])
 }
 
 model Session {
@@ -588,6 +649,11 @@ model OrderItem {
   // 行级累计已退金额 / 数量（行级部分退款追踪）
   refundedAmount   Decimal @default(0)
   refundedQuantity Int     @default(0)
+  // 提成规则快照（结算时冻结）：服务改价改率不影响历史订单的提成。
+  // 快照优先；历史订单无快照时回退服务当前值并标记「估算」。
+  commissionType   String?   // FIXED | PERCENT
+  commissionRate   Decimal?  // 百分数数值（30 = 30%），仅 PERCENT
+  commissionFixed  Decimal?  // 固定金额（元），仅 FIXED
 
   order   Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
   service Service?    @relation(fields: [serviceId], references: [id])

@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import {
   TrendingUp,
   Users,
@@ -82,6 +83,7 @@ function Section({
 }
 
 export function DashboardPage() {
+  const router = useRouter();
   const {
     preset,
     month,
@@ -311,9 +313,13 @@ export function DashboardPage() {
             </Section>
           </div>
 
-          {/* 员工提成 */}
+          {/* 员工提成：概览 + 跳转入口（明细见「员工提成」页） */}
           {data.commission.length > 0 && (
-            <Section title={`员工提成（${data.range.label}）`} icon={Coins}>
+            <Section
+              title={`员工提成（${data.range.label}）`}
+              icon={Coins}
+              hint={`合计 ¥${data.commissionTotal.toLocaleString("zh-CN")}（含未归属）`}
+            >
               <div className="space-y-2.5">
                 {data.commission.map((c) => (
                   <div
@@ -331,6 +337,22 @@ export function DashboardPage() {
                     </div>
                   </div>
                 ))}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  onClick={() => {
+                    // 带当前周期跳转，提成页直接落在同一统计区间
+                    const q = new URLSearchParams();
+                    q.set("preset", activeRange.preset);
+                    if (activeRange.month) q.set("month", activeRange.month);
+                    if (activeRange.start) q.set("start", activeRange.start);
+                    if (activeRange.end) q.set("end", activeRange.end);
+                    router.push(`/commission?${q.toString()}`);
+                  }}
+                >
+                  查看提成明细与结算单
+                </Button>
               </div>
             </Section>
           )}
