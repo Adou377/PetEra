@@ -14,14 +14,14 @@ import {
   type BenefitStatus,
 } from "@/lib/member-level";
 import type { OrderReceipt } from "@/lib/contract/orders";
+import { toCents, toYuan } from "@/lib/format";
 
 // 记账核心（设计文档 §2.3–2.7）
 // 所有金额用分为单位（Int），避免浮点误差；落库时转 Decimal。
 // 金额运算一律整数运算。
 
-// 分 ⇄ 元
-export const toCents = (yuan: number): number => Math.round(yuan * 100);
-export const toYuan = (cents: number): number => cents / 100;
+// 分 ⇄ 元（统一口径见 @/lib/format，此处 re-export 兼容既有引用）
+export { toCents, toYuan };
 
 // 生成业务单号：日期 + 12 位随机十六进制（48 bit 空间），避免 4 位随机数在
 // @unique 约束下高频碰撞导致结算/入住失败；格式保持「前缀 + 日期 + 后缀」。

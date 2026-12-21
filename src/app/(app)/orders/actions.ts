@@ -2,6 +2,7 @@
 // 原函数体已迁移至 electron/backend/orders.ts，此处通过 IPC 调用主进程。
 import { invoke } from "@/lib/ipc/client";
 import { Channel } from "@/lib/ipc/channels";
+import { createInvoke } from "@/lib/ipc/action";
 import type {
   OrderFilter,
   OrderListResult,
@@ -14,22 +15,7 @@ import type {
   RefundOrderResult,
 } from "@/lib/contract/orders";
 
-export type {
-  OrderView,
-  OrderFilter,
-  OrderListResult,
-  OrderDetailView,
-  OrderReceipt,
-  OrderItemView,
-  OrderPaymentView,
-  RefundRecordView,
-  RefundOrderInput,
-  RefundOrderResult,
-  OrderActionResult,
-  ConvertOrderToMemberInput,
-  ConvertOrderToMemberData,
-  ConvertOrderToMemberResult,
-} from "@/lib/contract/orders";
+export type * from "@/lib/contract/orders";
 
 export async function listOrders(
   filter: OrderFilter = {}
@@ -47,9 +33,9 @@ export async function getOrderReceipt(orderId: string): Promise<OrderReceipt> {
 }
 
 // 行级退款：按明细行退数量 / 金额（支持多次部分退款）
-export async function refundOrder(input: RefundOrderInput): Promise<RefundOrderResult> {
-  return invoke<RefundOrderResult>(Channel.orderRefund, input);
-}
+export const refundOrder = createInvoke<RefundOrderResult, RefundOrderInput>(
+  Channel.orderRefund
+);
 
 // 待结算订单取消（PENDING → CANCELLED）
 export async function cancelPendingOrder(orderId: string): Promise<OrderActionResult> {
@@ -57,8 +43,7 @@ export async function cancelPendingOrder(orderId: string): Promise<OrderActionRe
 }
 
 // 散客已结算订单转会员：新建会员档案（或按手机号关联现有会员）并绑定订单
-export async function convertOrderToMember(
-  input: ConvertOrderToMemberInput
-): Promise<ConvertOrderToMemberResult> {
-  return invoke<ConvertOrderToMemberResult>(Channel.orderConvertToMember, input);
-}
+export const convertOrderToMember = createInvoke<
+  ConvertOrderToMemberResult,
+  ConvertOrderToMemberInput
+>(Channel.orderConvertToMember);

@@ -16,45 +16,6 @@ const CHART_COLORS = [
 
 const fmt = (v: number) => v.toLocaleString("zh-CN");
 
-// ============ 数字卡 ============
-
-export function StatCard({
-  label,
-  value,
-  unit,
-  tone = "default",
-  hint,
-}: {
-  label: string;
-  value: string;
-  unit?: string;
-  tone?: "default" | "success" | "warning" | "danger";
-  hint?: string;
-}) {
-  const toneClass =
-    tone === "success"
-      ? "text-success"
-      : tone === "warning"
-        ? "text-warning"
-        : tone === "danger"
-          ? "text-destructive"
-          : "text-foreground";
-  return (
-    <div className="rounded-[20px] bg-card p-6 shadow-card">
-      <div className="text-caption text-muted-foreground">{label}</div>
-      <div className="mt-2 flex items-baseline gap-1.5">
-        <span
-          className={`tabular text-display font-semibold leading-none ${toneClass}`}
-        >
-          {value}
-        </span>
-        {unit && <span className="text-caption text-muted-foreground">{unit}</span>}
-      </div>
-      {hint && <div className="mt-1.5 text-caption text-muted-foreground">{hint}</div>}
-    </div>
-  );
-}
-
 // ============ 折线图（渐变面积） ============
 
 export function LineChart({

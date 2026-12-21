@@ -1,6 +1,7 @@
 // 库存模块 · 渲染进程 wrapper（函数名/签名与原服务端 action 完全一致，组件零改动）
 import { invoke } from "@/lib/ipc/client";
 import { Channel } from "@/lib/ipc/channels";
+import { createInvoke } from "@/lib/ipc/action";
 import type {
   ProductView,
   ProductCategoryView,
@@ -25,83 +26,49 @@ import type {
   SupplierInput,
 } from "@/lib/contract/inventory";
 
-export type {
-  ProductView,
-  ExpiryStatus,
-  ProductCategoryView,
-  CreateCategoryInput,
-  ActionResult,
-  CreateProductInput,
-  CreateSkuInput,
-  ProductSkuView,
-  BrandView,
-  SupplierView,
-  BrandInput,
-  SupplierInput,
-  StockOpInput,
-  StockInInput,
-  StockOpResult,
-  StockThresholdInput,
-  StockStatusInput,
-  StockLogView,
-  BatchView,
-  StocktakeView,
-  StocktakeListInput,
-  StocktakeListResult,
-  StocktakeDetail,
-  StocktakeDetailItem,
-  StocktakeItemInput,
-  StocktakeActionInput,
-  ConfirmStocktakeResult,
-} from "@/lib/contract/inventory";
+export type * from "@/lib/contract/inventory";
 
-export async function listBrands(): Promise<BrandView[]> {
-  return invoke<BrandView[]>(Channel.inventoryBrands);
-}
+export const listBrands = createInvoke<BrandView[]>(Channel.inventoryBrands);
 
-export async function createBrand(input: BrandInput): Promise<ActionResult> {
-  return invoke<ActionResult>(Channel.inventoryCreateBrand, input);
-}
+export const createBrand = createInvoke<ActionResult, BrandInput>(
+  Channel.inventoryCreateBrand
+);
 
-export async function listSuppliers(): Promise<SupplierView[]> {
-  return invoke<SupplierView[]>(Channel.inventorySuppliers);
-}
+export const listSuppliers = createInvoke<SupplierView[]>(Channel.inventorySuppliers);
 
-export async function createSupplier(input: SupplierInput): Promise<ActionResult> {
-  return invoke<ActionResult>(Channel.inventoryCreateSupplier, input);
-}
+export const createSupplier = createInvoke<ActionResult, SupplierInput>(
+  Channel.inventoryCreateSupplier
+);
 
-export async function listProducts(): Promise<ProductView[]> {
-  return invoke<ProductView[]>(Channel.inventoryList);
-}
+export const listProducts = createInvoke<ProductView[]>(Channel.inventoryList);
 
-export async function listProductCategories(): Promise<ProductCategoryView[]> {
-  return invoke<ProductCategoryView[]>(Channel.inventoryCategories);
-}
+export const listProductCategories = createInvoke<ProductCategoryView[]>(
+  Channel.inventoryCategories
+);
 
-export async function createProductCategory(input: CreateCategoryInput): Promise<ActionResult> {
-  return invoke<ActionResult>(Channel.inventoryCreateCategory, input);
-}
+export const createProductCategory = createInvoke<ActionResult, CreateCategoryInput>(
+  Channel.inventoryCreateCategory
+);
 
-export async function createProduct(input: CreateProductInput): Promise<ActionResult> {
-  return invoke<ActionResult>(Channel.inventoryCreateProduct, input);
-}
+export const createProduct = createInvoke<ActionResult, CreateProductInput>(
+  Channel.inventoryCreateProduct
+);
 
-export async function recordStockIn(input: StockInInput): Promise<StockOpResult> {
-  return invoke<StockOpResult>(Channel.inventoryStockIn, input);
-}
+export const recordStockIn = createInvoke<StockOpResult, StockInInput>(
+  Channel.inventoryStockIn
+);
 
-export async function recordStockOut(input: StockOpInput): Promise<StockOpResult> {
-  return invoke<StockOpResult>(Channel.inventoryStockOut, input);
-}
+export const recordStockOut = createInvoke<StockOpResult, StockOpInput>(
+  Channel.inventoryStockOut
+);
 
-export async function recordWastage(input: StockOpInput): Promise<StockOpResult> {
-  return invoke<StockOpResult>(Channel.inventoryWastage, input);
-}
+export const recordWastage = createInvoke<StockOpResult, StockOpInput>(
+  Channel.inventoryWastage
+);
 
-export async function updateStockThreshold(input: StockThresholdInput): Promise<ActionResult> {
-  return invoke<ActionResult>(Channel.inventoryThreshold, input);
-}
+export const updateStockThreshold = createInvoke<ActionResult, StockThresholdInput>(
+  Channel.inventoryThreshold
+);
 
 export async function updateProductStatus(
   productId: string,
@@ -124,9 +91,9 @@ export async function createStocktake(remark?: string): Promise<ActionResult> {
   return invoke<ActionResult>(Channel.inventoryCreateStocktake, { remark });
 }
 
-export async function updateStocktakeItem(input: StocktakeItemInput): Promise<ActionResult> {
-  return invoke<ActionResult>(Channel.inventoryUpdateStocktakeItem, input);
-}
+export const updateStocktakeItem = createInvoke<ActionResult, StocktakeItemInput>(
+  Channel.inventoryUpdateStocktakeItem
+);
 
 export async function importStocktakeItems(
   stocktakeId: string,
@@ -135,13 +102,14 @@ export async function importStocktakeItems(
   return invoke<ActionResult>(Channel.inventoryImportStocktakeItems, { stocktakeId, rows });
 }
 
-export async function confirmStocktake(input: StocktakeActionInput): Promise<ConfirmStocktakeResult> {
-  return invoke<ConfirmStocktakeResult>(Channel.inventoryConfirmStocktake, input);
-}
+export const confirmStocktake = createInvoke<
+  ConfirmStocktakeResult,
+  StocktakeActionInput
+>(Channel.inventoryConfirmStocktake);
 
-export async function cancelStocktake(input: StocktakeActionInput): Promise<ActionResult> {
-  return invoke<ActionResult>(Channel.inventoryCancelStocktake, input);
-}
+export const cancelStocktake = createInvoke<ActionResult, StocktakeActionInput>(
+  Channel.inventoryCancelStocktake
+);
 
 export async function listStocktakes(
   input: StocktakeListInput = {}

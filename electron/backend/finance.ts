@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { toCents, toYuan } from "@/lib/ledger";
 import { resolveDashboardRange, trendGranularityFor } from "@/lib/dashboard";
+import { dayStart, monthBounds, parseLocalDate, weekBounds } from "@/lib/date";
 import type { Ctx } from "../src/ipc";
 import type {
   ExpenseView,
@@ -17,44 +18,6 @@ import type {
   ProfitDailyPoint,
   ProfitTrend,
 } from "@/lib/contract/finance";
-
-// ============ 自然日工具 ============
-
-function dayStart(d: Date): Date {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  return x;
-}
-
-// 解析 yyyy-MM-dd 为本地自然日 0 点；非法返回 null
-function parseLocalDate(value: string): Date | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!m) return null;
-  const y = Number(m[1]);
-  const mo = Number(m[2]) - 1;
-  const d = Number(m[3]);
-  const date = new Date(y, mo, d);
-  if (date.getFullYear() !== y || date.getMonth() !== mo || date.getDate() !== d) return null;
-  return date;
-}
-
-// 自然周（周一 0 点起）区间 [start, end)
-function weekBounds(now: Date): { start: Date; end: Date } {
-  const start = dayStart(now);
-  const dow = (start.getDay() + 6) % 7; // 周一 = 0
-  start.setDate(start.getDate() - dow);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 7);
-  return { start, end };
-}
-
-// 自然月区间 [start, end)
-function monthBounds(now: Date): { start: Date; end: Date } {
-  return {
-    start: new Date(now.getFullYear(), now.getMonth(), 1),
-    end: new Date(now.getFullYear(), now.getMonth() + 1, 1),
-  };
-}
 
 // ============ 费用 ============
 

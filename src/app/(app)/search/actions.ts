@@ -4,7 +4,7 @@ import { invoke } from "@/lib/ipc/client";
 import { Channel } from "@/lib/ipc/channels";
 import type { SearchResults } from "@/lib/contract/search";
 
-export type { SearchHit, SearchResults } from "@/lib/contract/search";
+export type * from "@/lib/contract/search";
 
 export async function globalSearch(query: string): Promise<SearchResults> {
   return invoke<SearchResults>(Channel.searchGlobal, { query });

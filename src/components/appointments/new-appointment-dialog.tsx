@@ -1,15 +1,20 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { Check, X, Scissors, Home as HomeIcon } from "lucide-react";
+import { Scissors, Home as HomeIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
-import { SearchSelect } from "@/components/ui/search-select";
-import { DateField } from "@/components/ui/date-field";
+import {
+  SearchSelect,
+  SearchSelectOption,
+  SearchSelectValue,
+} from "@/components/ui/search-select";
+import { DatePicker } from "@/components/ui/date-picker";
+import { FormActions } from "@/components/ui/form-actions";
+import { toLocalDateTimeInput } from "@/lib/date";
 import { toast } from "sonner";
 import {
   createAppointment,
@@ -56,7 +61,7 @@ function AppointmentForm({
   const [date, setDate] = useState(() => {
     const d = new Date();
     d.setMinutes(0, 0, 0);
-    return toLocalInput(d);
+    return toLocalDateTimeInput(d);
   });
   const [durationMin, setDurationMin] = useState("60");
   const [note, setNote] = useState("");
@@ -137,27 +142,14 @@ function AppointmentForm({
             placeholder="搜索会员（选填，可散客预约）"
             selectedClassName="rounded-lg bg-secondary/60 px-3 py-2"
             renderOption={(m) => (
-              <>
-                <div>
-                  <div className="text-body">{m.name}</div>
-                  <div className="text-caption text-muted-foreground">{m.phone}</div>
-                </div>
-                {m.pets.length > 0 && (
-                  <span className="text-caption text-muted-foreground">
-                    {m.pets.length} 只宠物
-                  </span>
-                )}
-              </>
+              <SearchSelectOption
+                title={m.name}
+                description={m.phone}
+                meta={m.pets.length > 0 ? `${m.pets.length} 只宠物` : undefined}
+              />
             )}
             renderValue={(m) => (
-              <div className="flex items-center gap-2">
-                <span className="text-body font-medium">{m.name}</span>
-                {m.phone && (
-                  <span className="text-caption text-muted-foreground">
-                    {m.phone}
-                  </span>
-                )}
-              </div>
+              <SearchSelectValue title={m.name} description={m.phone} />
             )}
           />
 
@@ -213,7 +205,7 @@ function AppointmentForm({
         {/* 时间（独占一行，避免 datetime-local 在窄列中被截断） */}
         <div>
           <Label>开始时间</Label>
-          <DateField
+          <DatePicker
             type="datetime-local"
             value={date}
             onChange={setDate}
@@ -257,16 +249,13 @@ function AppointmentForm({
           />
         </div>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            <X className="h-4 w-4" />
-            取消
-          </Button>
-          <Button onClick={handleSubmit} disabled={pending}>
-            <Check className="h-4 w-4" />
-            {pending ? "创建中…" : "创建预约"}
-          </Button>
-        </div>
+        <FormActions
+          onCancel={() => onOpenChange(false)}
+          onSubmit={handleSubmit}
+          pending={pending}
+          submitLabel="创建预约"
+          pendingLabel="创建中…"
+        />
       </div>
     </>
   );
@@ -299,8 +288,3 @@ function TypeCard({
   );
 }
 
-// datetime-local 输入值格式化（本地时区）
-function toLocalInput(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}

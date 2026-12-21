@@ -4,14 +4,7 @@ import { invoke } from "@/lib/ipc/client";
 import { Channel } from "@/lib/ipc/channels";
 import type { DashboardData, DashboardRangeInput, ExportGoodsRow } from "@/lib/contract/dashboard";
 
-export type {
-  DashboardData,
-  DashboardProfit,
-  DashboardRange,
-  DashboardRangeInput,
-  DashboardRangePreset,
-  ExportGoodsRow,
-} from "@/lib/contract/dashboard";
+export type * from "@/lib/contract/dashboard";
 
 export async function getDashboardDataAction(
   range?: DashboardRangeInput

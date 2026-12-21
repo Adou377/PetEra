@@ -2,6 +2,7 @@
 // 原函数体已迁移至 electron/backend/appointments.ts，此处通过 IPC 调用主进程。
 import { invoke } from "@/lib/ipc/client";
 import { Channel } from "@/lib/ipc/channels";
+import { createInvoke } from "@/lib/ipc/action";
 import type {
   AppointmentView,
   AppointmentFormData,
@@ -12,15 +13,7 @@ import type {
   AppointmentCheckInResult,
 } from "@/lib/contract/appointments";
 
-export type {
-  AppointmentView,
-  AppointmentFormData,
-  AppointmentMember,
-  CreateAppointmentInput,
-  AppointmentCreateResult,
-  AppointmentActionResult,
-  AppointmentCheckInResult,
-} from "@/lib/contract/appointments";
+export type * from "@/lib/contract/appointments";
 
 export async function listAppointments(
   rangeStart: Date,
@@ -32,9 +25,9 @@ export async function listAppointments(
   });
 }
 
-export async function getAppointmentFormData(): Promise<AppointmentFormData> {
-  return invoke<AppointmentFormData>("appointment:formData");
-}
+export const getAppointmentFormData = createInvoke<AppointmentFormData>(
+  "appointment:formData"
+);
 
 export async function searchAppointmentMembers(
   query: string
@@ -42,11 +35,10 @@ export async function searchAppointmentMembers(
   return invoke<AppointmentMember[]>("appointment:searchMembers", { query });
 }
 
-export async function createAppointment(
-  input: CreateAppointmentInput
-): Promise<AppointmentCreateResult> {
-  return invoke<AppointmentCreateResult>(Channel.appointmentCreate, input);
-}
+export const createAppointment = createInvoke<
+  AppointmentCreateResult,
+  CreateAppointmentInput
+>(Channel.appointmentCreate);
 
 export async function checkInAppointment(
   appointmentId: string

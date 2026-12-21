@@ -18,7 +18,7 @@ import {
  * SelectField —— 面向业务的下拉选择器封装。
  *
  * 在 `@/components/ui/select` 之上提供数据驱动 API：直接传入 `options`
- * 即可，免去每次手写 `<SelectItem>`。视觉与表单内的 Input/DateField 对齐
+ * 即可，免去每次手写 `<SelectItem>`。视觉与表单内的 Input/DatePicker 对齐
  * （高度统一为 h-8，与 Input 保持一致）。
  *
  * value 统一为 string（空字符串视为未选择），与原生 `<select>` 行为一致，

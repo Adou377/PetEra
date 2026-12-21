@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { SelectField } from "@/components/ui/select-field";
 import { SearchSelect } from "@/components/ui/search-select";
 import { usePosCart, lineBaseUnitCents, lineFinalUnitCents } from "@/stores/pos-cart";
+import { formatCents } from "@/lib/format";
 import { searchMembers, getMemberPackages, listPosStaff } from "@/app/(app)/pos/actions";
 import type { PosMember, PosPackage, PosStaff } from "@/app/(app)/pos/actions";
 
@@ -101,7 +102,7 @@ export function CartPanel() {
                 <span className="tabular inline-flex items-baseline gap-1">
                   {finalUnitCents !== baseUnitCents && (
                     <span className="text-caption text-muted-foreground line-through">
-                      ¥{(baseUnitCents / 100).toFixed(2)}
+                      ¥{formatCents(baseUnitCents)}
                     </span>
                   )}
                   <span
@@ -111,7 +112,7 @@ export function CartPanel() {
                         : "text-body font-semibold text-foreground"
                     }
                   >
-                    ¥{(finalUnitCents / 100).toFixed(2)}
+                    ¥{formatCents(finalUnitCents)}
                   </span>
                 </span>
                 {item.skuName && (
@@ -458,8 +459,8 @@ function LinePriceButton({
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
     if (next) {
-      setOriginalText((baseCents / 100).toFixed(2));
-      setFinalText(finalCents != null ? (finalCents / 100).toFixed(2) : "");
+      setOriginalText(formatCents(baseCents));
+      setFinalText(finalCents != null ? formatCents(finalCents) : "");
       setError("");
     }
   };
@@ -518,7 +519,7 @@ function LinePriceButton({
                 改价
               </Popover.Title>
               <span className="shrink-0 text-[11px] text-muted-foreground">
-                标准价 ¥{(standardCents / 100).toFixed(2)}
+                标准价 ¥{formatCents(standardCents)}
               </span>
             </div>
 
@@ -594,8 +595,8 @@ function LinePriceButton({
             <div className="mt-2 flex items-center justify-between border-t border-border/60 pt-2">
               <span className="text-[11px] text-muted-foreground">
                 {finalCents != null
-                  ? `最终价 ¥${(finalCents / 100).toFixed(2)}`
-                  : `当前原价 ¥${(baseCents / 100).toFixed(2)}`}
+                  ? `最终价 ¥${formatCents(finalCents)}`
+                  : `当前原价 ¥${formatCents(baseCents)}`}
               </span>
               <Button
                 variant="ghost"

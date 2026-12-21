@@ -2,6 +2,7 @@
 // 原函数体已迁移至 electron/backend/services.ts，此处通过 IPC 调用主进程。
 import { invoke } from "@/lib/ipc/client";
 import { Channel } from "@/lib/ipc/channels";
+import { createInvoke } from "@/lib/ipc/action";
 import type {
   ServiceView,
   ServiceCategoryView,
@@ -12,41 +13,26 @@ import type {
   ServiceActionResult,
 } from "@/lib/contract/services";
 
-export type {
-  ServiceView,
-  ServiceCategoryView,
-  CreateCategoryInput,
-  CreateServiceInput,
-  UpdateServiceInput,
+export type * from "@/lib/contract/services";
+
+export const listServices = createInvoke<ServiceView[]>(Channel.serviceList);
+
+export const listServiceCategories = createInvoke<ServiceCategoryView[]>(
+  Channel.serviceCategories
+);
+
+export const createServiceCategory = createInvoke<
   ServiceCreateResult,
-  ServiceActionResult,
-} from "@/lib/contract/services";
+  CreateCategoryInput
+>("service:createCategory");
 
-export async function listServices(): Promise<ServiceView[]> {
-  return invoke<ServiceView[]>(Channel.serviceList);
-}
+export const createService = createInvoke<ServiceCreateResult, CreateServiceInput>(
+  "service:createService"
+);
 
-export async function listServiceCategories(): Promise<ServiceCategoryView[]> {
-  return invoke<ServiceCategoryView[]>(Channel.serviceCategories);
-}
-
-export async function createServiceCategory(
-  input: CreateCategoryInput
-): Promise<ServiceCreateResult> {
-  return invoke<ServiceCreateResult>("service:createCategory", input);
-}
-
-export async function createService(
-  input: CreateServiceInput
-): Promise<ServiceCreateResult> {
-  return invoke<ServiceCreateResult>("service:createService", input);
-}
-
-export async function updateService(
-  input: UpdateServiceInput
-): Promise<ServiceActionResult> {
-  return invoke<ServiceActionResult>("service:updateService", input);
-}
+export const updateService = createInvoke<ServiceActionResult, UpdateServiceInput>(
+  "service:updateService"
+);
 
 export async function updateServiceStatus(
   serviceId: string,

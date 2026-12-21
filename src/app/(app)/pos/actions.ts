@@ -2,6 +2,7 @@
 // 原函数体已迁移至 electron/backend/pos.ts，此处通过 IPC 调用主进程。
 import { invoke } from "@/lib/ipc/client";
 import { Channel } from "@/lib/ipc/channels";
+import { createInvoke } from "@/lib/ipc/action";
 import type {
   PosCatalog,
   PosStaff,
@@ -15,30 +16,12 @@ import type {
   PendingActionResult,
 } from "@/lib/contract/pos";
 
-export type {
-  PosCatalog,
-  PosStaff,
-  PosMember,
-  PosPackage,
-  SettleOrderInput,
-  SettleResult,
-  SettleActionResult,
-  PendingOrderView,
-  PendingOrderSource,
-  PendingOrderLine,
-  PendingOrderData,
-  PendingCreateInput,
-  PendingActionResult,
-} from "@/lib/contract/pos";
+export type * from "@/lib/contract/pos";
 
-export async function getPosCatalog(): Promise<PosCatalog> {
-  return invoke<PosCatalog>(Channel.posCatalog);
-}
+export const getPosCatalog = createInvoke<PosCatalog>(Channel.posCatalog);
 
 // 可选销售员（员工名册）
-export async function listPosStaff(): Promise<PosStaff[]> {
-  return invoke<PosStaff[]>(Channel.posStaffList);
-}
+export const listPosStaff = createInvoke<PosStaff[]>(Channel.posStaffList);
 
 export async function searchMembers(query: string): Promise<PosMember[]> {
   return invoke<PosMember[]>(Channel.posSearchMembers, { query });
@@ -48,23 +31,20 @@ export async function getMemberPackages(memberId: string): Promise<PosPackage[]>
   return invoke<PosPackage[]>(Channel.posMemberPackages, { memberId });
 }
 
-export async function settleOrder(
-  input: SettleOrderInput
-): Promise<SettleActionResult> {
-  return invoke<SettleActionResult>(Channel.posSettleOrder, input);
-}
+export const settleOrder = createInvoke<SettleActionResult, SettleOrderInput>(
+  Channel.posSettleOrder
+);
 
 // ============ 待结算（挂单 / 预约签到统一入口） ============
 
-export async function createPendingOrder(
-  input: PendingCreateInput
-): Promise<PendingActionResult> {
-  return invoke<PendingActionResult>(Channel.posPendingCreate, input);
-}
+export const createPendingOrder = createInvoke<
+  PendingActionResult,
+  PendingCreateInput
+>(Channel.posPendingCreate);
 
-export async function listPendingOrders(): Promise<PendingOrderView[]> {
-  return invoke<PendingOrderView[]>(Channel.posListPending);
-}
+export const listPendingOrders = createInvoke<PendingOrderView[]>(
+  Channel.posListPending
+);
 
 export async function getPendingOrder(orderId: string): Promise<PendingOrderData> {
   return invoke<PendingOrderData>(Channel.posGetPending, { orderId });

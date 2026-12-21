@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { DateField } from "@/components/ui/date-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Button } from "@/components/ui/button";
 import { Check, X } from "lucide-react";
 import { toast } from "sonner";
@@ -88,7 +88,7 @@ export function NewMemberDialog() {
             </div>
             <div>
               <Label htmlFor="m-birthday">生日</Label>
-              <DateField id="m-birthday" name="birthday" clearable />
+              <DatePicker id="m-birthday" name="birthday" clearable />
             </div>
           </div>
           <div>

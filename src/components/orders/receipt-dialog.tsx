@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { formatCents } from "@/lib/format";
 import { toast } from "sonner";
 import type { OrderReceipt, ConvertOrderToMemberData } from "@/lib/contract/orders";
 import { ConvertMemberDialog } from "./convert-member-dialog";
@@ -23,8 +24,6 @@ const METHOD_LABEL: Record<string, string> = {
   BALANCE: "储值支付",
   DEPOSIT: "押金",
 };
-
-const yuan = (cents: number) => (cents / 100).toFixed(2);
 
 // 手机号隐私展示：长号保留前 3 后 4，短号一律脱敏，避免明文暴露
 function maskPhone(phone: string): string {
@@ -54,20 +53,20 @@ function buildReceiptText(r: OrderReceipt): string {
   lines.push("———————————");
   for (const i of r.items) {
     lines.push(`${i.name}${i.spec ? `（${i.spec}）` : ""} ×${i.quantity}`);
-    lines.push(`  ¥${yuan(i.unitCents)}  小计 ¥${yuan(i.subtotalCents)}`);
+    lines.push(`  ¥${formatCents(i.unitCents)}  小计 ¥${formatCents(i.subtotalCents)}`);
   }
   lines.push("———————————");
-  lines.push(`原价：¥${yuan(r.totalCents)}`);
-  if (r.discountCents > 0) lines.push(`优惠：-¥${yuan(r.discountCents)}`);
+  lines.push(`原价：¥${formatCents(r.totalCents)}`);
+  if (r.discountCents > 0) lines.push(`优惠：-¥${formatCents(r.discountCents)}`);
   if (r.couponName) lines.push(`优惠券：${r.couponName}`);
-  if (r.waiveCents > 0) lines.push(`抹零：-¥${yuan(r.waiveCents)}`);
-  lines.push(`实付：¥${yuan(r.actualCents)}`);
+  if (r.waiveCents > 0) lines.push(`抹零：-¥${formatCents(r.waiveCents)}`);
+  lines.push(`实付：¥${formatCents(r.actualCents)}`);
   for (const p of r.payments) {
-    lines.push(`  ${METHOD_LABEL[p.method] ?? p.method} ¥${yuan(p.cents)}`);
+    lines.push(`  ${METHOD_LABEL[p.method] ?? p.method} ¥${formatCents(p.cents)}`);
   }
   if (r.memberName) {
     lines.push("———————————");
-    if (r.balanceAfterCents != null) lines.push(`储值余额：¥${yuan(r.balanceAfterCents)}`);
+    if (r.balanceAfterCents != null) lines.push(`储值余额：¥${formatCents(r.balanceAfterCents)}`);
   }
   lines.push("———————————");
   lines.push("感谢惠顾，欢迎再次光临！");
@@ -177,9 +176,9 @@ export function ReceiptDialog({
                   </span>
                   <span className="tabular shrink-0 text-right">
                     <span className="block text-[11px] text-neutral-400">
-                      ¥{yuan(i.unitCents)} ×{i.quantity}
+                      ¥{formatCents(i.unitCents)} ×{i.quantity}
                     </span>
-                    <span className="block">¥{yuan(i.subtotalCents)}</span>
+                    <span className="block">¥{formatCents(i.subtotalCents)}</span>
                   </span>
                 </div>
               ))}
@@ -190,12 +189,12 @@ export function ReceiptDialog({
             <div className="space-y-0.5">
               <div className="flex justify-between">
                 <span className="text-neutral-500">原价</span>
-                <span className="tabular">¥{yuan(receipt.totalCents)}</span>
+                <span className="tabular">¥{formatCents(receipt.totalCents)}</span>
               </div>
               {receipt.discountCents > 0 && (
                 <div className="flex justify-between">
                   <span className="text-neutral-500">优惠</span>
-                  <span className="tabular">-¥{yuan(receipt.discountCents)}</span>
+                  <span className="tabular">-¥{formatCents(receipt.discountCents)}</span>
                 </div>
               )}
               {receipt.couponName && (
@@ -207,12 +206,12 @@ export function ReceiptDialog({
               {receipt.waiveCents > 0 && (
                 <div className="flex justify-between">
                   <span className="text-neutral-500">抹零</span>
-                  <span className="tabular">-¥{yuan(receipt.waiveCents)}</span>
+                  <span className="tabular">-¥{formatCents(receipt.waiveCents)}</span>
                 </div>
               )}
               <div className="flex justify-between text-[13px] font-semibold">
                 <span>实付</span>
-                <span className="tabular">¥{yuan(receipt.actualCents)}</span>
+                <span className="tabular">¥{formatCents(receipt.actualCents)}</span>
               </div>
               {receipt.payments.length > 0 && (
                 <div className="pt-1 text-[11px] text-neutral-400">支付方式</div>
@@ -220,7 +219,7 @@ export function ReceiptDialog({
               {receipt.payments.map((p, idx) => (
                 <div key={`${p.method}-${idx}`} className="flex justify-between text-neutral-500">
                   <span className="pl-2">{METHOD_LABEL[p.method] ?? p.method}</span>
-                  <span className="tabular">¥{yuan(p.cents)}</span>
+                  <span className="tabular">¥{formatCents(p.cents)}</span>
                 </div>
               ))}
             </div>
@@ -232,7 +231,7 @@ export function ReceiptDialog({
                   {receipt.balanceAfterCents != null && (
                     <div className="flex justify-between">
                       <span className="text-neutral-500">储值余额</span>
-                      <span className="tabular">¥{yuan(receipt.balanceAfterCents)}</span>
+                      <span className="tabular">¥{formatCents(receipt.balanceAfterCents)}</span>
                     </div>
                   )}
                 </div>

@@ -2,6 +2,7 @@
 // 原函数体已迁移至 electron/backend/boarding.ts，此处通过 IPC 调用主进程。
 import { invoke } from "@/lib/ipc/client";
 import { Channel } from "@/lib/ipc/channels";
+import { createInvoke } from "@/lib/ipc/action";
 import type {
   CageView,
   BoardingListInput,
@@ -21,39 +22,15 @@ import type {
   WeeklyBoardingEntry,
 } from "@/lib/contract/boarding";
 
-export type {
-  CageView,
-  BoardingView,
-  BoardingListInput,
-  BoardingListResult,
-  BoardingSummary,
-  CreateCageInput,
-  CageActionResult,
-  CheckInPresetAppointment,
-  CheckInFormData,
-  BoardingMember,
-  CheckInBoardingInput,
-  CheckInBoardingResult,
-  CheckOutDataResult,
-  PreviewBoardingFeeInput,
-  PreviewBoardingFeeResult,
-  CheckOutBoardingInput,
-  CheckOutBoardingResult,
-  BoardingExtraLineInput,
-  WeeklyBoardingEntry,
-} from "@/lib/contract/boarding";
+export type * from "@/lib/contract/boarding";
 
-export async function getBoardingSummary(): Promise<BoardingSummary> {
-  return invoke<BoardingSummary>("boarding:summary");
-}
+export const getBoardingSummary = createInvoke<BoardingSummary>("boarding:summary");
 
-export async function listCages(): Promise<CageView[]> {
-  return invoke<CageView[]>("boarding:cages");
-}
+export const listCages = createInvoke<CageView[]>("boarding:cages");
 
-export async function createCage(input: CreateCageInput): Promise<CageActionResult> {
-  return invoke<CageActionResult>("boarding:createCage", input);
-}
+export const createCage = createInvoke<CageActionResult, CreateCageInput>(
+  "boarding:createCage"
+);
 
 export async function updateCageStatus(
   cageId: string,
@@ -65,9 +42,9 @@ export async function updateCageStatus(
   });
 }
 
-export async function getCheckInFormData(): Promise<CheckInFormData> {
-  return invoke<CheckInFormData>("boarding:checkInFormData");
-}
+export const getCheckInFormData = createInvoke<CheckInFormData>(
+  "boarding:checkInFormData"
+);
 
 export async function searchBoardingMembers(
   query: string
@@ -75,11 +52,10 @@ export async function searchBoardingMembers(
   return invoke<BoardingMember[]>("boarding:searchMembers", { query });
 }
 
-export async function checkInBoarding(
-  input: CheckInBoardingInput
-): Promise<CheckInBoardingResult> {
-  return invoke<CheckInBoardingResult>(Channel.boardingCheckIn, input);
-}
+export const checkInBoarding = createInvoke<
+  CheckInBoardingResult,
+  CheckInBoardingInput
+>(Channel.boardingCheckIn);
 
 export async function listBoardings(
   params: BoardingListInput = {}
@@ -93,17 +69,15 @@ export async function getCheckOutData(
   return invoke<CheckOutDataResult>("boarding:checkOutData", { boardingId });
 }
 
-export async function previewBoardingFee(
-  input: PreviewBoardingFeeInput
-): Promise<PreviewBoardingFeeResult> {
-  return invoke<PreviewBoardingFeeResult>("boarding:previewFee", input);
-}
+export const previewBoardingFee = createInvoke<
+  PreviewBoardingFeeResult,
+  PreviewBoardingFeeInput
+>("boarding:previewFee");
 
-export async function checkOutBoarding(
-  input: CheckOutBoardingInput
-): Promise<CheckOutBoardingResult> {
-  return invoke<CheckOutBoardingResult>(Channel.boardingCheckOut, input);
-}
+export const checkOutBoarding = createInvoke<
+  CheckOutBoardingResult,
+  CheckOutBoardingInput
+>(Channel.boardingCheckOut);
 
 export async function listWeeklyBoardings(
   rangeStart: Date,

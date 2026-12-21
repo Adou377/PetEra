@@ -27,10 +27,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
-import { DateField } from "@/components/ui/date-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { toLocalDateTimeInput } from "@/lib/date";
+import { formatCents } from "@/lib/format";
 import {
   getCheckOutData,
   previewBoardingFee,
@@ -122,7 +124,7 @@ export function CheckOutDialog({
   const [checkOutAt, setCheckOutAt] = useState(() => {
     const d = new Date();
     d.setMinutes(0, 0, 0);
-    return toLocalInput(d);
+    return toLocalDateTimeInput(d);
   });
   const [discount, setDiscount] = useState("");
   const [extraFee, setExtraFee] = useState("");
@@ -168,7 +170,7 @@ export function CheckOutDialog({
         setData(r.data);
         const defaultCheckOut = new Date();
         defaultCheckOut.setMinutes(0, 0, 0);
-        setCheckOutAt(toLocalInput(defaultCheckOut));
+        setCheckOutAt(toLocalDateTimeInput(defaultCheckOut));
         // 套餐核销需要会员已购套餐（与收银台一致）
         getMemberPackages(r.data.memberId)
           .then((list) => {
@@ -456,7 +458,7 @@ export function CheckOutDialog({
                     <PreviewRow label="入住时间" value={formatDateTime(data.checkInAt)} />
                     <div>
                       <Label>离店时间</Label>
-                      <DateField
+                      <DatePicker
                         type="datetime-local"
                         value={checkOutAt}
                         onChange={setCheckOutAt}
@@ -472,7 +474,7 @@ export function CheckOutDialog({
                           value: m,
                           label:
                             m === "BALANCE" && data.memberBalanceCents > 0
-                              ? `${PAY_LABEL[m]}（余额 ¥${(data.memberBalanceCents / 100).toFixed(2)}）`
+                              ? `${PAY_LABEL[m]}（余额 ¥${formatCents(data.memberBalanceCents)}）`
                               : PAY_LABEL[m],
                         }))}
                       />
@@ -528,7 +530,7 @@ export function CheckOutDialog({
                                 {KIND_LABEL[l.kind]} ·{" "}
                                 {l.kind === "PACKAGE_REDEMPTION"
                                   ? "套餐核销（不收费）"
-                                  : `¥${(l.unitPriceCents / 100).toFixed(2)}`}
+                                  : `¥${formatCents(l.unitPriceCents)}`}
                               </div>
                             </div>
                             <div className="flex items-center gap-1">
@@ -778,14 +780,14 @@ export function CheckOutDialog({
                         寄养费用（{preview.days} 天，含附加费 / 减免）
                       </span>
                       <span className="tabular text-body font-medium">
-                        ¥{(preview.boardingTotalCents / 100).toFixed(2)}
+                        ¥{formatCents(preview.boardingTotalCents)}
                       </span>
                     </div>
                     {preview.boardingMemberDiscountCents > 0 && (
                       <div className="flex items-center justify-between">
                         <span className="text-caption text-muted-foreground">已享会员寄养折扣</span>
                         <span className="tabular text-body font-medium text-success">
-                          -¥{(preview.boardingMemberDiscountCents / 100).toFixed(2)}
+                          -¥{formatCents(preview.boardingMemberDiscountCents)}
                         </span>
                       </div>
                     )}
@@ -798,7 +800,7 @@ export function CheckOutDialog({
                               {l.name} × {l.quantity}
                             </span>
                             <span className="tabular shrink-0 text-body">
-                              ¥{(l.subtotalCents / 100).toFixed(2)}
+                              ¥{formatCents(l.subtotalCents)}
                             </span>
                           </div>
                         ))}
@@ -806,7 +808,7 @@ export function CheckOutDialog({
                           <div className="flex items-center justify-between">
                             <span className="text-caption text-muted-foreground">附加消费会员优惠</span>
                             <span className="tabular text-caption font-medium text-success">
-                              -¥{(preview.extraMemberDiscountCents / 100).toFixed(2)}
+                              -¥{formatCents(preview.extraMemberDiscountCents)}
                             </span>
                           </div>
                         )}
@@ -816,20 +818,20 @@ export function CheckOutDialog({
                     <div className="flex items-center justify-between">
                       <span className="text-caption text-muted-foreground">合计</span>
                       <span className="tabular text-body font-medium">
-                        ¥{(preview.totalCents / 100).toFixed(2)}
+                        ¥{formatCents(preview.totalCents)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-caption text-muted-foreground">押金抵充</span>
                       <span className="tabular text-body font-medium text-success">
-                        -¥{(preview.depositUsedCents / 100).toFixed(2)}
+                        -¥{formatCents(preview.depositUsedCents)}
                       </span>
                     </div>
                     {preview.balanceRefundCents > 0 && (
                       <div className="flex items-center justify-between">
                         <span className="text-caption text-muted-foreground">押金多退（退回余额）</span>
                         <span className="tabular text-body font-medium text-info">
-                          +¥{(preview.balanceRefundCents / 100).toFixed(2)}
+                          +¥{formatCents(preview.balanceRefundCents)}
                         </span>
                       </div>
                     )}
@@ -843,7 +845,7 @@ export function CheckOutDialog({
                         )}
                       >
                         {preview.payableCents > 0
-                          ? `¥${(preview.payableCents / 100).toFixed(2)}`
+                          ? `¥${formatCents(preview.payableCents)}`
                           : "已结清"}
                       </span>
                     </div>
@@ -926,7 +928,7 @@ function CatalogOptionList({
               </span>
             </span>
             <span className="tabular shrink-0 text-caption text-muted-foreground">
-              ¥{(opt.unitPriceCents / 100).toFixed(2)} ＋
+              ¥{formatCents(opt.unitPriceCents)} ＋
             </span>
           </button>
         );
@@ -953,7 +955,3 @@ function formatDateTime(iso: string) {
   });
 }
 
-function toLocalInput(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}

@@ -5,6 +5,7 @@ import { AlertTriangle, Check, Pencil, Plus, Power, RefreshCw, X } from "lucide-
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -326,11 +327,11 @@ function StaffFormDialog({
           </div>
           <div>
             <Label htmlFor="staff-hire-date">入职日期（选填）</Label>
-            <Input
+            <DatePicker
               id="staff-hire-date"
-              type="date"
               value={hireDate}
-              onChange={(event) => setHireDate(event.target.value)}
+              onChange={setHireDate}
+              clearable
             />
           </div>
           <div>

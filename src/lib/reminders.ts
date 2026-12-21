@@ -6,6 +6,8 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import { getLevelByKey, resolveLevels } from "@/lib/member-level";
+import { dateKey, dayStart } from "@/lib/date";
+import { formatCents } from "@/lib/format";
 import type { Tx } from "@/lib/ledger";
 
 export type ScanRemindersResult = {
@@ -16,16 +18,10 @@ export type ScanRemindersResult = {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-function startOfDay(d: Date): Date {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  return x;
-}
-
 // 目标日期相对基准日期相差的整天数（目标在未来为正）
 function dayDiff(base: Date, target: Date): number {
   return Math.round(
-    (startOfDay(target).getTime() - startOfDay(base).getTime()) / DAY_MS
+    (dayStart(target).getTime() - dayStart(base).getTime()) / DAY_MS
   );
 }
 
@@ -133,14 +129,14 @@ export async function scanReminders(
     for (const v of vaccines) {
       if (!v.nextDueDate) continue;
       if (!withinDays(v.nextDueDate, now, 0, 7)) continue;
-      const due = startOfDay(v.nextDueDate);
+      const due = dayStart(v.nextDueDate);
       const ok = await createIfAbsent(tx, {
         refKey: `VACCINE:${v.id}`,
         type: "VACCINE",
         memberId: v.pet.memberId,
         petId: v.petId,
         title: `${v.pet.name} 疫苗到期：${v.name}`,
-        detail: `应于 ${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, "0")}-${String(due.getDate()).padStart(2, "0")} 前完成接种`,
+        detail: `应于 ${dateKey(due)} 前完成接种`,
         dueAt: due,
       });
       if (ok) created++;
@@ -153,7 +149,7 @@ export async function scanReminders(
     });
     for (const b of boardings) {
       if (!withinDays(b.expectedCheckOutAt, now, 0, 1)) continue;
-      const due = startOfDay(b.expectedCheckOutAt);
+      const due = dayStart(b.expectedCheckOutAt);
       const days = dayDiff(now, due);
       const ok = await createIfAbsent(tx, {
         refKey: `BOARDING_EXPIRY:${b.id}`,
@@ -161,7 +157,7 @@ export async function scanReminders(
         memberId: b.memberId,
         petId: b.petId,
         title: `${b.pet.name} 寄养即将到期`,
-        detail: `预计离店 ${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, "0")}-${String(due.getDate()).padStart(2, "0")}${days === 0 ? "（今天）" : "（明天）"}`,
+        detail: `预计离店 ${dateKey(due)}${days === 0 ? "（今天）" : "（明天）"}`,
         dueAt: due,
       });
       if (ok) created++;
@@ -208,18 +204,18 @@ export async function scanReminders(
     for (const m of expiringMembers) {
       if (!m.memberExpiresAt) continue;
       if (!withinDays(m.memberExpiresAt, now, 0, reminderDays)) continue;
-      const due = startOfDay(m.memberExpiresAt);
+      const due = dayStart(m.memberExpiresAt);
       const level = getLevelByKey(m.memberLevel, levels);
       const days = dayDiff(now, due);
       const renewCents = settings?.renewRequireLevelThreshold
         ? level.renewThreshold
         : level.rechargeThreshold;
       const ok = await createIfAbsent(tx, {
-        refKey: `MEMBER_EXPIRY:${m.id}:${due.getFullYear()}${String(due.getMonth() + 1).padStart(2, "0")}${String(due.getDate()).padStart(2, "0")}`,
+        refKey: `MEMBER_EXPIRY:${m.id}:${dateKey(due).replaceAll("-", "")}`,
         type: "MEMBER_EXPIRY",
         memberId: m.id,
         title: `会员即将到期：${m.name}（${level.label}）`,
-        detail: `到期日 ${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, "0")}-${String(due.getDate()).padStart(2, "0")} · 当前余额 ¥${Number(m.balance).toFixed(2)} · 本次充值 ¥${(renewCents / 100).toFixed(2)} 可保级/开通${level.label}${days === 0 ? " · 今天到期" : ` · 还有 ${days} 天`}`,
+        detail: `到期日 ${dateKey(due)} · 当前余额 ¥${Number(m.balance).toFixed(2)} · 本次充值 ¥${formatCents(renewCents)} 可保级/开通${level.label}${days === 0 ? " · 今天到期" : ` · 还有 ${days} 天`}`,
         dueAt: due,
       });
       if (ok) created++;

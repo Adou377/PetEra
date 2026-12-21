@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { Check, Plus, Trash2, X } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
 import { PromptDialog } from "@/components/ui/prompt-dialog";
+import { FormActions } from "@/components/ui/form-actions";
 import { toast } from "sonner";
 import {
   createProduct,
@@ -418,16 +419,14 @@ function ProductForm({
           />
         </div>
 
-        <div className="flex justify-end gap-2 pt-1">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            <X className="h-4 w-4" />
-            取消
-          </Button>
-          <Button onClick={submit} disabled={pending}>
-            <Check className="h-4 w-4" />
-            {pending ? "创建中…" : "创建商品"}
-          </Button>
-        </div>
+        <FormActions
+          className="pt-1"
+          onCancel={() => onOpenChange(false)}
+          onSubmit={submit}
+          pending={pending}
+          submitLabel="创建商品"
+          pendingLabel="创建中…"
+        />
       </div>
 
       <PromptDialog

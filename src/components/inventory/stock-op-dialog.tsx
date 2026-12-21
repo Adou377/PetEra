@@ -1,13 +1,13 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Check, X } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
+import { FormActions } from "@/components/ui/form-actions";
 import { toast } from "sonner";
 import {
   recordStockIn,
@@ -141,37 +141,32 @@ export function StockOpDialog({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <Label>生产日期</Label>
-                  <Input
-                    type="date"
+                  <DatePicker
                     value={productionDate}
-                    onChange={(e) => setProductionDate(e.target.value)}
+                    onChange={setProductionDate}
+                    aria-label="生产日期"
                   />
                 </div>
                 <div>
                   <Label>效期</Label>
-                  <Input
-                    type="date"
+                  <DatePicker
                     value={expiryDate}
-                    onChange={(e) => setExpiryDate(e.target.value)}
+                    onChange={setExpiryDate}
+                    aria-label="效期"
                   />
                 </div>
               </div>
             </>
           )}
-          <div className="flex justify-end gap-2 pt-1">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
-              <X className="h-4 w-4" />
-              取消
-            </Button>
-            <Button
-              onClick={submit}
-              disabled={pending}
-              variant={kind === "wastage" ? "destructive" : "default"}
-            >
-              <Check className="h-4 w-4" />
-              {pending ? "处理中…" : `确认${meta.title}`}
-            </Button>
-          </div>
+          <FormActions
+            className="pt-1"
+            onCancel={() => onOpenChange(false)}
+            onSubmit={submit}
+            pending={pending}
+            submitVariant={kind === "wastage" ? "destructive" : "default"}
+            submitLabel={`确认${meta.title}`}
+            pendingLabel="处理中…"
+          />
         </div>
       </DialogContent>
     </Dialog>
@@ -228,16 +223,14 @@ export function ThresholdDialog({
               className="tabular"
             />
           </div>
-          <div className="flex justify-end gap-2 pt-1">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
-              <X className="h-4 w-4" />
-              取消
-            </Button>
-            <Button onClick={submit} disabled={pending}>
-              <Check className="h-4 w-4" />
-              {pending ? "保存中…" : "保存"}
-            </Button>
-          </div>
+          <FormActions
+            className="pt-1"
+            onCancel={() => onOpenChange(false)}
+            onSubmit={submit}
+            pending={pending}
+            submitLabel="保存"
+            pendingLabel="保存中…"
+          />
         </div>
       </DialogContent>
     </Dialog>

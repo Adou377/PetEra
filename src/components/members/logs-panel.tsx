@@ -11,6 +11,7 @@ import {
 } from "@/components/layout/list-page";
 import type { MemberDetail } from "./member-detail-sheet";
 import { cn } from "@/lib/utils";
+import { formatCents } from "@/lib/format";
 
 // 会员详情内的流水为全量加载后的客户端分页
 
@@ -59,8 +60,8 @@ function BalanceLogList({ member }: { member: MemberDetail }) {
                     {balanceTypeLabel[log.type] ?? log.type}
                   </div>
                   <div className="text-caption text-muted-foreground">
-                    {log.giftAmount !== 0 && `赠送金 ${log.giftAmount > 0 ? "+" : "-"}¥${(Math.abs(log.giftAmount) / 100).toFixed(2)} · `}
-                    余额 ¥{(log.balanceAfter / 100).toFixed(2)}
+                    {log.giftAmount !== 0 && `赠送金 ${log.giftAmount > 0 ? "+" : "-"}¥${formatCents(Math.abs(log.giftAmount))} · `}
+                    余额 ¥{formatCents(log.balanceAfter)}
                     {log.remark ? ` · ${log.remark}` : ""}
                     {` · ${new Date(log.createdAt).toLocaleDateString("zh-CN")}`}
                   </div>
@@ -71,7 +72,7 @@ function BalanceLogList({ member }: { member: MemberDetail }) {
                     positive ? "text-success" : "text-destructive"
                   )}
                 >
-                  {positive ? "+" : "-"}¥{(Math.abs(log.amount) / 100).toFixed(2)}
+                  {positive ? "+" : "-"}¥{formatCents(Math.abs(log.amount))}
                 </div>
               </div>
             );

@@ -15,6 +15,7 @@ import { ReceiptDialog } from "@/components/orders/receipt-dialog";
 import type { OrderReceipt } from "@/lib/contract/orders";
 import { springSuccess } from "@/lib/design/motion";
 import { cn } from "@/lib/utils";
+import { formatCents } from "@/lib/format";
 
 type PayMethod = "WECHAT" | "ALIPAY" | "CASH" | "BALANCE";
 
@@ -114,7 +115,7 @@ export function Settlement() {
     if (r.ok) {
       setCoupon(r);
       setCouponText(code);
-      toast.success(`券「${r.name}」可用，抵扣 ¥${(r.benefitCents / 100).toFixed(2)}`);
+      toast.success(`券「${r.name}」可用，抵扣 ¥${formatCents(r.benefitCents)}`);
     } else {
       setCoupon(null);
       toast.error(r.error);
@@ -207,7 +208,7 @@ export function Settlement() {
             transition={springSuccess}
             className="tabular text-title font-semibold text-primary"
           >
-            ¥{(settled / 100).toFixed(2)}
+            ¥{formatCents(settled)}
           </motion.span>
         </div>
       </div>
@@ -284,7 +285,7 @@ export function Settlement() {
             <div className="tabular flex min-w-0 flex-col items-end gap-0.5 text-right text-caption text-muted-foreground">
               {payments.map((p) => (
                 <span key={p.method} className="whitespace-nowrap">
-                  {METHODS.find((m) => m.key === p.method)?.label ?? ""} ¥{(p.cents / 100).toFixed(2)}
+                  {METHODS.find((m) => m.key === p.method)?.label ?? ""} ¥{formatCents(p.cents)}
                 </span>
               ))}
             </div>
@@ -304,7 +305,7 @@ export function Settlement() {
             <div className="flex items-center justify-between text-caption">
               <span className="text-muted-foreground">已分配</span>
               <span className={cn("tabular", paid === settled ? "text-success" : "text-muted-foreground")}>
-                ¥{(paid / 100).toFixed(2)} / ¥{(settled / 100).toFixed(2)}
+                ¥{formatCents(paid)} / ¥{formatCents(settled)}
               </span>
             </div>
             <Button
@@ -347,7 +348,7 @@ export function Settlement() {
           ) : (
             <>
               <Check className="h-4 w-4" />
-              结算收银 ¥{(settled / 100).toFixed(2)}
+              结算收银 ¥{formatCents(settled)}
             </>
           )}
         </motion.button>
@@ -381,7 +382,7 @@ function Row({ label, value, accent }: { label: string; value: number; accent?: 
       <span className="text-muted-foreground">{label}</span>
       <span className={cn("tabular", accent)}>
         {value >= 0 ? "¥" : "-¥"}
-        {Math.abs(value / 100).toFixed(2)}
+        {formatCents(Math.abs(value))}
       </span>
     </div>
   );
@@ -409,7 +410,7 @@ function WaiveEditor({
   if (prevWaive !== waiveCents) {
     setPrevWaive(waiveCents);
     if (!focused) {
-      setText(waiveCents > 0 ? (waiveCents / 100).toFixed(2) : "");
+      setText(waiveCents > 0 ? formatCents(waiveCents) : "");
     }
   }
 
@@ -460,7 +461,7 @@ function WaiveEditor({
             }}
             onBlur={() => {
               setFocused(false);
-              setText(waiveCents > 0 ? (waiveCents / 100).toFixed(2) : "");
+              setText(waiveCents > 0 ? formatCents(waiveCents) : "");
             }}
             className="tabular h-7 w-20 rounded-md border border-border/60 bg-card px-2 text-right text-caption outline-none focus:border-primary/50"
           />
@@ -563,7 +564,7 @@ function PaymentInput({
   maxCents: number;
   onCentsChange: (cents: number) => void;
 }) {
-  const [text, setText] = useState(cents > 0 ? (cents / 100).toFixed(2) : "");
+  const [text, setText] = useState(cents > 0 ? formatCents(cents) : "");
   const [prevCents, setPrevCents] = useState(cents);
   const [focused, setFocused] = useState(false);
 
@@ -574,7 +575,7 @@ function PaymentInput({
   if (prevCents !== cents) {
     setPrevCents(cents);
     if (!focused) {
-      setText(cents > 0 ? (cents / 100).toFixed(2) : "");
+      setText(cents > 0 ? formatCents(cents) : "");
     }
   }
 
@@ -584,7 +585,7 @@ function PaymentInput({
     const rawCents = Number.isNaN(yuan) ? 0 : Math.round(yuan * 100);
     // 支付金额不得超过当前应收，超出时收敛为应收金额
     const c = Math.min(rawCents, maxCents);
-    setText(c !== rawCents ? (c / 100).toFixed(2) : cleaned);
+    setText(c !== rawCents ? formatCents(c) : cleaned);
     onCentsChange(c);
   };
 
@@ -602,7 +603,7 @@ function PaymentInput({
         setFocused(false);
         const yuan = parseFloat(text);
         const c = Number.isNaN(yuan) ? 0 : Math.round(yuan * 100);
-        setText(c > 0 ? (c / 100).toFixed(2) : "");
+        setText(c > 0 ? formatCents(c) : "");
       }}
       className="tabular h-8 w-full flex-1 rounded-md border border-border/60 bg-card px-2 text-right text-body outline-none focus:border-primary/50"
     />

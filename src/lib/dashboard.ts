@@ -2,6 +2,13 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import { getLevelByKey, resolveLevels } from "@/lib/member-level";
+import {
+  MAX_CUSTOM_DAYS,
+  dateKey,
+  dayStart,
+  parseLocalDate as parseDateLabel,
+  parseMonthLabel,
+} from "@/lib/date";
 import type {
   CommissionSummary,
   DashboardData,
@@ -24,27 +31,11 @@ import type {
 // 经营数据看板聚合（设计文档 §3.8）
 // 全部在 JS 侧聚合（Decimal → Number），金额输出为元（number）
 
-// 自然日 0 点
-function dayStart(d: Date): Date {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  return x;
-}
-
-// 本地自然日键（yyyy-MM-dd），避免 toISOString 的 UTC 日期偏移导致跨日错位
-function dateKey(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
 // ============ 时间范围解析（自然周期：本月/上月/本季度/本年/指定月份/自定义） ============
-
-// 自定义区间最长跨度（自然日）
-const MAX_CUSTOM_DAYS = 366;
 
 function isRangePreset(value: unknown): value is DashboardRangePreset {
   return (
@@ -55,30 +46,6 @@ function isRangePreset(value: unknown): value is DashboardRangePreset {
     value === "month" ||
     value === "custom"
   );
-}
-
-// 解析 yyyy-MM-dd 为本地自然日 0 点；非法日期返回 null
-function parseDateLabel(value: string | undefined): Date | null {
-  if (!value) return null;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!m) return null;
-  const y = Number(m[1]);
-  const mo = Number(m[2]) - 1;
-  const d = Number(m[3]);
-  const date = new Date(y, mo, d);
-  if (date.getFullYear() !== y || date.getMonth() !== mo || date.getDate() !== d) return null;
-  return date;
-}
-
-// 解析 yyyy-MM；非法月份返回 null
-function parseMonthLabel(value: string | undefined): { y: number; m0: number } | null {
-  if (!value) return null;
-  const m = /^(\d{4})-(\d{2})$/.exec(value);
-  if (!m) return null;
-  const y = Number(m[1]);
-  const m0 = Number(m[2]) - 1;
-  if (m0 < 0 || m0 > 11) return null;
-  return { y, m0 };
 }
 
 // 自然月信息：start 含、end 不含（次月 1 日 0 点）、lastDay 为当月最后一天

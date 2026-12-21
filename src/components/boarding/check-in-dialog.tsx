@@ -1,15 +1,21 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { X, CalendarClock } from "lucide-react";
+import { CalendarClock } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
-import { SearchSelect } from "@/components/ui/search-select";
-import { DateField } from "@/components/ui/date-field";
+import {
+  SearchSelect,
+  SearchSelectOption,
+  SearchSelectValue,
+} from "@/components/ui/search-select";
+import { DatePicker } from "@/components/ui/date-picker";
+import { FormActions } from "@/components/ui/form-actions";
+import { toLocalDateTimeInput } from "@/lib/date";
+import { formatCents } from "@/lib/format";
 import { toast } from "sonner";
 import {
   checkInBoarding,
@@ -68,9 +74,9 @@ function CheckInForm({
     const d = new Date();
     d.setDate(d.getDate() + 3);
     d.setHours(18, 0, 0, 0);
-    return toLocalInput(d);
+    return toLocalDateTimeInput(d);
   });
-  const [checkInAt, setCheckInAt] = useState(() => toLocalInput(new Date()));
+  const [checkInAt, setCheckInAt] = useState(() => toLocalDateTimeInput(new Date()));
   const [feedingNotes, setFeedingNotes] = useState("");
   const [emergencyContact, setEmergencyContact] = useState("");
   const [pending, startTransition] = useTransition();
@@ -79,7 +85,7 @@ function CheckInForm({
     getCheckInFormData().then((d) => {
       setFormData(d);
       if (!depositLoaded) {
-        setDeposit((d.defaultDepositCents / 100).toFixed(2));
+        setDeposit(formatCents(d.defaultDepositCents));
         setDepositLoaded(true);
       }
     }).catch(() => setFormData(null));
@@ -103,7 +109,7 @@ function CheckInForm({
       // 无宠物数据时允许手动搜索补充，这里仅保留 id 供提交
     }
     if (appt.cageId) setCageId(appt.cageId);
-    if (appt.startAt) setCheckInAt(toLocalInput(new Date(appt.startAt)));
+    if (appt.startAt) setCheckInAt(toLocalDateTimeInput(new Date(appt.startAt)));
     if (appt.note) setFeedingNotes(appt.note);
   };
 
@@ -177,27 +183,14 @@ function CheckInForm({
             placeholder="搜索会员"
             selectedClassName="rounded-lg bg-secondary/60 px-3 py-2"
             renderOption={(m) => (
-              <>
-                <div>
-                  <div className="text-body">{m.name}</div>
-                  <div className="text-caption text-muted-foreground">{m.phone}</div>
-                </div>
-                {m.pets.length > 0 && (
-                  <span className="text-caption text-muted-foreground">
-                    {m.pets.length} 只宠物
-                  </span>
-                )}
-              </>
+              <SearchSelectOption
+                title={m.name}
+                description={m.phone}
+                meta={m.pets.length > 0 ? `${m.pets.length} 只宠物` : undefined}
+              />
             )}
             renderValue={(m) => (
-              <div className="flex items-center gap-2">
-                <span className="text-body font-medium">{m.name}</span>
-                {m.phone && (
-                  <span className="text-caption text-muted-foreground">
-                    {m.phone}
-                  </span>
-                )}
-              </div>
+              <SearchSelectValue title={m.name} description={m.phone} />
             )}
           />
 
@@ -252,7 +245,7 @@ function CheckInForm({
         {/* 时间（独占一行，避免 datetime-local 在窄列中被截断） */}
         <div>
           <Label>入住时间</Label>
-          <DateField
+          <DatePicker
             type="datetime-local"
             value={checkInAt}
             onChange={setCheckInAt}
@@ -261,7 +254,7 @@ function CheckInForm({
         </div>
         <div>
           <Label>预计离店</Label>
-          <DateField
+          <DatePicker
             type="datetime-local"
             value={expectedCheckOutAt}
             onChange={setExpectedCheckOutAt}
@@ -319,22 +312,15 @@ function CheckInForm({
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            <X className="h-4 w-4" />
-            取消
-          </Button>
-          <Button onClick={handleSubmit} disabled={pending}>
-            <CalendarClock className="h-4 w-4" />
-            {pending ? "登记中…" : "确认入住"}
-          </Button>
-        </div>
+        <FormActions
+          onCancel={() => onOpenChange(false)}
+          onSubmit={handleSubmit}
+          pending={pending}
+          submitIcon={<CalendarClock className="h-4 w-4" />}
+          submitLabel="确认入住"
+          pendingLabel="登记中…"
+        />
       </div>
     </>
   );
-}
-
-function toLocalInput(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useTransition } from "react";
-import { Check, Plus, Dog, SprayCan, Wrench, X } from "lucide-react";
+import { Plus, Dog, SprayCan, Wrench } from "lucide-react";
 import { motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { StatCard } from "@/components/ui/stat-card";
+import { FormActions } from "@/components/ui/form-actions";
 import { toast } from "sonner";
 import { springDefault } from "@/lib/design/motion";
 import { cn } from "@/lib/utils";
@@ -68,11 +70,11 @@ export function CageBoard({
     <div className="space-y-5">
       {/* 概览卡 */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
-        <StatCard label="总笼位" value={String(summary.totalCages)} tone="default" />
-        <StatCard label="空闲" value={String(summary.freeCages)} tone="success" />
-        <StatCard label="占用" value={String(summary.occupiedCages)} tone="info" />
-        <StatCard label="清洁中" value={String(summary.cleaningCages)} tone="warning" />
-        <StatCard label="在住宠物" value={`${summary.currentCheckedIn} 只`} tone="primary" />
+        <StatCard size="sm" label="总笼位" value={String(summary.totalCages)} tone="default" />
+        <StatCard size="sm" label="空闲" value={String(summary.freeCages)} tone="success" />
+        <StatCard size="sm" label="占用" value={String(summary.occupiedCages)} tone="info" />
+        <StatCard size="sm" label="清洁中" value={String(summary.cleaningCages)} tone="warning" />
+        <StatCard size="sm" label="在住宠物" value={`${summary.currentCheckedIn} 只`} tone="primary" />
       </div>
 
       {/* 分组笼位网格 */}
@@ -117,30 +119,6 @@ export function CageBoard({
           </Button>
         </div>
       )}
-    </div>
-  );
-}
-
-function StatCard({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: string;
-  tone: "default" | "success" | "info" | "warning" | "primary";
-}) {
-  const toneCls = {
-    default: "text-foreground",
-    success: "text-success",
-    info: "text-info",
-    warning: "text-warning",
-    primary: "text-primary",
-  }[tone];
-  return (
-    <div className="rounded-2xl border border-border/60 bg-card p-4 shadow-card">
-      <div className="text-caption text-muted-foreground">{label}</div>
-      <div className={cn("tabular mt-1 text-title font-semibold", toneCls)}>{value}</div>
     </div>
   );
 }
@@ -314,16 +292,13 @@ function CageForm({
             ))}
           </div>
         </div>
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            <X className="h-4 w-4" />
-            取消
-          </Button>
-          <Button onClick={handleSubmit} disabled={pending}>
-            <Check className="h-4 w-4" />
-            {pending ? "创建中…" : "创建笼位"}
-          </Button>
-        </div>
+        <FormActions
+          onCancel={() => onOpenChange(false)}
+          onSubmit={handleSubmit}
+          pending={pending}
+          submitLabel="创建笼位"
+          pendingLabel="创建中…"
+        />
       </div>
     </>
   );

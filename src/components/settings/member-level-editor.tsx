@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useUnsavedGuard } from "@/components/settings/unsaved-guard";
 import type { MemberLevelConfig } from "@/lib/member-level";
+import { centsToYuanInput, formatYuanText } from "@/lib/format";
 
 // 等级编辑草稿：金额用「元」字符串，便于表单输入；保存时统一转「分」
 export type LevelDraft = {
@@ -61,17 +62,6 @@ function createLevelKey(existing: Set<string>): string {
       .slice(2, 6)}`.toUpperCase();
   } while (existing.has(key));
   return key;
-}
-
-function formatYuan(raw: string): string {
-  const value = Number(raw);
-  if (!Number.isFinite(value)) return "—";
-  return `¥${value.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
-}
-
-// 「分」转回输入框用的「元」字符串，避免浮点尾差
-function centsToYuanInput(cents: number): string {
-  return String(Number((cents / 100).toFixed(2)));
 }
 
 // 统一短形式：0.95 →「9.5 折」，1 →「无折扣」，避免长小数把列撑破
@@ -179,7 +169,7 @@ export function validateLevelCommit(
           ? editedKey
           : current.level.key,
         field: "recharge",
-        message: `充值门槛需唯一且按数值递增：「${previousLabel}」与「${currentLabel}」都是 ${formatYuan(
+        message: `充值门槛需唯一且按数值递增：「${previousLabel}」与「${currentLabel}」都是 ${formatYuanText(
           String(current.cents / 100)
         )}`,
       };
@@ -202,7 +192,7 @@ export function validateLevelCommit(
       field: "recharge",
       message: `基础等级「${baseLabel}」必须是最低门槛，当前最低的是「${
         lowest.level.label.trim() || "未命名等级"
-      }」（${formatYuan(String(lowest.cents / 100))}）`,
+      }」（${formatYuanText(String(lowest.cents / 100))}）`,
     };
   }
 
@@ -642,10 +632,10 @@ export function MemberLevelsEditor({
                       </div>
                     </td>
                     <td className="whitespace-nowrap px-2 py-2.5 text-right tabular">
-                      {formatYuan(level.rechargeYuan)}
+                      {formatYuanText(level.rechargeYuan)}
                     </td>
                     <td className="whitespace-nowrap px-2 py-2.5 text-right tabular">
-                      {formatYuan(level.renewYuan)}
+                      {formatYuanText(level.renewYuan)}
                     </td>
                     <td className="whitespace-nowrap px-1.5 py-2.5 text-right tabular">
                       {formatDiscount(level.serviceDiscount)}
@@ -891,8 +881,8 @@ export function MemberLevelsEditor({
                 </div>
               </div>
               <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-caption text-muted-foreground">
-                <span className="whitespace-nowrap">充值 {formatYuan(level.rechargeYuan)}</span>
-                <span className="whitespace-nowrap">保级 {formatYuan(level.renewYuan)}</span>
+                <span className="whitespace-nowrap">充值 {formatYuanText(level.rechargeYuan)}</span>
+                <span className="whitespace-nowrap">保级 {formatYuanText(level.renewYuan)}</span>
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5 text-caption">
                 <span className="whitespace-nowrap rounded bg-secondary px-1.5 py-0.5">

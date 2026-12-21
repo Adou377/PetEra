@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { DateField } from "@/components/ui/date-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Button } from "@/components/ui/button";
 
 export function ConvertMemberDialog({
@@ -123,7 +123,7 @@ export function ConvertMemberDialog({
             </div>
             <div>
               <Label htmlFor="cm-birthday">生日</Label>
-              <DateField id="cm-birthday" name="birthday" clearable />
+              <DatePicker id="cm-birthday" name="birthday" clearable />
             </div>
           </div>
           <div>

@@ -1,12 +1,11 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Check, X } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
+import { FormActions } from "@/components/ui/form-actions";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
@@ -221,16 +220,13 @@ function ServiceForm({
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            <X className="h-4 w-4" />
-            取消
-          </Button>
-          <Button onClick={handleSubmit} disabled={pending}>
-            <Check className="h-4 w-4" />
-            {pending ? "保存中…" : service ? "保存" : "创建服务"}
-          </Button>
-        </div>
+        <FormActions
+          onCancel={() => onOpenChange(false)}
+          onSubmit={handleSubmit}
+          pending={pending}
+          submitLabel={service ? "保存" : "创建服务"}
+          pendingLabel="保存中…"
+        />
       </div>
     </>
   );

@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { Check, Plus, X, Scissors, Boxes } from "lucide-react";
+import { Plus, X, Scissors, Boxes } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
+import { FormActions } from "@/components/ui/form-actions";
 import { toast } from "sonner";
 import {
   createPackageType,
@@ -279,16 +280,13 @@ function PackageForm({
           )}
         </div>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            <X className="h-4 w-4" />
-            取消
-          </Button>
-          <Button onClick={handleSubmit} disabled={pending}>
-            <Check className="h-4 w-4" />
-            {pending ? "创建中…" : "创建套餐"}
-          </Button>
-        </div>
+        <FormActions
+          onCancel={() => onOpenChange(false)}
+          onSubmit={handleSubmit}
+          pending={pending}
+          submitLabel="创建套餐"
+          pendingLabel="创建中…"
+        />
       </div>
     </>
   );

@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import dynamic from "next/dynamic";
 import {
   TrendingUp,
@@ -14,20 +13,18 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getDashboardDataAction } from "@/app/(app)/dashboard/actions";
-import type { DashboardRangeInput, DashboardRangePreset } from "@/app/(app)/dashboard/actions";
+import type { DashboardRangePreset } from "@/app/(app)/dashboard/actions";
 import { useBackend } from "@/lib/ipc/use-backend";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DateField } from "@/components/ui/date-field";
+import { StatCard } from "@/components/ui/stat-card";
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import { cn } from "@/lib/utils";
+import { formatPeriodSummary } from "@/lib/date";
+import { formatYuan } from "@/lib/format";
 import { WeeklyReportCard } from "./weekly-report-card";
 
 // 图表组件非首屏懒加载（拆出首屏主 chunk）
-const StatCard = dynamic(() => import("./charts").then((m) => m.StatCard), {
-  ssr: false,
-  loading: () => <Skeleton className="h-24 w-full" />,
-});
 const LineChart = dynamic(() => import("./charts").then((m) => m.LineChart), {
   ssr: false,
   loading: () => <Skeleton className="h-[190px] w-full" />,
@@ -47,52 +44,11 @@ const RANGE_OPTIONS: { value: DashboardRangePreset; label: string }[] = [
   { value: "custom", label: "自定义" },
 ];
 
-const MAX_CUSTOM_DAYS = 366;
-
 const TREND_UNIT_LABELS: Record<"day" | "week" | "month", string> = {
   day: "按日",
   week: "按周",
   month: "按月",
 };
-
-function fmtDate(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-function currentMonthLabel(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
-// 自定义区间默认值：本月 1 日至今天
-function defaultCustomRange(): { start: string; end: string } {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), 1);
-  return { start: fmtDate(start), end: fmtDate(now) };
-}
-
-function parseDateLabel(value: string): Date | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!m) return null;
-  const y = Number(m[1]);
-  const mo = Number(m[2]) - 1;
-  const d = Number(m[3]);
-  const date = new Date(y, mo, d);
-  if (date.getFullYear() !== y || date.getMonth() !== mo || date.getDate() !== d) return null;
-  return date;
-}
-
-function customRangeError(start: string, end: string): string | null {
-  if (!start || !end) return "请选择完整的开始和结束日期";
-  const s = parseDateLabel(start);
-  const e = parseDateLabel(end);
-  if (!s || !e) return "日期格式不正确";
-  if (s.getTime() > e.getTime()) return "开始日期不能晚于结束日期";
-  const days = Math.round((e.getTime() - s.getTime()) / 86400000) + 1;
-  if (days > MAX_CUSTOM_DAYS) return `自定义区间最长支持 ${MAX_CUSTOM_DAYS} 天`;
-  return null;
-}
 
 function Section({
   title,
@@ -126,113 +82,39 @@ function Section({
 }
 
 export function DashboardPage() {
-  const [preset, setPreset] = useState<DashboardRangePreset>("thisMonth");
-  const [month, setMonth] = useState(currentMonthLabel);
-  const [custom, setCustom] = useState(defaultCustomRange);
-  const [activeRange, setActiveRange] = useState<DashboardRangeInput>({ preset: "thisMonth" });
+  const {
+    preset,
+    month,
+    custom,
+    customError,
+    range: activeRange,
+    handlePresetChange,
+    updateMonth,
+    updateCustom,
+  } = useDateRange<DashboardRangePreset>({ initialPreset: "thisMonth" });
   const { data, loading, error, reload } = useBackend(
     () => getDashboardDataAction(activeRange),
     [activeRange]
   );
 
-  const customError = preset === "custom" ? customRangeError(custom.start, custom.end) : null;
-
-  const handlePresetChange = (value: DashboardRangePreset) => {
-    setPreset(value);
-    if (value === "month") {
-      setActiveRange({ preset: "month", month });
-    } else if (value === "custom") {
-      if (customRangeError(custom.start, custom.end)) {
-        const next = defaultCustomRange();
-        setCustom(next);
-        setActiveRange({ preset: "custom", start: next.start, end: next.end });
-      } else {
-        setActiveRange({ preset: "custom", start: custom.start, end: custom.end });
-      }
-    } else {
-      setActiveRange({ preset: value });
-    }
-  };
-
-  const updateMonth = (value: string) => {
-    setMonth(value);
-    if (value) setActiveRange({ preset: "month", month: value });
-  };
-
-  const updateCustom = (next: { start: string; end: string }) => {
-    setCustom(next);
-    if (!customRangeError(next.start, next.end)) {
-      setActiveRange({ preset: "custom", start: next.start, end: next.end });
-    }
-  };
-
   return (
     <div className="space-y-6">
       {/* 页头：tabs + 日期控件（左）/ 统计周期（右）同一行，切换周期不跳动 */}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 items-center gap-3">
-          <Tabs
-            value={preset}
-            onValueChange={(v) => handlePresetChange(v as DashboardRangePreset)}
-          >
-            <TabsList>
-              {RANGE_OPTIONS.map((o) => (
-                <TabsTrigger key={o.value} value={o.value}>
-                  {o.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-          {preset === "month" && (
-            <div className="flex shrink-0 items-center gap-2">
-              <span className="text-caption text-muted-foreground">查看月份</span>
-              <DateField
-                type="month"
-                size="sm"
-                value={month}
-                onChange={updateMonth}
-                aria-label="选择月份"
-                className="w-[150px]"
-              />
-            </div>
-          )}
-          {preset === "custom" && (
-            <div className="flex shrink-0 items-center gap-2">
-              <DateField
-                type="date"
-                size="sm"
-                value={custom.start}
-                onChange={(v) => updateCustom({ ...custom, start: v })}
-                aria-label="开始日期"
-                className="w-[150px]"
-              />
-              <span className="text-caption text-muted-foreground">至</span>
-              <DateField
-                type="date"
-                size="sm"
-                value={custom.end}
-                onChange={(v) => updateCustom({ ...custom, end: v })}
-                aria-label="结束日期"
-                className="w-[150px]"
-              />
-            </div>
-          )}
-        </div>
-        <p
-          className={cn(
-            "shrink-0 whitespace-nowrap text-right text-caption",
-            customError ? "text-destructive" : "text-muted-foreground"
-          )}
-          title={customError ?? undefined}
-        >
-          {customError ??
-            (data
-              ? `统计周期：${data.range.periodLabel}（${data.range.startLabel} ~ ${data.range.endLabel}，共 ${data.range.days} 天）${
-                  loading ? " · 更新中…" : ""
-                }`
-              : "加载中…")}
-        </p>
-      </div>
+      <DateRangePicker
+        presets={RANGE_OPTIONS}
+        preset={preset}
+        onPresetChange={handlePresetChange}
+        month={month}
+        onMonthChange={updateMonth}
+        custom={custom}
+        onCustomChange={updateCustom}
+        error={customError}
+        summary={
+          data
+            ? `${formatPeriodSummary(data.range)}${loading ? " · 更新中…" : ""}`
+            : "加载中…"
+        }
+      />
 
       {error ? (
         <div className="flex flex-col items-center gap-2 py-24 text-body text-muted-foreground">
@@ -294,9 +176,9 @@ export function DashboardPage() {
               )}
             </div>
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-              <ProfitMini label="实收" value={fmtProfit(data.profit.revenue)} />
-              <ProfitMini label="商品成本" value={fmtProfit(data.profit.productCost)} />
-              <ProfitMini label="费用" value={fmtProfit(data.profit.expense)} />
+              <ProfitMini label="实收" value={formatYuan(data.profit.revenue)} />
+              <ProfitMini label="商品成本" value={formatYuan(data.profit.productCost)} />
+              <ProfitMini label="费用" value={formatYuan(data.profit.expense)} />
               <div>
                 <div className="text-caption text-muted-foreground">利润</div>
                 <div
@@ -304,10 +186,10 @@ export function DashboardPage() {
                     data.profit.profit >= 0 ? "text-success" : "text-destructive"
                   }`}
                 >
-                  ¥{fmtProfit(data.profit.profit)}
+                  ¥{formatYuan(data.profit.profit)}
                 </div>
               </div>
-              <ProfitMini label="客单价" value={fmtProfit(data.profit.avgOrderValue)} />
+              <ProfitMini label="客单价" value={formatYuan(data.profit.avgOrderValue)} />
               <ProfitMini
                 label="毛利率"
                 value={`${(data.profit.grossMargin * 100).toFixed(1)}%`}
@@ -513,6 +395,3 @@ function ProfitMini({ label, value }: { label: string; value: string }) {
   );
 }
 
-function fmtProfit(n: number): string {
-  return n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}

@@ -5,6 +5,7 @@ import { Check, Plus, PawPrint, ShieldCheck, AlertTriangle, Pencil, Trash2, X } 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useMemberDetailStore } from "@/stores/member-detail";
@@ -132,20 +133,20 @@ function RecordForm({
         </div>
         <div>
           <Label className="text-caption">{kind === "vaccine" ? "接种日期" : "驱虫日期"} *</Label>
-          <Input
-            type="date"
+          <DatePicker
             value={form.date}
-            onChange={(e) => set("date", e.target.value)}
-            className="mt-1 h-8"
+            onChange={(v) => set("date", v)}
+            className="mt-1"
+            aria-label={kind === "vaccine" ? "接种日期" : "驱虫日期"}
           />
         </div>
         <div>
           <Label className="text-caption">下次日期</Label>
-          <Input
-            type="date"
+          <DatePicker
             value={form.nextDueDate}
-            onChange={(e) => set("nextDueDate", e.target.value)}
-            className="mt-1 h-8"
+            onChange={(v) => set("nextDueDate", v)}
+            className="mt-1"
+            aria-label="下次日期"
           />
         </div>
         <div>

@@ -1,6 +1,7 @@
 // 营销模块 · 渲染进程 wrapper（P1-D）
 import { invoke } from "@/lib/ipc/client";
 import { Channel } from "@/lib/ipc/channels";
+import { createInvoke } from "@/lib/ipc/action";
 import type {
   CouponTemplateView,
   CreateCouponTemplateInput,
@@ -15,27 +16,16 @@ import type {
   PreviewCouponResult,
 } from "@/lib/contract/marketing";
 
-export type {
-  CouponTemplateView,
-  CreateCouponTemplateInput,
+export type * from "@/lib/contract/marketing";
+
+export const listCouponTemplates = createInvoke<CouponTemplateView[]>(
+  Channel.marketingListTemplates
+);
+
+export const createCouponTemplate = createInvoke<
   ActionResult,
-  IssueCouponInput,
-  IssueCouponResult,
-  ClaimCouponInput,
-  CouponView,
-  ListCouponsInput,
-  ListCouponsResult,
-  PreviewCouponInput,
-  PreviewCouponResult,
-} from "@/lib/contract/marketing";
-
-export async function listCouponTemplates(): Promise<CouponTemplateView[]> {
-  return invoke<CouponTemplateView[]>(Channel.marketingListTemplates);
-}
-
-export async function createCouponTemplate(input: CreateCouponTemplateInput): Promise<ActionResult> {
-  return invoke<ActionResult>(Channel.marketingCreateTemplate, input);
-}
+  CreateCouponTemplateInput
+>(Channel.marketingCreateTemplate);
 
 export async function toggleCouponTemplate(
   templateId: string,
@@ -44,23 +34,21 @@ export async function toggleCouponTemplate(
   return invoke<ActionResult>(Channel.marketingToggleTemplate, { templateId, status });
 }
 
-export async function issueCoupon(input: IssueCouponInput): Promise<IssueCouponResult> {
-  return invoke<IssueCouponResult>(Channel.marketingIssueCoupon, input);
-}
+export const issueCoupon = createInvoke<IssueCouponResult, IssueCouponInput>(
+  Channel.marketingIssueCoupon
+);
 
-export async function claimCoupon(input: ClaimCouponInput): Promise<ActionResult> {
-  return invoke<ActionResult>(Channel.marketingClaimCoupon, input);
-}
+export const claimCoupon = createInvoke<ActionResult, ClaimCouponInput>(
+  Channel.marketingClaimCoupon
+);
 
 export async function listCoupons(input?: ListCouponsInput): Promise<ListCouponsResult> {
   return invoke<ListCouponsResult>(Channel.marketingListCoupons, input ?? {});
 }
 
-export async function previewCoupon(
-  input: PreviewCouponInput
-): Promise<PreviewCouponResult> {
-  return invoke<PreviewCouponResult>(Channel.marketingPreviewCoupon, input);
-}
+export const previewCoupon = createInvoke<PreviewCouponResult, PreviewCouponInput>(
+  Channel.marketingPreviewCoupon
+);
 
 // 作废券（AVAILABLE → CANCELLED）
 export async function cancelCoupon(couponId: string): Promise<ActionResult> {

@@ -10,9 +10,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DateField } from "@/components/ui/date-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import { SelectField } from "@/components/ui/select-field";
 import { Pagination, usePageSize } from "@/components/ui/pagination";
+import { StatCard } from "@/components/ui/stat-card";
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import {
   DataTableBody,
   DataTableFooter,
@@ -20,10 +22,11 @@ import {
   DataTableState,
   ListPageHeader,
   ListPageShell,
-  ListPageToolbar,
 } from "@/components/layout/list-page";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { dateKey, formatPeriodSummary } from "@/lib/date";
+import { formatYuan } from "@/lib/format";
 import {
   getProfitReport,
   getProfitDaily,
@@ -36,7 +39,6 @@ import type {
   ProfitTrend,
   ExpenseView,
   ExpenseRange,
-  FinanceRangeInput,
   FinanceRangePreset,
 } from "@/app/(app)/finance/actions";
 
@@ -65,75 +67,17 @@ const GRANULARITY_LABELS: Record<ProfitTrend["granularity"], string> = {
   month: "按月",
 };
 
-const MAX_CUSTOM_DAYS = 366;
-
-function fmt(n: number): string {
-  return n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-// 本地自然日 yyyy-MM-dd（避免 toLocaleDateString 斜杠格式 / UTC 跨日偏移）
-function fmtDay(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-function fmtDate(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-function currentMonthLabel(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
-// 自定义区间默认值：本月 1 日至今天
-function defaultCustomRange(): { start: string; end: string } {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), 1);
-  return { start: fmtDate(start), end: fmtDate(now) };
-}
-
-function parseDateLabel(value: string): Date | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!m) return null;
-  const y = Number(m[1]);
-  const mo = Number(m[2]) - 1;
-  const d = Number(m[3]);
-  const date = new Date(y, mo, d);
-  if (date.getFullYear() !== y || date.getMonth() !== mo || date.getDate() !== d) return null;
-  return date;
-}
-
-function customRangeError(start: string, end: string): string | null {
-  if (!start || !end) return "请选择完整的开始和结束日期";
-  const s = parseDateLabel(start);
-  const e = parseDateLabel(end);
-  if (!s || !e) return "日期格式不正确";
-  if (s.getTime() > e.getTime()) return "开始日期不能晚于结束日期";
-  const days = Math.round((e.getTime() - s.getTime()) / 86400000) + 1;
-  if (days > MAX_CUSTOM_DAYS) return `自定义区间最长支持 ${MAX_CUSTOM_DAYS} 天`;
-  return null;
-}
-
-function ProfitCard({ label, value, note }: { label: string; value: string; note?: string }) {
-  return (
-    <div className="rounded-[20px] bg-card p-5 shadow-card">
-      <div className="text-caption text-muted-foreground">{label}</div>
-      <div className="mt-1.5 flex items-baseline gap-1">
-        <span className="tabular text-title font-semibold">¥{value}</span>
-        {note && <span className="text-caption text-muted-foreground">{note}</span>}
-      </div>
-    </div>
-  );
-}
-
 export function FinancePage() {
-  const [preset, setPreset] = useState<FinanceRangePreset>("thisMonth");
-  const [month, setMonth] = useState(currentMonthLabel);
-  const [custom, setCustom] = useState(defaultCustomRange);
-  const [activeRange, setActiveRange] = useState<FinanceRangeInput>({ preset: "thisMonth" });
+  const {
+    preset,
+    month,
+    custom,
+    customError,
+    range: activeRange,
+    handlePresetChange,
+    updateMonth,
+    updateCustom,
+  } = useDateRange<FinanceRangePreset>({ initialPreset: "thisMonth" });
   const [report, setReport] = useState<ProfitReport | null>(null);
   const [trend, setTrend] = useState<ProfitTrend | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -163,8 +107,6 @@ export function FinancePage() {
     ro.observe(chartEl);
     return () => ro.disconnect();
   }, [chartEl]);
-
-  const customError = preset === "custom" ? customRangeError(custom.start, custom.end) : null;
 
   const loadReport = useCallback(() => {
     const reqId = ++reportReqRef.current;
@@ -204,35 +146,6 @@ export function FinancePage() {
   useEffect(() => {
     loadExpenses();
   }, [loadExpenses]);
-
-  const handlePresetChange = (value: FinanceRangePreset) => {
-    setPreset(value);
-    if (value === "month") {
-      setActiveRange({ preset: "month", month });
-    } else if (value === "custom") {
-      if (customRangeError(custom.start, custom.end)) {
-        const next = defaultCustomRange();
-        setCustom(next);
-        setActiveRange({ preset: "custom", start: next.start, end: next.end });
-      } else {
-        setActiveRange({ preset: "custom", start: custom.start, end: custom.end });
-      }
-    } else {
-      setActiveRange({ preset: value });
-    }
-  };
-
-  const updateMonth = (value: string) => {
-    setMonth(value);
-    if (value) setActiveRange({ preset: "month", month: value });
-  };
-
-  const updateCustom = (next: { start: string; end: string }) => {
-    setCustom(next);
-    if (!customRangeError(next.start, next.end)) {
-      setActiveRange({ preset: "custom", start: next.start, end: next.end });
-    }
-  };
 
   const submitExpense = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -316,76 +229,31 @@ export function FinancePage() {
     <ListPageShell>
       {/* 利润汇总：固定区，不参与列表滚动 */}
       <ListPageHeader>
-        <ListPageToolbar>
-          <div className="flex min-w-0 items-center gap-3">
-            <Tabs
-              value={preset}
-              onValueChange={(v) => handlePresetChange(v as FinanceRangePreset)}
-            >
-              <TabsList>
-                {RANGE_OPTIONS.map((o) => (
-                  <TabsTrigger key={o.value} value={o.value}>
-                    {o.label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-            {preset === "month" && (
-              <div className="flex shrink-0 items-center gap-2">
-                <span className="text-caption text-muted-foreground">查看月份</span>
-                <DateField
-                  type="month"
-                  size="sm"
-                  value={month}
-                  onChange={updateMonth}
-                  aria-label="选择月份"
-                  className="w-[150px]"
-                />
-              </div>
-            )}
-            {preset === "custom" && (
-              <div className="flex shrink-0 items-center gap-2">
-                <DateField
-                  type="date"
-                  size="sm"
-                  value={custom.start}
-                  onChange={(v) => updateCustom({ ...custom, start: v })}
-                  aria-label="开始日期"
-                  className="w-[150px]"
-                />
-                <span className="text-caption text-muted-foreground">至</span>
-                <DateField
-                  type="date"
-                  size="sm"
-                  value={custom.end}
-                  onChange={(v) => updateCustom({ ...custom, end: v })}
-                  aria-label="结束日期"
-                  className="w-[150px]"
-                />
-              </div>
-            )}
-          </div>
-          <p
-            className={cn(
-              "shrink-0 whitespace-nowrap text-right text-caption",
-              customError ? "text-destructive" : "text-muted-foreground"
-            )}
-            title={customError ?? undefined}
-          >
-            {customError ??
-              (report
-                ? `统计周期：${report.range.periodLabel}（${report.range.startLabel} ~ ${report.range.endLabel}，共 ${report.range.days} 天）`
-                : "加载中…")}
-          </p>
-        </ListPageToolbar>
+        <DateRangePicker
+          presets={RANGE_OPTIONS}
+          preset={preset}
+          onPresetChange={handlePresetChange}
+          month={month}
+          onMonthChange={updateMonth}
+          custom={custom}
+          onCustomChange={updateCustom}
+          error={customError}
+          summary={report ? formatPeriodSummary(report.range) : "加载中…"}
+          className="gap-x-2 gap-y-2"
+        />
 
         {report === null ? (
           <div className="text-caption text-muted-foreground">加载中…</div>
         ) : (
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
-            <ProfitCard label="实收" value={fmt(report.revenue)} />
-            <ProfitCard label="商品成本" value={fmt(report.productCost)} note={report.costEstimated ? "含估算*" : undefined} />
-            <ProfitCard label="费用" value={fmt(report.expense)} />
+            <StatCard size="md" label="实收" value={`¥${formatYuan(report.revenue)}`} />
+            <StatCard
+              size="md"
+              label="商品成本"
+              value={`¥${formatYuan(report.productCost)}`}
+              unit={report.costEstimated ? "含估算*" : undefined}
+            />
+            <StatCard size="md" label="费用" value={`¥${formatYuan(report.expense)}`} />
             <div
               className={cn(
                 "rounded-[20px] p-5 shadow-card",
@@ -400,12 +268,21 @@ export function FinancePage() {
                   <TrendingDown className="h-4 w-4 text-destructive" />
                 )}
                 <span className={cn("tabular text-title font-semibold", report.profit >= 0 ? "text-success" : "text-destructive")}>
-                  ¥{fmt(report.profit)}
+                  ¥{formatYuan(report.profit)}
                 </span>
               </div>
             </div>
-            <ProfitCard label="客单价" value={fmt(report.avgOrderValue)} note={`${report.orderCount} 单`} />
-            <ProfitCard label="毛利率" value={`${(report.grossMargin * 100).toFixed(1)}%`} />
+            <StatCard
+              size="md"
+              label="客单价"
+              value={`¥${formatYuan(report.avgOrderValue)}`}
+              unit={`${report.orderCount} 单`}
+            />
+            <StatCard
+              size="md"
+              label="毛利率"
+              value={`${(report.grossMargin * 100).toFixed(1)}%`}
+            />
           </div>
         )}
         {report?.costEstimated && (
@@ -432,7 +309,7 @@ export function FinancePage() {
                   )}
                 >
                   {hoveredPoint
-                    ? `${hoveredPoint.label} · 利润 ¥${fmt(hoveredPoint.profit)}`
+                    ? `${hoveredPoint.label} · 利润 ¥${formatYuan(hoveredPoint.profit)}`
                     : report?.range.periodLabel}
                 </span>
               </div>
@@ -457,7 +334,7 @@ export function FinancePage() {
                             hoverIdx !== null && hoverIdx !== i && "opacity-45"
                           )}
                           style={{ height: `${h}%`, minHeight: 4 }}
-                          title={`${d.label} · 利润 ¥${fmt(d.profit)}`}
+                          title={`${d.label} · 利润 ¥${formatYuan(d.profit)}`}
                         />
                       </div>
                       {/* 标签按列居中但允许溢出到相邻空列，避免窄列把日期裁切不全 */}
@@ -502,7 +379,7 @@ export function FinancePage() {
                 </div>
                 <div>
                   <Label>发生日期</Label>
-                  <DateField
+                  <DatePicker
                     value={occurredAt}
                     onChange={setOccurredAt}
                     clearable
@@ -549,7 +426,7 @@ export function FinancePage() {
           </div>
 
           <div className="shrink-0 text-caption text-muted-foreground">
-            合计 <span className="tabular font-semibold text-foreground">¥{fmt(total)}</span>
+            合计 <span className="tabular font-semibold text-foreground">¥{formatYuan(total)}</span>
           </div>
 
           <DataTableShell>
@@ -566,10 +443,10 @@ export function FinancePage() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <Badge className="rounded-md bg-primary-soft text-primary">{e.category}</Badge>
-                          <span className="tabular text-body font-semibold">¥{fmt(e.amount)}</span>
+                          <span className="tabular text-body font-semibold">¥{formatYuan(e.amount)}</span>
                         </div>
                         <div className="flex min-w-0 flex-wrap items-center gap-x-1 text-caption text-muted-foreground">
-                          <span className="tabular shrink-0">{fmtDay(e.occurredAt)}</span>
+                          <span className="tabular shrink-0">{dateKey(new Date(e.occurredAt))}</span>
                           {e.remark && <span className="min-w-0 truncate">· {e.remark}</span>}
                           {e.staffName && <span className="shrink-0">· {e.staffName}</span>}
                         </div>

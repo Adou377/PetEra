@@ -22,6 +22,7 @@ import {
 } from "@/components/layout/list-page";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { formatCents } from "@/lib/format";
 import { Th, Td } from "@/components/ui/table";
 import { ordersToCsv, downloadCsv, nowStamp, fmtDateTime } from "@/lib/export-csv";
 import {
@@ -690,7 +691,7 @@ function RefundDialog({
       } else {
         next[it.id] = {
           quantity: String(remainingQty),
-          amount: (remainingCents / 100).toFixed(2),
+          amount: formatCents(remainingCents),
         };
       }
       return next;
@@ -722,10 +723,10 @@ function RefundDialog({
       });
       if (r.ok) {
         toast.success(
-          `已退款 ¥${(r.data.refundCents / 100).toFixed(2)}` +
+          `已退款 ¥${formatCents(r.data.refundCents)}` +
             (r.data.fullyRefunded ? "，订单已全额退款" : "") +
             (r.data.balanceRefundCents > 0
-              ? `（退回余额 ¥${(r.data.balanceRefundCents / 100).toFixed(2)}）`
+              ? `（退回余额 ¥${formatCents(r.data.balanceRefundCents)}）`
               : "")
         );
         onRefunded();
@@ -813,7 +814,7 @@ function RefundDialog({
                           </div>
                           <div>
                             <Label className="text-caption">
-                              退款金额（最多 ¥{(remainingCents / 100).toFixed(2)}）
+                              退款金额（最多 ¥{formatCents(remainingCents)}）
                             </Label>
                             <Input
                               type="number"

@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
-import { DateField } from "@/components/ui/date-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import { updateMember } from "@/app/(app)/members/actions";
 import { toast } from "sonner";
 import type { MemberDetail } from "./member-detail-sheet";
@@ -115,7 +115,7 @@ export function MemberEditForm({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="edit-birthday">生日</Label>
-          <DateField
+          <DatePicker
             id="edit-birthday"
             value={form.birthday}
             onChange={(v) => set("birthday", v)}

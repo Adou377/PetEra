@@ -1,6 +1,7 @@
 // 智能提醒模块 · 渲染进程 wrapper（通过 IPC 调用主进程 electron/backend/reminders.ts）
 import { invoke } from "@/lib/ipc/client";
 import { Channel } from "@/lib/ipc/channels";
+import { createInvoke } from "@/lib/ipc/action";
 import type {
   ReminderListInput,
   ReminderListResult,
@@ -8,15 +9,7 @@ import type {
   ReminderScanResult,
 } from "@/lib/contract/reminders";
 
-export type {
-  ReminderType,
-  ReminderStatus,
-  ReminderView,
-  ReminderListInput,
-  ReminderListResult,
-  ReminderActionResult,
-  ReminderScanResult,
-} from "@/lib/contract/reminders";
+export type * from "@/lib/contract/reminders";
 
 export async function listReminders(
   input?: ReminderListInput
@@ -32,6 +25,4 @@ export async function dismissReminder(id: string): Promise<ReminderActionResult>
   return invoke<ReminderActionResult>(Channel.reminderDismiss, { id });
 }
 
-export async function scanRemindersNow(): Promise<ReminderScanResult> {
-  return invoke<ReminderScanResult>(Channel.reminderScan);
-}
+export const scanRemindersNow = createInvoke<ReminderScanResult>(Channel.reminderScan);

@@ -185,38 +185,6 @@
   }
 }
 
-/* ============ 日期/时间输入重置（DateField 依赖） ============
- * 原生 <input type="date|datetime-local|time|month"> 自带日历/时钟
- * 指示器，无法通过 Tailwind 任意变体可靠隐藏。这里统一重置外观，
- * 由 DateField 外层 div + 左侧 lucide 图标接管视觉。
- */
-
-/* 隐藏原生日历/时钟指示器：脱离文档流并覆盖整个输入区，
- * 点击任意位置均可触发 picker，但视觉不可见 */
-[data-slot="date-field"] input::-webkit-calendar-picker-indicator {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  opacity: 0;
-  cursor: pointer;
-  background: transparent;
-}
-
-/* 日期文本左对齐，继承前景色 */
-[data-slot="date-field"] input::-webkit-date-and-time-value {
-  text-align: left;
-  min-height: 1.2em;
-}
-
-/* Firefox：隐藏原生日期指示器 */
-[data-slot="date-field"] input::-moz-calendar-picker-indicator {
-  opacity: 0;
-  cursor: pointer;
-}
-
 /* ============ 登录/注册面板叠放 ============
  * Base UI 会给未激活的 Tabs.Panel 加 hidden 属性，预检层用
  * `display: none !important` 将其隐藏；important 声明在层叠中按层反序，

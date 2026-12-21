@@ -2,6 +2,7 @@
 // 原函数体已迁移至 electron/backend/packages.ts，此处通过 IPC 调用主进程。
 import { invoke } from "@/lib/ipc/client";
 import { Channel } from "@/lib/ipc/channels";
+import { createInvoke } from "@/lib/ipc/action";
 import type {
   PackageTypeView,
   CreatePackageTypeInput,
@@ -13,28 +14,14 @@ import type {
   PackageFormData,
 } from "@/lib/contract/packages";
 
-export type {
-  PackageItemView,
-  PackageTypeView,
-  CreatePackageTypeInput,
+export type * from "@/lib/contract/packages";
+
+export const listPackageTypes = createInvoke<PackageTypeView[]>(Channel.packageList);
+
+export const createPackageType = createInvoke<
   PackageCreateResult,
-  PackageActionResult,
-  SoldPackageView,
-  RedemptionView,
-  RedemptionListInput,
-  RedemptionListResult,
-  PackageFormData,
-} from "@/lib/contract/packages";
-
-export async function listPackageTypes(): Promise<PackageTypeView[]> {
-  return invoke<PackageTypeView[]>(Channel.packageList);
-}
-
-export async function createPackageType(
-  input: CreatePackageTypeInput
-): Promise<PackageCreateResult> {
-  return invoke<PackageCreateResult>(Channel.packageCreate, input);
-}
+  CreatePackageTypeInput
+>(Channel.packageCreate);
 
 export async function togglePackageStatus(
   packageTypeId: string,
@@ -46,9 +33,7 @@ export async function togglePackageStatus(
   });
 }
 
-export async function listSoldPackages(): Promise<SoldPackageView[]> {
-  return invoke<SoldPackageView[]>("package:sold");
-}
+export const listSoldPackages = createInvoke<SoldPackageView[]>("package:sold");
 
 export async function listRedemptions(
   params: RedemptionListInput = {}
@@ -56,6 +41,4 @@ export async function listRedemptions(
   return invoke<RedemptionListResult>("package:redemptions", params);
 }
 
-export async function getPackageFormData(): Promise<PackageFormData> {
-  return invoke<PackageFormData>("package:formData");
-}
+export const getPackageFormData = createInvoke<PackageFormData>("package:formData");

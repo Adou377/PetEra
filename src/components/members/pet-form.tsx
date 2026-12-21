@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
-import { DateField } from "@/components/ui/date-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import { createPet } from "@/app/(app)/members/actions";
 import { useMemberDetailStore } from "@/stores/member-detail";
 import { toast } from "sonner";
@@ -68,7 +68,7 @@ export function PetForm({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="pet-birthday">生日</Label>
-          <DateField id="pet-birthday" name="birthday" />
+          <DatePicker id="pet-birthday" name="birthday" />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="pet-weight">体重 (kg)</Label>

@@ -1,6 +1,7 @@
 // 财务模块 · 渲染进程 wrapper（P1-C）
 import { invoke } from "@/lib/ipc/client";
 import { Channel } from "@/lib/ipc/channels";
+import { createInvoke } from "@/lib/ipc/action";
 import type {
   AddExpenseInput,
   AddExpenseResult,
@@ -8,27 +9,14 @@ import type {
   ExpenseListResult,
   ProfitReport,
   ProfitTrend,
-} from "@/lib/contract/finance";
-import type { FinanceRangeInput } from "@/lib/contract/finance";
-
-export type {
-  ExpenseView,
-  ExpenseRange,
-  AddExpenseInput,
-  AddExpenseResult,
-  ListExpensesInput,
-  ExpenseListResult,
-  ProfitReport,
-  ProfitDailyPoint,
-  ProfitTrend,
-  FinanceRange,
   FinanceRangeInput,
-  FinanceRangePreset,
 } from "@/lib/contract/finance";
 
-export async function addExpense(input: AddExpenseInput): Promise<AddExpenseResult> {
-  return invoke<AddExpenseResult>(Channel.financeAddExpense, input);
-}
+export type * from "@/lib/contract/finance";
+
+export const addExpense = createInvoke<AddExpenseResult, AddExpenseInput>(
+  Channel.financeAddExpense
+);
 
 export async function listExpenses(
   input?: ListExpensesInput

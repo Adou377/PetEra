@@ -6,6 +6,7 @@ import { Check, Copy, Plus, Ticket, Power, Send, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -22,6 +23,7 @@ import {
 } from "@/components/layout/list-page";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { formatYuan } from "@/lib/format";
 import {
   listCouponTemplates,
   createCouponTemplate,
@@ -43,10 +45,6 @@ const COUPON_STATUS: Record<string, { text: string; cls: string }> = {
   EXPIRED: { text: "已过期", cls: "bg-muted text-muted-foreground" },
   CANCELLED: { text: "已作废", cls: "bg-destructive/10 text-destructive" },
 };
-
-function fmtMoney(n: number): string {
-  return n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
 
 export function MarketingPage() {
   const [tab, setTab] = useState<"templates" | "coupons">("templates");
@@ -192,9 +190,9 @@ export function MarketingPage() {
                           <div className="mt-1 text-caption text-muted-foreground">
                             {t.type === "FIXED_AMOUNT" ? "满减" : "折扣"}
                             {t.type === "FIXED_AMOUNT"
-                              ? ` ¥${fmtMoney(t.value)}`
+                              ? ` ¥${formatYuan(t.value)}`
                               : ` ${t.value}%`}
-                            {t.threshold > 0 ? `（满 ${fmtMoney(t.threshold)} 可用）` : "（无门槛）"}
+                            {t.threshold > 0 ? `（满 ${formatYuan(t.threshold)} 可用）` : "（无门槛）"}
                           </div>
                         </div>
                         <Badge
@@ -271,8 +269,8 @@ export function MarketingPage() {
                           <Td className="tabular font-mono text-sm font-semibold">{c.code}</Td>
                           <Td>{c.templateName}</Td>
                           <Td className="tabular text-caption">
-                            {c.type === "FIXED_AMOUNT" ? `减 ¥${fmtMoney(c.value)}` : `${c.value}% 折`}
-                            {c.threshold > 0 ? ` / 满${fmtMoney(c.threshold)}` : ""}
+                            {c.type === "FIXED_AMOUNT" ? `减 ¥${formatYuan(c.value)}` : `${c.value}% 折`}
+                            {c.threshold > 0 ? ` / 满${formatYuan(c.threshold)}` : ""}
                           </Td>
                           <Td className="text-caption">
                             {c.memberName ?? <span className="text-muted-foreground">未绑定</span>}
@@ -454,11 +452,21 @@ function NewTemplateDialog({ onCreated }: { onCreated: () => void }) {
               </div>
               <div>
                 <Label>开始时间</Label>
-                <Input type="datetime-local" value={startAt} onChange={(e) => setStartAt(e.target.value)} />
+                <DatePicker
+                  type="datetime-local"
+                  value={startAt}
+                  onChange={setStartAt}
+                  aria-label="开始时间"
+                />
               </div>
               <div>
                 <Label>结束时间</Label>
-                <Input type="datetime-local" value={endAt} onChange={(e) => setEndAt(e.target.value)} />
+                <DatePicker
+                  type="datetime-local"
+                  value={endAt}
+                  onChange={setEndAt}
+                  aria-label="结束时间"
+                />
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-1">
@@ -583,11 +591,11 @@ function IssueDialog({ template, onDone }: { template: CouponTemplateView; onDon
                 <span className="text-muted-foreground">
                   优惠：
                   {template.type === "FIXED_AMOUNT"
-                    ? `减 ¥${fmtMoney(template.value)}`
+                    ? `减 ¥${formatYuan(template.value)}`
                     : `${template.value}% 折扣`}
                 </span>
                 <span className="text-muted-foreground">
-                  门槛：{template.threshold > 0 ? `满 ¥${fmtMoney(template.threshold)}` : "无门槛"}
+                  门槛：{template.threshold > 0 ? `满 ¥${formatYuan(template.threshold)}` : "无门槛"}
                 </span>
                 <span className="text-muted-foreground">
                   已发 / 限量：{template.issuedCount} /{" "}

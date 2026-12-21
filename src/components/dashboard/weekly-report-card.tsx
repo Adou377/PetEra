@@ -14,6 +14,7 @@ import type {
   DashboardRangePreset,
 } from "@/app/(app)/dashboard/actions";
 import { goodsToCsv, downloadCsv } from "@/lib/export-csv";
+import { formatYuan } from "@/lib/format";
 
 const REPORT_NAMES: Record<DashboardRangePreset, string> = {
   thisMonth: "经营月报",
@@ -23,10 +24,6 @@ const REPORT_NAMES: Record<DashboardRangePreset, string> = {
   month: "经营月报",
   custom: "经营报告",
 };
-
-function fmt(n: number): string {
-  return n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
 
 export function WeeklyReportCard({
   data,
@@ -82,22 +79,22 @@ export function WeeklyReportCard({
         <div className="space-y-4 border-t border-border/60 px-5 py-4">
           {/* 核心指标 */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <Metric label="实收" value={`¥${fmt(profit.revenue)}`} />
+            <Metric label="实收" value={`¥${formatYuan(profit.revenue)}`} />
             <Metric label="订单数" value={`${data.orderCount} 单`} />
-            <Metric label="客单价" value={`¥${fmt(profit.avgOrderValue)}`} />
+            <Metric label="客单价" value={`¥${formatYuan(profit.avgOrderValue)}`} />
             <Metric
               label="利润"
-              value={`¥${fmt(profit.profit)}`}
+              value={`¥${formatYuan(profit.profit)}`}
               tone={profit.profit >= 0 ? "success" : "danger"}
             />
             <Metric label="新增会员" value={`${data.newMembers} 人`} />
-            <Metric label="储值总额" value={`¥${fmt(data.storageTotal)}`} />
+            <Metric label="储值总额" value={`¥${formatYuan(data.storageTotal)}`} />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-caption text-muted-foreground">
               收入构成：
-              {data.revenueMix.map((m) => `${m.label} ¥${fmt(m.value)}`).join(" · ") || "—"}
+              {data.revenueMix.map((m) => `${m.label} ¥${formatYuan(m.value)}`).join(" · ") || "—"}
               {profit.costEstimated ? "（成本含估算*）" : ""}
             </div>
             <Button variant="outline" size="sm" onClick={() => void exportGoods()}>
@@ -130,7 +127,7 @@ export function WeeklyReportCard({
               small
               tone={overview.expiryWarning > 0 ? "warning" : "default"}
             />
-            <Metric label="提成合计" value={`¥${fmt(data.commissionTotal)}`} small />
+            <Metric label="提成合计" value={`¥${formatYuan(data.commissionTotal)}`} small />
           </div>
         </div>
       </Collapse>

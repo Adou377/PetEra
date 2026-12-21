@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { motion } from "motion/react";
-import { Check, Copy, CreditCard, Ticket, Wallet, X } from "lucide-react";
+import { Copy, CreditCard, Ticket, Wallet } from "lucide-react";
 import { springDefault } from "@/lib/design/motion";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,6 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
+import { FormActions } from "@/components/ui/form-actions";
+import { formatCents } from "@/lib/format";
 import { toast } from "sonner";
 import {
   addBalanceAction,
@@ -135,11 +137,11 @@ export function MemberAssets({ member }: { member: MemberDetail }) {
           )}
           <div>
             {nextLevel
-              ? `下次单笔充值满 ¥${(nextLevel.rechargeThreshold / 100).toFixed(2)} 可升至 ${nextLevel.label}`
+              ? `下次单笔充值满 ¥${formatCents(nextLevel.rechargeThreshold)} 可升至 ${nextLevel.label}`
               : "已达最高等级"}
             {member.renewRequireLevelThreshold &&
               level.renewThreshold > 0 &&
-              ` · 单笔充值满 ¥${(level.renewThreshold / 100).toFixed(2)} 可保级`}
+              ` · 单笔充值满 ¥${formatCents(level.renewThreshold)} 可保级`}
           </div>
         </div>
 
@@ -376,16 +378,14 @@ function StorageDialog({
               placeholder="如：充值活动"
             />
           </div>
-          <div className="flex justify-end gap-2 pt-1">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
-              <X className="h-4 w-4" />
-              取消
-            </Button>
-            <Button onClick={submit} disabled={pending}>
-              <Check className="h-4 w-4" />
-              {pending ? "储值中…" : "确认储值"}
-            </Button>
-          </div>
+          <FormActions
+            className="pt-1"
+            onCancel={() => onOpenChange(false)}
+            onSubmit={submit}
+            pending={pending}
+            submitLabel="确认储值"
+            pendingLabel="储值中…"
+          />
         </div>
       </DialogContent>
     </Dialog>
@@ -438,11 +438,9 @@ function RefundCardDialog({
         toast.error(r.error);
         return;
       }
-      onDone(`退卡成功，实退 ¥${(r.refundCents / 100).toFixed(2)}`);
+      onDone(`退卡成功，实退 ¥${formatCents(r.refundCents)}`);
     });
   };
-
-  const money = (cents: number) => `¥${(cents / 100).toFixed(2)}`;
 
   return (
     <Dialog
@@ -465,25 +463,25 @@ function RefundCardDialog({
         ) : preview ? (
           <div className="space-y-4">
             <div className="space-y-2 rounded-lg bg-secondary/60 px-3 py-2.5 text-caption">
-              <Row label="当前余额" value={money(preview.balanceCents)} />
+              <Row label="当前余额" value={`¥${formatCents(preview.balanceCents)}`} />
               {preview.giftBalanceCents > 0 && (
                 <Row
                   label="其中赠送金"
-                  value={`-${money(preview.giftDeductedCents)}`}
+                  value={`-¥${formatCents(preview.giftDeductedCents)}`}
                 />
               )}
               {preview.discountDeductedCents > 0 && (
                 <Row
                   label="扣回已享折扣"
-                  value={`-${money(preview.discountDeductedCents)}`}
+                  value={`-¥${formatCents(preview.discountDeductedCents)}`}
                 />
               )}
               {preview.feeDeductedCents > 0 && (
-                <Row label="退卡手续费" value={`-${money(preview.feeDeductedCents)}`} />
+                <Row label="退卡手续费" value={`-¥${formatCents(preview.feeDeductedCents)}`} />
               )}
               <div className="flex items-center justify-between border-t border-border/50 pt-2 text-body font-semibold text-primary">
                 <span>应退金额</span>
-                <span className="tabular">{money(preview.refundCents)}</span>
+                <span className="tabular">¥{formatCents(preview.refundCents)}</span>
               </div>
             </div>
             <div>
@@ -503,20 +501,16 @@ function RefundCardDialog({
                 placeholder="如：会员主动退卡"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-1">
-              <Button variant="outline" onClick={() => onOpenChange(false)}>
-                <X className="h-4 w-4" />
-                取消
-              </Button>
-              <Button
-                variant="destructive"
-                onClick={submit}
-                disabled={pending || preview.refundCents < 0}
-              >
-                <Check className="h-4 w-4" />
-                {pending ? "处理中…" : "确认退卡"}
-              </Button>
-            </div>
+            <FormActions
+              className="pt-1"
+              onCancel={() => onOpenChange(false)}
+              onSubmit={submit}
+              pending={pending}
+              submitVariant="destructive"
+              submitLabel="确认退卡"
+              pendingLabel="处理中…"
+              submitDisabled={preview.refundCents < 0}
+            />
           </div>
         ) : (
           <div className="py-4 text-caption text-muted-foreground">正在计算…</div>

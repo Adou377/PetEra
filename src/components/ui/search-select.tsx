@@ -226,3 +226,56 @@ export function SearchSelect<T>({
     </div>
   )
 }
+
+export type SearchSelectOptionProps = {
+  /** 主标题（如名称） */
+  title: React.ReactNode
+  /** 副标题（如联系方式 / 编号） */
+  description?: React.ReactNode
+  /** 右侧附注（如数量 / 状态），空值不渲染 */
+  meta?: React.ReactNode
+  className?: string
+}
+
+/** 搜索选择器候选项通用排版：主标题 + 副标题 + 右侧附注，与具体业务字段解耦 */
+export function SearchSelectOption({
+  title,
+  description,
+  meta,
+  className,
+}: SearchSelectOptionProps) {
+  const hasDesc = description != null && description !== ""
+  const hasMeta = meta != null && meta !== ""
+  return (
+    <div className={cn("flex w-full items-center justify-between gap-3", className)}>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-body">{title}</div>
+        {hasDesc && (
+          <div className="truncate text-caption text-muted-foreground">{description}</div>
+        )}
+      </div>
+      {hasMeta && (
+        <span className="shrink-0 text-caption text-muted-foreground">{meta}</span>
+      )}
+    </div>
+  )
+}
+
+export type SearchSelectValueProps = {
+  title: React.ReactNode
+  description?: React.ReactNode
+  className?: string
+}
+
+/** 搜索选择器已选值通用排版：主标题 + 副标题 */
+export function SearchSelectValue({ title, description, className }: SearchSelectValueProps) {
+  const hasDesc = description != null && description !== ""
+  return (
+    <div className={cn("flex items-center gap-2", className)}>
+      <span className="text-body font-medium">{title}</span>
+      {hasDesc && (
+        <span className="text-caption text-muted-foreground">{description}</span>
+      )}
+    </div>
+  )
+}
