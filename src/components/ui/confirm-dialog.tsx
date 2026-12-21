@@ -47,7 +47,7 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   return (
     <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
-      <DialogContent size="md">
+      <DialogContent size="form">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>

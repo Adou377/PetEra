@@ -363,7 +363,7 @@ function OrderDetailSheet({
   return (
     <>
       <Sheet open={orderId !== null} onOpenChange={onOpenChange}>
-        <SheetContent className="w-full data-[side=right]:sm:max-w-[560px]">
+        <SheetContent size="lg">
           <SheetHeader className="flex-row items-center justify-between gap-2 border-b border-border/60 px-6 py-4 pr-14">
             <SheetTitle className="min-w-0">
               {detail ? (
@@ -737,7 +737,7 @@ function RefundDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="md">
+      <DialogContent size="form">
         <DialogHeader>
           <DialogTitle hint="勾选要退的明细行，可单独退洗护或只退商品；商品按退款数量精确回库，储值/押金抵充部分按比例退回余额">
             退款 · {detail.orderNo}

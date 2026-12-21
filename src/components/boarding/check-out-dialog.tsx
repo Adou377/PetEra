@@ -1,13 +1,34 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { LogOut, Minus, Plus, Search, UserRound, X } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Boxes,
+  LogOut,
+  Minus,
+  Package,
+  Plus,
+  Scissors,
+  Search,
+  Ticket,
+  UserRound,
+  X,
+} from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogSplit,
+  DialogSplitAside,
+  DialogSplitMain,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
 import { DateField } from "@/components/ui/date-field";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
@@ -15,11 +36,18 @@ import {
   previewBoardingFee,
   checkOutBoarding,
 } from "@/app/(app)/boarding/actions";
-import { getPosCatalog, listPosStaff } from "@/app/(app)/pos/actions";
+import {
+  getMemberPackages,
+  getPosCatalog,
+  listPosStaff,
+} from "@/app/(app)/pos/actions";
 import type { BoardingView } from "@/app/(app)/boarding/actions";
-import type { PosCatalog, PosStaff } from "@/app/(app)/pos/actions";
+import type { PosCatalog, PosPackage, PosStaff } from "@/app/(app)/pos/actions";
 import type { OrderReceipt } from "@/lib/contract/orders";
-import type { PreviewBoardingFeeData } from "@/lib/contract/boarding";
+import type {
+  BoardingExtraKind,
+  PreviewBoardingFeeData,
+} from "@/lib/contract/boarding";
 import { ReceiptDialog } from "@/components/orders/receipt-dialog";
 
 const PAY_LABEL: Record<string, string> = {
@@ -29,13 +57,23 @@ const PAY_LABEL: Record<string, string> = {
   BALANCE: "余额",
 };
 
+const KIND_LABEL: Record<BoardingExtraKind, string> = {
+  SERVICE: "服务",
+  PRODUCT: "商品",
+  PACKAGE: "套餐",
+  PACKAGE_REDEMPTION: "核销",
+};
+
+type PickTab = BoardingExtraKind;
+
 type ExtraLineDraft = {
   key: string;
-  kind: "SERVICE" | "PRODUCT";
+  kind: BoardingExtraKind;
   refId: string;
   name: string;
   skuId?: string;
   skuName?: string | null;
+  redeemKind?: "SERVICE" | "PRODUCT";
   unitPriceCents: number;
   quantity: number;
   stock?: number;
@@ -72,6 +110,7 @@ export function CheckOutDialog({
   const [data, setData] = useState<{
     boardingId: string;
     boardingNo: string;
+    memberId: string;
     memberName: string;
     memberBalanceCents: number;
     petName: string;
@@ -91,11 +130,12 @@ export function CheckOutDialog({
   const [preview, setPreview] = useState<PreviewBoardingFeeData | null>(null);
   const [pending, startTransition] = useTransition();
 
-  // 离店合并结算：附加消费（洗护 / 美容 / 商品）
+  // 离店合并结算：附加消费（服务 / 商品 / 套餐购买 / 套餐核销，与收银台一致）
   const [catalog, setCatalog] = useState<PosCatalog | null>(null);
   const [staffList, setStaffList] = useState<PosStaff[]>([]);
+  const [memberPackages, setMemberPackages] = useState<PosPackage[] | null>(null);
   const [extraLines, setExtraLines] = useState<ExtraLineDraft[]>([]);
-  const [pickKind, setPickKind] = useState<"SERVICE" | "PRODUCT">("SERVICE");
+  const [pickTab, setPickTab] = useState<PickTab>("SERVICE");
   const [pickQuery, setPickQuery] = useState("");
 
   // 结算完成后的电子小票
@@ -109,7 +149,9 @@ export function CheckOutDialog({
   if (resetKey !== prevResetKey) {
     setPrevResetKey(resetKey);
     setExtraLines([]);
+    setPickTab("SERVICE");
     setPickQuery("");
+    setMemberPackages(null);
     setDiscount("");
     setExtraFee("");
     setReceipt(null);
@@ -127,6 +169,14 @@ export function CheckOutDialog({
         const defaultCheckOut = new Date();
         defaultCheckOut.setMinutes(0, 0, 0);
         setCheckOutAt(toLocalInput(defaultCheckOut));
+        // 套餐核销需要会员已购套餐（与收银台一致）
+        getMemberPackages(r.data.memberId)
+          .then((list) => {
+            if (!cancelled) setMemberPackages(list);
+          })
+          .catch(() => {
+            if (!cancelled) setMemberPackages([]);
+          });
       } else {
         toast.error(r.error);
         onOpenChange(false);
@@ -152,9 +202,9 @@ export function CheckOutDialog({
   }, [open, boarding.id, onOpenChange]);
 
   // 可选的附加消费项（商品有规格时按规格拆成独立可选项）
-  const options = useMemo<CatalogOption[]>(() => {
+  const serviceOptions = useMemo<CatalogOption[]>(() => {
     if (!catalog) return [];
-    const services = catalog.serviceCategories.flatMap((c) =>
+    return catalog.serviceCategories.flatMap((c) =>
       c.services.map((s) => ({
         key: `SERVICE:${s.id}`,
         kind: "SERVICE" as const,
@@ -164,7 +214,11 @@ export function CheckOutDialog({
         unitPriceCents: Math.round(s.standardPrice * 100),
       }))
     );
-    const products = catalog.productCategories.flatMap((c) =>
+  }, [catalog]);
+
+  const productOptions = useMemo<CatalogOption[]>(() => {
+    if (!catalog) return [];
+    return catalog.productCategories.flatMap((c) =>
       c.products.flatMap((p) =>
         p.skus.length > 0
           ? p.skus.map((sk) => ({
@@ -191,27 +245,49 @@ export function CheckOutDialog({
             ]
       )
     );
-    return [...services, ...products];
   }, [catalog]);
 
-  const filteredOptions = useMemo(() => {
-    const q = pickQuery.trim().toLowerCase();
-    return options.filter(
-      (o) =>
-        o.kind === pickKind &&
-        (!q ||
-          o.name.toLowerCase().includes(q) ||
-          o.category.toLowerCase().includes(q))
-    );
-  }, [options, pickKind, pickQuery]);
+  const query = pickQuery.trim().toLowerCase();
+  const matches = (text: string) => !query || text.toLowerCase().includes(query);
 
-  const addExtra = (opt: CatalogOption) => {
-    if (opt.stock != null && opt.stock <= 0) return;
+  const filteredServiceOptions = useMemo(
+    () => serviceOptions.filter((o) => matches(o.name) || matches(o.category)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [serviceOptions, query]
+  );
+  const filteredProductOptions = useMemo(
+    () => productOptions.filter((o) => matches(o.name) || matches(o.category)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [productOptions, query]
+  );
+  const filteredPackageTypes = useMemo(() => {
+    if (!catalog) return [];
+    return catalog.packageTypes.filter(
+      (pt) => matches(pt.name) || pt.items.some((i) => matches(i.name))
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog, query]);
+
+  // 套餐核销：仅展示当前会员可用套餐中剩余次数 > 0 的项目
+  const redeemGroups = useMemo(() => {
+    return (memberPackages ?? [])
+      .map((pkg) => ({
+        pkg,
+        items: pkg.items.filter(
+          (it) => it.remaining > 0 && (matches(pkg.name) || matches(it.name))
+        ),
+      }))
+      .filter((g) => g.items.length > 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [memberPackages, query]);
+
+  // 通用入车：同 key 累加数量（受剩余次数 / 库存限制）
+  const addDraft = (draft: Omit<ExtraLineDraft, "quantity">) => {
     setExtraLines((prev) => {
-      const found = prev.find((l) => l.key === opt.key);
+      const found = prev.find((l) => l.key === draft.key);
       if (found) {
         return prev.map((l) =>
-          l.key === opt.key
+          l.key === draft.key
             ? {
                 ...l,
                 quantity: Math.min(l.stock != null ? l.stock : 999, l.quantity + 1),
@@ -219,19 +295,43 @@ export function CheckOutDialog({
             : l
         );
       }
-      return [
-        ...prev,
-        {
-          key: opt.key,
-          kind: opt.kind,
-          refId: opt.refId,
-          name: opt.name,
-          ...(opt.skuId ? { skuId: opt.skuId, skuName: opt.skuName ?? null } : {}),
-          unitPriceCents: opt.unitPriceCents,
-          quantity: 1,
-          ...(opt.stock != null ? { stock: opt.stock } : {}),
-        },
-      ];
+      return [...prev, { ...draft, quantity: 1 }];
+    });
+  };
+
+  const addCatalogOption = (opt: CatalogOption) => {
+    if (opt.stock != null && opt.stock <= 0) return;
+    addDraft({
+      key: opt.key,
+      kind: opt.kind,
+      refId: opt.refId,
+      name: opt.name,
+      ...(opt.skuId ? { skuId: opt.skuId, skuName: opt.skuName ?? null } : {}),
+      unitPriceCents: opt.unitPriceCents,
+      ...(opt.stock != null ? { stock: opt.stock } : {}),
+    });
+  };
+
+  const addPackageType = (pt: PosCatalog["packageTypes"][number]) => {
+    addDraft({
+      key: `PACKAGE:${pt.id}`,
+      kind: "PACKAGE",
+      refId: pt.id,
+      name: pt.name,
+      unitPriceCents: Math.round(pt.price * 100),
+    });
+  };
+
+  const addPackageRedeem = (pkg: PosPackage, item: PosPackage["items"][number]) => {
+    addDraft({
+      key: `PACKAGE_REDEMPTION:${pkg.id}:${item.kind}`,
+      kind: "PACKAGE_REDEMPTION",
+      refId: pkg.id,
+      name: `${pkg.name} · ${item.name}`,
+      redeemKind: item.kind,
+      unitPriceCents: 0,
+      // 剩余次数作为数量上限
+      stock: item.remaining,
     });
   };
 
@@ -262,8 +362,21 @@ export function CheckOutDialog({
     );
   };
 
+  // 提交给后端的附加消费行（后端按 refId 重新取价）
+  const toExtraPayload = (lines: ExtraLineDraft[]) =>
+    lines.map((l) => ({
+      kind: l.kind,
+      refId: l.refId,
+      quantity: l.quantity,
+      ...(l.skuId ? { skuId: l.skuId } : {}),
+      ...(l.redeemKind ? { redeemKind: l.redeemKind } : {}),
+      ...(l.kind === "SERVICE" ? { staffId: l.staffId ?? null } : {}),
+    }));
+
   // 附加消费签名：数量 / 增删变化时重新预览（与后端同口径计价）
-  const extraSig = extraLines.map((l) => `${l.key}*${l.quantity}`).join("|");
+  const extraSig = extraLines
+    .map((l) => `${l.key}*${l.quantity}*${l.staffId ?? ""}`)
+    .join("|");
 
   // 实时计费预览（寄养 + 附加消费 + 押金抵充）
   useEffect(() => {
@@ -279,13 +392,7 @@ export function CheckOutDialog({
         checkOutAt: d.toISOString(),
         discountCents: Number.isNaN(discountCents) ? 0 : discountCents,
         extraFeeCents: Number.isNaN(extraCents) ? 0 : extraCents,
-        extraLines: extraLines.map((l) => ({
-          kind: l.kind,
-          refId: l.refId,
-          quantity: l.quantity,
-          ...(l.skuId ? { skuId: l.skuId } : {}),
-          ...(l.kind === "SERVICE" ? { staffId: l.staffId ?? null } : {}),
-        })),
+        extraLines: toExtraPayload(extraLines),
       });
       if (!cancelled && r.ok) setPreview(r.data);
     }, 200);
@@ -310,13 +417,7 @@ export function CheckOutDialog({
         discountCents: Number.isNaN(discountCents) ? 0 : discountCents,
         extraFeeCents: Number.isNaN(extraCents) ? 0 : extraCents,
         cashMethod,
-        extraLines: extraLines.map((l) => ({
-          kind: l.kind,
-          refId: l.refId,
-          quantity: l.quantity,
-          ...(l.skuId ? { skuId: l.skuId } : {}),
-          ...(l.kind === "SERVICE" ? { staffId: l.staffId ?? null } : {}),
-        })),
+        extraLines: toExtraPayload(extraLines),
       });
       if (r.ok) {
         if (r.data.receipt) {
@@ -337,21 +438,20 @@ export function CheckOutDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent size="md">
+        <DialogContent size="workspace" layout="split">
           {data && (
             <>
               <DialogHeader>
-                <DialogTitle hint="可选择洗护 / 美容 / 商品一起结算：寄养费与附加消费合并为一张订单、一张小票">
+                <DialogTitle hint="可选择洗护 / 美容 / 商品 / 套餐一起结算：寄养费与附加消费合并为一张订单、一张小票">
                   离店结算
                 </DialogTitle>
               </DialogHeader>
 
-              <div className="space-y-4">
-                <p className="text-caption text-muted-foreground">
-                  {data.boardingNo} · {data.petName}（{data.memberName}）· {data.cageCode}
-                </p>
-                {/* 计费明细 */}
-                <div className="rounded-xl bg-secondary/60 p-3">
+              <DialogSplit>
+                <DialogSplitMain className="flex flex-col overflow-hidden">
+                  <div className="flex min-h-0 flex-1 flex-col gap-4">
+                {/* 计费明细：固定，不随服务列表滚动 */}
+                <div className="shrink-0 rounded-xl bg-secondary/60 p-3">
                   <div className="space-y-1.5 text-caption">
                     <PreviewRow label="入住时间" value={formatDateTime(data.checkInAt)} />
                     <div>
@@ -380,7 +480,7 @@ export function CheckOutDialog({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid shrink-0 grid-cols-2 gap-3">
                   <div>
                     <Label>手动优惠（元）</Label>
                     <Input
@@ -409,12 +509,13 @@ export function CheckOutDialog({
                   </div>
                 </div>
 
-                {/* 附加消费：洗护 / 美容 / 商品 */}
-                <div className="rounded-xl border border-border/60 bg-card p-3">
-                  <span className="text-body font-medium">附加消费（选填）</span>
+                {/* 附加消费：服务 / 商品 / 套餐购买 / 套餐核销（与收银台一致的 tabs）
+                    整块撑满剩余高度，仅可选列表在区域内滚动，上方计费信息保持常驻 */}
+                <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-border/60 bg-card p-3">
+                  <span className="shrink-0 text-body font-medium">附加消费（选填）</span>
 
                   {extraLines.length > 0 && (
-                    <div className="mt-2 space-y-1.5">
+                    <div className="mt-2 max-h-28 shrink-0 space-y-1.5 overflow-y-auto">
                       {extraLines.map((l) => (
                         <div
                           key={l.key}
@@ -424,7 +525,10 @@ export function CheckOutDialog({
                             <div className="min-w-0 flex-1">
                               <div className="truncate text-body">{l.name}</div>
                               <div className="tabular text-caption text-muted-foreground">
-                                ¥{(l.unitPriceCents / 100).toFixed(2)}
+                                {KIND_LABEL[l.kind]} ·{" "}
+                                {l.kind === "PACKAGE_REDEMPTION"
+                                  ? "套餐核销（不收费）"
+                                  : `¥${(l.unitPriceCents / 100).toFixed(2)}`}
                               </div>
                             </div>
                             <div className="flex items-center gap-1">
@@ -490,77 +594,184 @@ export function CheckOutDialog({
                     </div>
                   )}
 
-                  <div className="mt-2 flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setPickKind("SERVICE")}
-                      className={cn(
-                        "rounded-md px-2 py-1 text-caption",
-                        pickKind === "SERVICE"
-                          ? "bg-primary-soft font-medium text-primary"
-                          : "text-muted-foreground hover:bg-secondary"
-                      )}
-                    >
-                      服务
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPickKind("PRODUCT")}
-                      className={cn(
-                        "rounded-md px-2 py-1 text-caption",
-                        pickKind === "PRODUCT"
-                          ? "bg-primary-soft font-medium text-primary"
-                          : "text-muted-foreground hover:bg-secondary"
-                      )}
-                    >
-                      商品
-                    </button>
-                    <div className="relative min-w-0 flex-1">
-                      <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                      <input
-                        type="text"
-                        value={pickQuery}
-                        onChange={(e) => setPickQuery(e.target.value)}
-                        placeholder={pickKind === "SERVICE" ? "搜索服务" : "搜索商品"}
-                        className="h-7 w-full rounded-md border border-input bg-card pl-7 pr-2 text-caption outline-none placeholder:text-muted-foreground focus:border-primary"
-                      />
-                    </div>
+                  <div className="relative mt-2 shrink-0">
+                    <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <input
+                      type="text"
+                      value={pickQuery}
+                      onChange={(e) => setPickQuery(e.target.value)}
+                      placeholder="搜索服务 / 商品 / 套餐"
+                      className="h-8 w-full rounded-lg border border-input bg-card pl-7 pr-2 text-caption outline-none placeholder:text-muted-foreground focus:border-primary"
+                    />
                   </div>
 
-                  <div className="mt-1.5 max-h-36 space-y-0.5 overflow-y-auto pr-1">
-                    {filteredOptions.length === 0 ? (
-                      <div className="px-2 py-2 text-caption text-muted-foreground">
-                        {catalog ? "没有匹配的项目" : "目录加载中…"}
-                      </div>
-                    ) : (
-                      filteredOptions.map((opt) => {
-                        const out = opt.stock != null && opt.stock <= 0;
-                        return (
+                  <Tabs
+                    value={pickTab}
+                    onValueChange={(v) => setPickTab(v as PickTab)}
+                    className="mt-2 flex min-h-0 flex-1 flex-col"
+                  >
+                    <TabsList stretch="full" className="shrink-0">
+                      <TabsTrigger value="SERVICE">
+                        <Scissors className="h-3.5 w-3.5" />
+                        服务
+                      </TabsTrigger>
+                      <TabsTrigger value="PRODUCT">
+                        <Boxes className="h-3.5 w-3.5" />
+                        商品
+                      </TabsTrigger>
+                      <TabsTrigger value="PACKAGE">
+                        <Package className="h-3.5 w-3.5" />
+                        套餐
+                      </TabsTrigger>
+                      <TabsTrigger value="PACKAGE_REDEMPTION">
+                        <Ticket className="h-3.5 w-3.5" />
+                        核销
+                      </TabsTrigger>
+                    </TabsList>
+
+                    {/* 服务 */}
+                    <TabsContent
+                      value="SERVICE"
+                      className="mt-1.5 min-h-0 flex-1 space-y-0.5 overflow-y-auto"
+                    >
+                      <CatalogOptionList
+                        loading={!catalog}
+                        emptyText="没有匹配的服务"
+                        options={filteredServiceOptions}
+                        onPick={addCatalogOption}
+                      />
+                    </TabsContent>
+
+                    {/* 商品（有规格时按规格拆成独立可选项） */}
+                    <TabsContent
+                      value="PRODUCT"
+                      className="mt-1.5 min-h-0 flex-1 space-y-0.5 overflow-y-auto"
+                    >
+                      <CatalogOptionList
+                        loading={!catalog}
+                        emptyText="没有匹配的商品"
+                        options={filteredProductOptions}
+                        onPick={addCatalogOption}
+                      />
+                    </TabsContent>
+
+                    {/* 套餐购买 */}
+                    <TabsContent
+                      value="PACKAGE"
+                      className="mt-1.5 min-h-0 flex-1 space-y-1 overflow-y-auto"
+                    >
+                      {!catalog ? (
+                        <div className="px-2 py-2 text-caption text-muted-foreground">
+                          目录加载中…
+                        </div>
+                      ) : filteredPackageTypes.length === 0 ? (
+                        <div className="px-2 py-2 text-caption text-muted-foreground">
+                          暂无在售套餐
+                        </div>
+                      ) : (
+                        filteredPackageTypes.map((pt) => (
                           <button
-                            key={opt.key}
+                            key={pt.id}
                             type="button"
-                            disabled={out}
-                            onClick={() => addExtra(opt)}
-                            className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40"
+                            onClick={() => addPackageType(pt)}
+                            className="flex w-full items-start justify-between gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-secondary"
                           >
                             <span className="min-w-0 flex-1">
-                              <span className="block truncate text-body">{opt.name}</span>
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <span className="truncate text-body">{pt.name}</span>
+                                <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                  {pt.kind === "COUNT" ? "次卡" : "组合"}
+                                </span>
+                              </span>
                               <span className="block truncate text-caption text-muted-foreground">
-                                {opt.category}
-                                {opt.stock != null ? ` · 库存 ${opt.stock}` : ""}
+                                含 {pt.items.map((i) => `${i.name}×${i.quantity}`).join("、")}
+                              </span>
+                              <span className="block text-caption text-muted-foreground">
+                                {pt.validMonths} 个月有效
                               </span>
                             </span>
-                            <span className="tabular shrink-0 text-caption text-muted-foreground">
-                              ¥{(opt.unitPriceCents / 100).toFixed(2)} ＋
+                            <span className="tabular shrink-0 text-caption text-primary">
+                              ¥{pt.price.toFixed(2)} ＋
                             </span>
                           </button>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
+                        ))
+                      )}
+                    </TabsContent>
 
-                {preview && (
+                    {/* 套餐核销：会员已购套餐剩余次数 */}
+                    <TabsContent
+                      value="PACKAGE_REDEMPTION"
+                      className="mt-1.5 min-h-0 flex-1 space-y-1.5 overflow-y-auto"
+                    >
+                      {memberPackages === null ? (
+                        <div className="px-2 py-2 text-caption text-muted-foreground">
+                          加载中…
+                        </div>
+                      ) : redeemGroups.length === 0 ? (
+                        <div className="px-2 py-2 text-caption text-muted-foreground">
+                          该会员暂无可用套餐
+                        </div>
+                      ) : (
+                        redeemGroups.map(({ pkg, items }) => (
+                          <div
+                            key={pkg.id}
+                            className="rounded-lg bg-secondary/60 px-2.5 py-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-body font-medium">
+                                {pkg.name}
+                              </span>
+                              <span className="shrink-0 text-caption text-muted-foreground">
+                                {new Date(pkg.expiresAt).toLocaleDateString("zh-CN")} 到期
+                              </span>
+                            </div>
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {items.map((item) => (
+                                <button
+                                  key={`${item.kind}:${item.name}`}
+                                  type="button"
+                                  onClick={() => addPackageRedeem(pkg, item)}
+                                  className="rounded-md border border-border/70 px-2 py-1 text-caption hover:border-primary/50 hover:bg-primary-soft"
+                                >
+                                  {item.name} 余 {item.remaining} ＋
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </TabsContent>
+                  </Tabs>
+                </div>
+                  </div>
+                </DialogSplitMain>
+
+                <DialogSplitAside>
+                  <div className="space-y-3">
+                  {/* 会员信息常驻右栏：不随左栏滚动而移出视野 */}
+                  <div className="rounded-xl border border-border/60 bg-card p-3">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                        <UserRound className="h-3.5 w-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="truncate text-body font-medium">{data.memberName}</div>
+                        <div className="truncate text-caption text-muted-foreground">
+                          {data.petName} · {data.cageCode}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-2 flex items-center justify-between border-t border-border/60 pt-2 text-caption">
+                      <span className="text-muted-foreground">寄养单号</span>
+                      <span className="tabular">{data.boardingNo}</span>
+                    </div>
+                  </div>
+                  {!preview && (
+                    <div className="py-6 text-center text-caption text-muted-foreground">
+                      费用计算中…
+                    </div>
+                  )}
+                  {preview && (
                   <div className="space-y-1.5 rounded-xl border border-border/60 bg-card p-3">
                     <div className="flex items-center justify-between">
                       <span className="text-caption text-muted-foreground">
@@ -638,18 +849,20 @@ export function CheckOutDialog({
                     </div>
                   </div>
                 )}
+                  </div>
+                </DialogSplitAside>
+              </DialogSplit>
 
-                <div className="flex justify-end gap-2 pt-2">
-                  <Button variant="outline" onClick={() => onOpenChange(false)}>
-                    <X className="h-4 w-4" />
-                    取消
-                  </Button>
-                  <Button onClick={handleSubmit} disabled={pending || !preview}>
-                    <LogOut className="h-4 w-4" />
-                    {pending ? "结算中…" : "确认离店结算"}
-                  </Button>
-                </div>
-              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => onOpenChange(false)}>
+                  <X className="h-4 w-4" />
+                  取消
+                </Button>
+                <Button onClick={handleSubmit} disabled={pending || !preview}>
+                  <LogOut className="h-4 w-4" />
+                  {pending ? "结算中…" : "确认离店结算"}
+                </Button>
+              </DialogFooter>
             </>
           )}
         </DialogContent>
@@ -667,6 +880,57 @@ export function CheckOutDialog({
           onDone();
         }}
       />
+    </>
+  );
+}
+
+// 服务 / 商品可选列表（空态区分「加载中 / 无匹配」）
+function CatalogOptionList({
+  loading,
+  emptyText,
+  options,
+  onPick,
+}: {
+  loading: boolean;
+  emptyText: string;
+  options: CatalogOption[];
+  onPick: (opt: CatalogOption) => void;
+}) {
+  if (loading) {
+    return (
+      <div className="px-2 py-2 text-caption text-muted-foreground">目录加载中…</div>
+    );
+  }
+  if (options.length === 0) {
+    return (
+      <div className="px-2 py-2 text-caption text-muted-foreground">{emptyText}</div>
+    );
+  }
+  return (
+    <>
+      {options.map((opt) => {
+        const out = opt.stock != null && opt.stock <= 0;
+        return (
+          <button
+            key={opt.key}
+            type="button"
+            disabled={out}
+            onClick={() => onPick(opt)}
+            className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-body">{opt.name}</span>
+              <span className="block truncate text-caption text-muted-foreground">
+                {opt.category}
+                {opt.stock != null ? ` · 库存 ${opt.stock}` : ""}
+              </span>
+            </span>
+            <span className="tabular shrink-0 text-caption text-muted-foreground">
+              ¥{(opt.unitPriceCents / 100).toFixed(2)} ＋
+            </span>
+          </button>
+        );
+      })}
     </>
   );
 }

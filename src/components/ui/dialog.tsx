@@ -49,19 +49,29 @@ function DialogOverlay({
   )
 }
 
-// 统一弹窗尺寸：调用方不再各自写 max-w-*，保证 1024×768 下均不出视口
+// 弹窗尺寸语义档：按「内容是什么」选档，调用方不再猜像素。
+// 最小窗口 1500×700，宽度宽裕；高度由 max-h-[90dvh] 统一兜底。
 const DIALOG_SIZE_CLASS = {
-  sm: "sm:max-w-[384px]",
-  md: "sm:max-w-[480px]",
-  lg: "sm:max-w-[640px]",
-  xl: "sm:max-w-[760px]",
-  "2xl": "sm:max-w-[900px]",
+  /** 确认 / 提示 / 轻操作 */
+  confirm: "sm:max-w-[384px]",
+  /** 单列短表单 */
+  form: "sm:max-w-[480px]",
+  /** 两列 / 中等表单 */
+  formWide: "sm:max-w-[640px]",
+  /** 宽表单 */
+  wide: "sm:max-w-[760px]",
+  /** 复杂表单 / 两栏工作区，通常搭配 layout="split" */
+  workspace: "sm:max-w-[900px]",
 } as const
+
+const SCROLLBAR_CLASS =
+  "[&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-2 [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:bg-clip-padding [&::-webkit-scrollbar-corner]:bg-transparent"
 
 function DialogContent({
   className,
   bodyClassName,
-  size = "md",
+  size = "form",
+  layout = "default",
   children,
   showCloseButton = true,
   ...props
@@ -69,12 +79,15 @@ function DialogContent({
   showCloseButton?: boolean
   bodyClassName?: string
   size?: keyof typeof DIALOG_SIZE_CLASS
+  layout?: "default" | "split"
 }) {
+  const isSplit = layout === "split"
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
+        data-layout={layout}
         className={cn(
           "fixed top-1/2 left-1/2 z-50 grid max-h-[90dvh] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl bg-popover text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           DIALOG_SIZE_CLASS[size],
@@ -82,11 +95,14 @@ function DialogContent({
         )}
         {...props}
       >
-        {/* 滚动与内边距放在内层：外层只负责圆角与裁剪，原生滚动条才不会盖住右上/右下圆角 */}
+        {/* 滚动与内边距放在内层：外层只负责圆角与裁剪，原生滚动条才不会盖住右上/右下圆角。
+            split 布局下滚动下放到左栏（DialogSplitMain），body 本身不再滚动，避免嵌套滚动。 */}
         <div
           data-slot="dialog-body"
           className={cn(
-            "flex max-h-[90dvh] min-h-0 w-full flex-col gap-5 overflow-x-hidden overflow-y-auto overscroll-contain px-6 pb-6 pt-0 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-2 [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:bg-clip-padding [&::-webkit-scrollbar-corner]:bg-transparent",
+            "flex max-h-[90dvh] min-h-0 w-full flex-col gap-5 overflow-x-hidden px-6 pb-6 pt-0",
+            isSplit ? "overflow-hidden" : "overflow-y-auto overscroll-contain",
+            !isSplit && SCROLLBAR_CLASS,
             bodyClassName
           )}
         >
@@ -141,7 +157,7 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-mx-6 -mb-6 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-6 sm:flex-row sm:justify-end",
+        "-mx-6 -mb-6 flex shrink-0 flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-6 sm:flex-row sm:justify-end",
         className
       )}
       {...props}
@@ -229,6 +245,46 @@ function DialogDescription({
   )
 }
 
+// 两栏工作区：左栏输入区单一滚动，右栏摘要 / 结算区常驻。
+// 仅配合 layout="split" 使用：结构按 header → DialogSplit（Main + Aside）→ footer 平铺。
+function DialogSplit({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="dialog-split"
+      className={cn("flex min-h-0 flex-1 flex-col sm:flex-row", className)}
+      {...props}
+    />
+  )
+}
+
+function DialogSplitMain({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="dialog-split-main"
+      className={cn(
+        "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain pr-1",
+        SCROLLBAR_CLASS,
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+function DialogSplitAside({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="dialog-split-aside"
+      className={cn(
+        "w-full shrink-0 overflow-y-auto overscroll-contain border-t border-border/60 pt-5 sm:w-[300px] sm:border-t-0 sm:border-l sm:pl-5 sm:pt-0",
+        SCROLLBAR_CLASS,
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
 export {
   Dialog,
   DialogClose,
@@ -238,6 +294,9 @@ export {
   DialogHeader,
   DialogOverlay,
   DialogPortal,
+  DialogSplit,
+  DialogSplitAside,
+  DialogSplitMain,
   DialogTitle,
   DialogTrigger,
 }

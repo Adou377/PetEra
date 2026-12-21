@@ -80,7 +80,7 @@ export function ConvertMemberDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent size="md">
+      <DialogContent size="form">
         <DialogHeader>
           <DialogTitle hint={`散客订单 ${orderNo} 结算后补建 / 关联会员档案，不追溯会员折扣`}>
             转为会员

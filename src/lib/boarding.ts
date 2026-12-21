@@ -11,6 +11,7 @@ import {
 } from "@/lib/ledger";
 import type { OrderReceipt } from "@/lib/contract/orders";
 import type {
+  BoardingExtraKind,
   BoardingExtraLineInput,
   PreviewBoardingFeeData,
 } from "@/lib/contract/boarding";
@@ -125,14 +126,16 @@ type PricingSettings = {
 } | null | undefined;
 
 type ExtraLineRaw = {
-  kind: "SERVICE" | "PRODUCT";
+  kind: BoardingExtraKind;
   refId: string;
   name: string;
   skuId?: string;
   skuName: string | null;
   unitPriceCents: number;
   quantity: number;
-  // 服务类附加项销售员（员工名册 id；null = 老板，不参与提成）；商品行无此字段
+  // 套餐核销：被核销的套餐内项目类型
+  redeemKind?: "SERVICE" | "PRODUCT";
+  // 服务类附加项销售员（员工名册 id；null = 老板，不参与提成）；其余类型无此字段
   staffId?: string | null;
 };
 
@@ -158,16 +161,86 @@ type BoardingPricing = {
   payableCents: number;
 };
 
-// 解析附加消费行（服务 / 商品）：由后端按 refId 取当前标准价与名称，不信任前端传价
+// 解析附加消费行（服务 / 商品 / 套餐购买 / 套餐核销）：由后端按 refId 取当前价格与名称，不信任前端传价
 async function resolveExtraLinesRaw(
   db: Tx,
-  extraLines: BoardingExtraLineInput[] | undefined
+  extraLines: BoardingExtraLineInput[] | undefined,
+  memberId: string
 ): Promise<ExtraLineRaw[]> {
   const raw = extraLines ?? [];
   const out: ExtraLineRaw[] = [];
   for (const line of raw) {
     if (!Number.isInteger(line.quantity) || line.quantity < 1) {
       throw new Error("附加消费数量无效");
+    }
+    if (line.kind === "PACKAGE") {
+      // 套餐购买：按套餐类型当前售价入账（会员折扣不适用，与收银台一致）
+      const pkgType = await db.packageType.findUnique({
+        where: { id: line.refId },
+        select: { id: true, name: true, price: true, status: true },
+      });
+      if (!pkgType) throw new Error("套餐不存在");
+      if (pkgType.status !== "ON_SALE") throw new Error(`套餐已下架：${pkgType.name}`);
+      out.push({
+        kind: "PACKAGE",
+        refId: pkgType.id,
+        name: pkgType.name,
+        skuName: null,
+        unitPriceCents: toCents(Number(pkgType.price)),
+        quantity: line.quantity,
+      });
+      continue;
+    }
+    if (line.kind === "PACKAGE_REDEMPTION") {
+      // 套餐核销：校验归属会员、有效期与该项目剩余次数；不收费但占套餐次数
+      if (!line.redeemKind) throw new Error("套餐核销缺少项目类型");
+      const pkg = await db.package.findUnique({
+        where: { id: line.refId },
+        include: {
+          packageType: {
+            include: {
+              items: {
+                include: {
+                  service: { select: { name: true } },
+                  product: { select: { name: true } },
+                },
+              },
+            },
+          },
+        },
+      });
+      if (!pkg || pkg.memberId !== memberId) {
+        throw new Error("套餐不存在或不属于该会员");
+      }
+      if (pkg.status !== "ACTIVE" || pkg.expiresAt < new Date()) {
+        throw new Error(`套餐不可用：${pkg.packageType.name}`);
+      }
+      const pkgItem = pkg.packageType.items.find((i) => i.kind === line.redeemKind);
+      if (!pkgItem) throw new Error(`套餐不包含该项目：${pkg.packageType.name}`);
+      const redemptions = await db.packageRedemption.findMany({
+        where: { packageId: pkg.id },
+        include: { orderItem: { select: { redeemKind: true } } },
+      });
+      const usedForKind = redemptions
+        .filter((r) => r.orderItem?.redeemKind === line.redeemKind)
+        .reduce((s, r) => s + r.quantity, 0);
+      if (usedForKind + line.quantity > pkgItem.quantity) {
+        throw new Error(`套餐次数不足：${pkg.packageType.name}`);
+      }
+      const itemName =
+        pkgItem.service?.name ??
+        pkgItem.product?.name ??
+        (pkgItem.kind === "SERVICE" ? "服务" : "商品");
+      out.push({
+        kind: "PACKAGE_REDEMPTION",
+        refId: pkg.id,
+        name: `${pkg.packageType.name} · ${itemName}`,
+        skuName: null,
+        unitPriceCents: 0,
+        quantity: line.quantity,
+        redeemKind: line.redeemKind,
+      });
+      continue;
     }
     if (line.kind === "SERVICE") {
       const svc = await db.service.findUnique({
@@ -237,7 +310,12 @@ async function resolveExtraLinesRaw(
 // - 押金先抵充整单合计，超出部分退回会员余额，不足部分为需补付
 async function computeBoardingPricing(
   db: Tx,
-  boarding: { checkInAt: Date; dailyRate: unknown; deposit: unknown },
+  boarding: {
+    memberId: string;
+    checkInAt: Date;
+    dailyRate: unknown;
+    deposit: unknown;
+  },
   member: PricingMember,
   settings: PricingSettings,
   input: {
@@ -260,7 +338,11 @@ async function computeBoardingPricing(
     0,
     days * dailyRateCents + input.extraFeeCents - input.discountCents
   );
-  const rawExtras = await resolveExtraLinesRaw(db, input.extraLines);
+  const rawExtras = await resolveExtraLinesRaw(
+    db,
+    input.extraLines,
+    boarding.memberId
+  );
 
   // 与 settleOrderTx 同口径：会员权益按整单折前合计判定（含「仅全额余额支付才享权益」规则）
   const preDiscountTotal =
@@ -275,10 +357,13 @@ async function computeBoardingPricing(
   const boardingMemberDiscountCents = boardingStandardCents - boardingTotalCents;
 
   const extraLines: ResolvedExtraLine[] = rawExtras.map((l) => {
+    // 与收银台同口径：仅服务 / 商品享受会员等级折扣；套餐购买与套餐核销按原价（核销为 0）
     const rate = benefit
       ? l.kind === "SERVICE"
         ? benefit.serviceDiscount
-        : benefit.productDiscount
+        : l.kind === "PRODUCT"
+          ? benefit.productDiscount
+          : 1
       : 1;
     const unitCents = Math.round(l.unitPriceCents * rate);
     return {
@@ -365,6 +450,7 @@ export async function previewBoardingFee(input: {
       name: l.name,
       skuId: l.skuId,
       skuName: l.skuName,
+      ...(l.redeemKind ? { redeemKind: l.redeemKind } : {}),
       quantity: l.quantity,
       unitPriceCents: l.unitPriceCents,
       unitCents: l.unitCents,
@@ -491,6 +577,8 @@ export async function checkOutBoarding(input: {
             ...(l.skuId ? { skuId: l.skuId } : {}),
             // 服务项销售员（员工名册 id；null = 老板，不参与提成），与收银台结算同口径
             ...(l.kind === "SERVICE" ? { staffId: l.staffId ?? null } : {}),
+            // 套餐核销：被核销的套餐内项目类型（与服务/商品销售员无关）
+            ...(l.kind === "PACKAGE_REDEMPTION" ? { redeemKind: l.redeemKind } : {}),
           })),
         ],
         payments,

@@ -175,7 +175,7 @@ export function StocktakePanel({
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent className="w-full data-[side=right]:sm:max-w-[680px]">
+        <SheetContent size="xl">
           <SheetHeader className="border-b border-border/60 px-6 py-4">
             <SheetTitle className="flex items-center gap-2">
               <ClipboardList className="h-4 w-4 text-primary" />
@@ -266,7 +266,7 @@ export function StocktakePanel({
 
       {/* 盘点单详情 */}
       <Sheet open={detail !== null} onOpenChange={(v) => !v && setDetail(null)}>
-        <SheetContent className="w-full data-[side=right]:sm:max-w-[720px]">
+        <SheetContent size="xl">
           <SheetHeader className="border-b border-border/60 px-6 py-4">
             <SheetTitle>盘点详情 · {detail?.stocktakeNo}</SheetTitle>
           </SheetHeader>

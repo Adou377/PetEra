@@ -123,6 +123,7 @@ export type CheckInBoardingResult =
 export type CheckOutData = {
   boardingId: string;
   boardingNo: string;
+  memberId: string;
   memberName: string;
   memberBalanceCents: number;
   petName: string;
@@ -136,25 +137,35 @@ export type CheckOutDataResult =
   | { ok: true; data: CheckOutData }
   | { ok: false; error: string };
 
-// 离店合并结算的附加消费行（洗护 / 美容 / 商品）：由后端按 refId 取价，前端只传引用与数量
+// 附加消费行类型（与收银台一致）：服务 / 商品 / 套餐购买 / 套餐核销
+export type BoardingExtraKind =
+  | "SERVICE"
+  | "PRODUCT"
+  | "PACKAGE"
+  | "PACKAGE_REDEMPTION";
+
+// 离店合并结算的附加消费行：由后端按 refId 取价，前端只传引用与数量
 export type BoardingExtraLineInput = {
-  kind: "SERVICE" | "PRODUCT";
-  // serviceId / productId
+  kind: BoardingExtraKind;
+  // serviceId / productId / packageTypeId（PACKAGE）/ 已售套餐 packageId（PACKAGE_REDEMPTION）
   refId: string;
   quantity: number;
   // 商品规格（kind=PRODUCT 且有规格时）
   skuId?: string;
+  // 套餐核销时被核销的套餐内项目类型（kind=PACKAGE_REDEMPTION 时必填）
+  redeemKind?: "SERVICE" | "PRODUCT";
   // 服务类附加项的销售员（员工名册 id；null / 不传 = 老板，不参与提成）
   staffId?: string | null;
 };
 
 // 预览返回的附加消费行（含会员折后价，供确认前展示）
 export type PreviewBoardingExtraLine = {
-  kind: "SERVICE" | "PRODUCT";
+  kind: BoardingExtraKind;
   refId: string;
   name: string;
   skuId?: string;
   skuName?: string | null;
+  redeemKind?: "SERVICE" | "PRODUCT";
   quantity: number;
   unitPriceCents: number; // 标准单价
   unitCents: number; // 会员折后单价

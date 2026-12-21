@@ -41,7 +41,7 @@ export function NewProductDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="2xl">
+      <DialogContent size="workspace">
         {open && <ProductForm categories={categories} onCreated={onCreated} onOpenChange={onOpenChange} />}
       </DialogContent>
     </Dialog>

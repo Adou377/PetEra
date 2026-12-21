@@ -294,6 +294,7 @@ export async function getCheckOutData(
     data: {
       boardingId: b.id,
       boardingNo: b.boardingNo,
+      memberId: b.memberId,
       memberName: b.member.name,
       memberBalanceCents: Math.round(Number(b.member.balance) * 100),
       petName: b.pet.name,
@@ -329,12 +330,14 @@ export async function previewBoardingFee(
   }
 }
 
-// 离店合并结算的附加消费行（服务 / 商品；由后端按 refId 取价）
+// 离店合并结算的附加消费行（服务 / 商品 / 套餐购买 / 套餐核销；由后端按 refId 取价）
 const extraLineSchema = z.object({
-  kind: z.enum(["SERVICE", "PRODUCT"]),
+  kind: z.enum(["SERVICE", "PRODUCT", "PACKAGE", "PACKAGE_REDEMPTION"]),
   refId: z.string().min(1),
   quantity: z.number().int().min(1, "数量必须大于 0"),
   skuId: z.string().min(1).optional(),
+  // 套餐核销时被核销的套餐内项目类型
+  redeemKind: z.enum(["SERVICE", "PRODUCT"]).optional(),
   // 服务类附加项销售员（员工名册 id；null / 不传 = 老板）
   staffId: z.string().nullable().optional(),
 });

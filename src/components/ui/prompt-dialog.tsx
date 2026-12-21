@@ -32,7 +32,7 @@ type PromptDialogProps = {
 function PromptDialog({ open, onOpenChange, ...formProps }: PromptDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="sm">
+      <DialogContent size="confirm">
         {/* 关闭即卸载，重新打开时自然重置输入与错误，无需在 effect 中同步 state */}
         {open && <PromptForm {...formProps} onOpenChange={onOpenChange} />}
       </DialogContent>

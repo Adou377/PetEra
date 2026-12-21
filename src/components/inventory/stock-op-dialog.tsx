@@ -86,7 +86,7 @@ export function StockOpDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="sm">
+      <DialogContent size="confirm">
         <DialogHeader>
           <DialogTitle hint={meta.desc}>{meta.title} · {product.name}</DialogTitle>
         </DialogHeader>
@@ -211,7 +211,7 @@ export function ThresholdDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="sm">
+      <DialogContent size="confirm">
         <DialogHeader>
           <DialogTitle hint="库存低于或等于该值时，在看板与商品列表高亮，并生成库存预警提醒；设为 0 表示不提醒">
             预警阈值 · {product.name}

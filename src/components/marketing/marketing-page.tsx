@@ -408,7 +408,7 @@ function NewTemplateDialog({ onCreated }: { onCreated: () => void }) {
         新建模板
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent size="md">
+        <DialogContent size="form">
           <DialogHeader>
             <DialogTitle hint="满减券按固定金额减免；折扣券按百分比折扣（1–99）">新建券模板</DialogTitle>
           </DialogHeader>
@@ -523,7 +523,7 @@ function IssueDialog({ template, onDone }: { template: CouponTemplateView; onDon
         发券
       </Button>
       <Dialog open={open} onOpenChange={(v) => !v && close()}>
-        <DialogContent size="md">
+        <DialogContent size="form">
           <DialogHeader>
             <DialogTitle hint="按模板生成券码，可复制发给会员；绑定会员发券时会校验每人限领">
               发放券 · {template.name}

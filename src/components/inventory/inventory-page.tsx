@@ -377,7 +377,7 @@ function ProductActions({
       />
 
       <Sheet open={logsOpen} onOpenChange={setLogsOpen}>
-        <SheetContent className="w-full data-[side=right]:sm:max-w-[560px]">
+        <SheetContent size="lg">
           <SheetHeader className="border-b border-border/60 px-6 py-4">
             <SheetTitle>库存流水 · {product.name}</SheetTitle>
           </SheetHeader>

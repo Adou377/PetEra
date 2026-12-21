@@ -249,7 +249,7 @@ export function CageManageDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="sm">
+      <DialogContent size="confirm">
         {open && <CageForm onCreated={onCreated} onOpenChange={onOpenChange} />}
       </DialogContent>
     </Dialog>

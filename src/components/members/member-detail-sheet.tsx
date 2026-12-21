@@ -174,7 +174,7 @@ export function MemberDetailSheet() {
     <Sheet open={open} onOpenChange={(v) => !v && closeDetail()}>
       <SheetContent
         side="right"
-        className="w-full data-[side=right]:sm:max-w-[560px]"
+        size="lg"
       >
         <SheetHeader className="border-b border-border/60 px-6 py-4">
           {loading ? (

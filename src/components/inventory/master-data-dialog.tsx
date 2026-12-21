@@ -73,7 +73,7 @@ export function MasterDataDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="lg">
+      <DialogContent size="formWide">
         <DialogHeader>
           <DialogTitle hint="维护品牌与供应商后，新建商品时可直接从下拉中选择">品牌 / 供应商</DialogTitle>
         </DialogHeader>
@@ -99,7 +99,7 @@ export function MasterDataDialog({
                 新增
               </Button>
             </div>
-            <div className="max-h-64 space-y-1 overflow-y-auto">
+            <div className="space-y-1">
               {brands.length === 0 ? (
                 <div className="py-6 text-center text-caption text-muted-foreground">暂无品牌</div>
               ) : (
@@ -137,7 +137,7 @@ export function MasterDataDialog({
                 新增
               </Button>
             </div>
-            <div className="max-h-64 space-y-1 overflow-y-auto">
+            <div className="space-y-1">
               {suppliers.length === 0 ? (
                 <div className="py-6 text-center text-caption text-muted-foreground">暂无供应商</div>
               ) : (

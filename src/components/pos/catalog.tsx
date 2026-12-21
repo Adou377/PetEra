@@ -93,7 +93,7 @@ export function Catalog({ catalog }: { catalog: PosCatalog }) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="relative mb-3">
+      <div className="relative mb-3 shrink-0">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           placeholder="搜索服务 / 商品"
@@ -104,7 +104,7 @@ export function Catalog({ catalog }: { catalog: PosCatalog }) {
       </div>
 
       <Tabs defaultValue="services" className="min-h-0 flex-1">
-        <TabsList stretch="full">
+        <TabsList stretch="full" className="shrink-0">
           <TabsTrigger value="services">
             <Scissors className="h-3.5 w-3.5" />
             服务

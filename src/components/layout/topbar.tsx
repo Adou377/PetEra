@@ -76,7 +76,7 @@ export function Topbar() {
       </div>
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent size="sm">
+        <DialogContent size="confirm">
           <DialogHeader>
             <DialogTitle>退出登录</DialogTitle>
           </DialogHeader>

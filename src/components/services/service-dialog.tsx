@@ -30,7 +30,7 @@ export function ServiceDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="md">
+      <DialogContent size="form">
         {open && (
           <ServiceForm
             key={service?.id ?? "new"}

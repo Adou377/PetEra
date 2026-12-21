@@ -51,7 +51,7 @@ export function NewPackageDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="lg">
+      <DialogContent size="formWide">
         {open && (
           <PackageForm
             formData={formData}

@@ -27,7 +27,7 @@ type LetterDialogProps = {
 export function LetterDialog({ open, onOpenChange, onViewManual }: LetterDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl">
+      <DialogContent size="wide">
         <DialogHeader>
           <div className="flex items-center gap-3">
             <BrandIcon className="h-9 w-9 shrink-0" />

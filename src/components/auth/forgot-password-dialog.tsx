@@ -30,7 +30,7 @@ export function ForgotPasswordDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="md">
+      <DialogContent size="form">
         {/* 关闭即卸载，重新打开时回到第一步并清空输入 */}
         {open && (
           <ForgotPasswordForm defaultAccount={defaultAccount} onClose={() => onOpenChange(false)} />

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
+import { SearchSelect } from "@/components/ui/search-select";
 import { DateField } from "@/components/ui/date-field";
 import { toast } from "sonner";
 import {
@@ -30,7 +31,7 @@ export function CheckInDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl">
+      <DialogContent size="wide">
         {open && <CheckInForm onCreated={onCreated} onOpenChange={onOpenChange} />}
       </DialogContent>
     </Dialog>
@@ -55,8 +56,6 @@ function CheckInForm({
   // 关联预约（选填：从已签到寄养预约一键带出）
   const [presetId, setPresetId] = useState("");
   // 会员搜索
-  const [memberQuery, setMemberQuery] = useState("");
-  const [members, setMembers] = useState<BoardingMember[]>([]);
   const [selectedMember, setSelectedMember] = useState<BoardingMember | null>(null);
   const [petId, setPetId] = useState("");
 
@@ -87,34 +86,10 @@ function CheckInForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 会员搜索防抖
-  useEffect(() => {
-    if (!memberQuery.trim()) return;
-    const timer = setTimeout(async () => {
-      try {
-        setMembers(await searchBoardingMembers(memberQuery.trim()));
-      } catch {
-        setMembers([]);
-      }
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [memberQuery]);
-
-  const onMemberQueryChange = (v: string) => {
-    setMemberQuery(v);
-    if (!v.trim()) setMembers([]);
-  };
-
-  const selectMember = (m: BoardingMember) => {
+  // 选中 / 清空会员时同步重置宠物
+  const handleMemberChange = (m: BoardingMember | null) => {
     setSelectedMember(m);
-    setPetId(m.pets[0]?.id ?? "");
-    setMembers([]);
-    setMemberQuery("");
-  };
-
-  const clearMember = () => {
-    setSelectedMember(null);
-    setPetId("");
+    setPetId(m?.pets[0]?.id ?? "");
   };
 
   // 选择已签到寄养预约 → 带出会员/宠物/笼位
@@ -194,46 +169,37 @@ function CheckInForm({
         {/* 会员 */}
         <div>
           <Label>会员</Label>
-          {selectedMember ? (
-            <div className="flex items-center justify-between rounded-lg bg-secondary/60 px-3 py-2">
-              <div>
-                <span className="text-body font-medium">{selectedMember.name}</span>
-                {selectedMember.phone && (
-                  <span className="ml-2 text-caption text-muted-foreground">{selectedMember.phone}</span>
+          <SearchSelect<BoardingMember>
+            value={selectedMember}
+            onValueChange={handleMemberChange}
+            search={searchBoardingMembers}
+            getKey={(m) => m.id}
+            placeholder="搜索会员"
+            selectedClassName="rounded-lg bg-secondary/60 px-3 py-2"
+            renderOption={(m) => (
+              <>
+                <div>
+                  <div className="text-body">{m.name}</div>
+                  <div className="text-caption text-muted-foreground">{m.phone}</div>
+                </div>
+                {m.pets.length > 0 && (
+                  <span className="text-caption text-muted-foreground">
+                    {m.pets.length} 只宠物
+                  </span>
+                )}
+              </>
+            )}
+            renderValue={(m) => (
+              <div className="flex items-center gap-2">
+                <span className="text-body font-medium">{m.name}</span>
+                {m.phone && (
+                  <span className="text-caption text-muted-foreground">
+                    {m.phone}
+                  </span>
                 )}
               </div>
-              <Button variant="ghost" size="icon-xs" onClick={clearMember}>
-                <X className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          ) : (
-            <div className="relative">
-              <Input
-                placeholder="搜索会员"
-                value={memberQuery}
-                onChange={(e) => onMemberQueryChange(e.target.value)}
-              />
-              {members.length > 0 && (
-                <div className="absolute z-30 mt-1 w-full space-y-1 rounded-xl border border-border/60 bg-popover p-1.5 shadow-popover">
-                  {members.map((m) => (
-                    <button
-                      key={m.id}
-                      onClick={() => selectMember(m)}
-                      className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left hover:bg-secondary"
-                    >
-                      <div>
-                        <div className="text-body">{m.name}</div>
-                        <div className="text-caption text-muted-foreground">{m.phone}</div>
-                      </div>
-                      {m.pets.length > 0 && (
-                        <span className="text-caption text-muted-foreground">{m.pets.length} 只宠物</span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+            )}
+          />
 
           {/* 宠物选择 */}
           {selectedMember && (

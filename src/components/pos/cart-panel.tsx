@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { User, UserRound, Plus, Minus, X, Package, Search, BadgePercent, Check, PencilLine } from "lucide-react";
+import { User, UserRound, Plus, Minus, X, Package, BadgePercent, Check, PencilLine } from "lucide-react";
 import { Popover } from "@base-ui/react/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { SelectField } from "@/components/ui/select-field";
+import { SearchSelect } from "@/components/ui/search-select";
 import { usePosCart, lineBaseUnitCents, lineFinalUnitCents } from "@/stores/pos-cart";
 import { searchMembers, getMemberPackages, listPosStaff } from "@/app/(app)/pos/actions";
 import type { PosMember, PosPackage, PosStaff } from "@/app/(app)/pos/actions";
@@ -47,7 +48,7 @@ export function CartPanel() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex shrink-0 items-center justify-between">
         <h2 className="text-title">已选清单</h2>
         <span className="text-caption text-muted-foreground">
           {items.length} 项
@@ -55,7 +56,7 @@ export function CartPanel() {
       </div>
 
       {pendingOrderNo && (
-        <div className="mb-2 flex items-center justify-between rounded-lg bg-warning/10 px-3 py-2 text-caption text-warning">
+        <div className="mb-2 flex shrink-0 items-center justify-between rounded-lg bg-warning/10 px-3 py-2 text-caption text-warning">
           <span>
             载入待结算订单 <span className="tabular font-medium">{pendingOrderNo}</span>
           </span>
@@ -616,31 +617,41 @@ function LinePriceButton({
 function MemberPicker() {
   const member = usePosCart((s) => s.member);
   const setMember = usePosCart((s) => s.setMember);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<PosMember[]>([]);
-  const [searched, setSearched] = useState(false);
-
-  // 搜索会员（防抖）；搜索中 = 查询非空且尚未返回结果（区别于"无匹配"）
-  const searching =
-    query.trim().length > 0 && !searched && results.length === 0;
-  useEffect(() => {
-    if (!query.trim()) return;
-    const timer = setTimeout(async () => {
-      try {
-        const r = await searchMembers(query.trim());
-        setResults(r);
-      } catch {
-        setResults([]);
-      } finally {
-        setSearched(true);
-      }
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [query]);
 
   return (
-    <div className="rounded-xl border border-border/60 bg-card p-3 shadow-card">
-      {member ? (
+    <SearchSelect<PosMember>
+      value={member}
+      onValueChange={setMember}
+      search={searchMembers}
+      getKey={(m) => m.id}
+      placeholder="选择会员（可散客开单）"
+      emptyText="没有匹配的会员"
+      className="shrink-0 rounded-xl border border-border/60 bg-card p-3 shadow-card"
+      selectedClassName="shrink-0 rounded-xl border border-border/60 bg-card p-3 shadow-card"
+      contentClassName="max-h-52"
+      renderOption={(m) => (
+        <>
+          <div>
+            <div className="text-body">{m.name}</div>
+            <div className="text-caption text-muted-foreground">{m.phone}</div>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-1">
+            <Badge
+              variant="secondary"
+              className="rounded-md px-2 py-0.5 text-[11px]"
+            >
+              {m.levelLabel}
+            </Badge>
+            {m.benefitStatus !== "ACTIVE" && (
+              <span className="text-caption text-warning">无折扣</span>
+            )}
+            <span className="tabular text-caption text-muted-foreground">
+              余额 ¥{m.balance.toFixed(2)}
+            </span>
+          </div>
+        </>
+      )}
+      renderValue={(m) => (
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-soft text-primary">
             <User className="h-4 w-4" />
@@ -648,101 +659,28 @@ function MemberPicker() {
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <span className="truncate text-body font-semibold">
-                {member.name}
+                {m.name}
               </span>
               <Badge
                 variant="secondary"
                 className="rounded-md px-2 py-0.5 text-[11px]"
               >
-                {member.levelLabel}
+                {m.levelLabel}
               </Badge>
             </div>
             <div className="text-caption text-muted-foreground">
-              {member.phone} · 余额 ¥{member.balance.toFixed(2)}
-              {member.giftBalance > 0 && ` · 赠送 ¥${member.giftBalance.toFixed(2)}`}
+              {m.phone} · 余额 ¥{m.balance.toFixed(2)}
+              {m.giftBalance > 0 && ` · 赠送 ¥${m.giftBalance.toFixed(2)}`}
             </div>
-            {member.benefitStatus !== "ACTIVE" && member.benefitReason && (
+            {m.benefitStatus !== "ACTIVE" && m.benefitReason && (
               <div className="mt-1 text-caption text-warning">
-                {member.benefitReason}
+                {m.benefitReason}
               </div>
             )}
           </div>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={() => setMember(null)}
-            title="移除会员"
-          >
-            <X className="h-3.5 w-3.5" />
-          </Button>
         </div>
-      ) : (
-        <>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="选择会员（可散客开单）"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                if (!e.target.value.trim()) {
-                  setResults([]);
-                  setSearched(false);
-                }
-              }}
-              className="h-8 pl-8 text-sm"
-            />
-          </div>
-          {results.length > 0 && (
-            <div className="mt-2 space-y-1">
-              {results.map((m) => (
-                <button
-                  key={m.id}
-                  onClick={() => {
-                    setMember(m);
-                    setQuery("");
-                    setResults([]);
-                    setSearched(false);
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left hover:bg-secondary"
-                >
-                  <div>
-                    <div className="text-body">{m.name}</div>
-                    <div className="text-caption text-muted-foreground">
-                      {m.phone}
-                    </div>
-                  </div>
-                  <div className="flex gap-1">
-                    <Badge
-                      variant="secondary"
-                      className="rounded-md px-2 py-0.5 text-[11px]"
-                    >
-                      {m.levelLabel}
-                    </Badge>
-                    {m.benefitStatus !== "ACTIVE" && (
-                      <span className="text-caption text-warning">无折扣</span>
-                    )}
-                    <span className="tabular text-caption text-muted-foreground">
-                      余额 ¥{m.balance.toFixed(2)}
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-          {searching && (
-            <div className="mt-2 text-caption text-muted-foreground">
-              搜索中…
-            </div>
-          )}
-          {searched && results.length === 0 && (
-            <div className="mt-2 text-caption text-muted-foreground">
-              没有匹配的会员
-            </div>
-          )}
-        </>
       )}
-    </div>
+    />
   );
 }
 
@@ -761,12 +699,12 @@ function PackageRedeem({ memberId }: { memberId: string }) {
   }, [memberId]);
 
   return (
-    <div className="rounded-xl border border-border/60 bg-card p-3 shadow-card">
+    <div className="shrink-0 rounded-xl border border-border/60 bg-card p-3 shadow-card">
       <div className="flex items-center gap-1.5 text-label text-muted-foreground">
         <Package className="h-3.5 w-3.5" />
         套餐核销
       </div>
-      <div className="mt-2 max-h-40 space-y-1.5 overflow-y-auto">
+      <div className="mt-2 max-h-32 space-y-1.5 overflow-y-auto">
         {packages === null ? (
           <div className="text-caption text-muted-foreground">加载中…</div>
         ) : packages.length === 0 ? (

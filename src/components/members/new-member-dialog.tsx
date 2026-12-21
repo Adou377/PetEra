@@ -62,7 +62,7 @@ export function NewMemberDialog() {
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && close()}>
-      <DialogContent size="md">
+      <DialogContent size="form">
         <DialogHeader>
           <DialogTitle>新建会员</DialogTitle>
         </DialogHeader>

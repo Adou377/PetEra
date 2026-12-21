@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
+import { SearchSelect } from "@/components/ui/search-select";
 import { DateField } from "@/components/ui/date-field";
 import { toast } from "sonner";
 import {
@@ -28,7 +29,7 @@ export function NewAppointmentDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl">
+      <DialogContent size="wide">
         {open && <AppointmentForm onCreated={onCreated} onOpenChange={onOpenChange} />}
       </DialogContent>
     </Dialog>
@@ -46,8 +47,6 @@ function AppointmentForm({
   const [formData, setFormData] = useState<AppointmentFormData | null>(null);
 
   // 会员选择
-  const [memberQuery, setMemberQuery] = useState("");
-  const [members, setMembers] = useState<AppointmentMember[]>([]);
   const [selectedMember, setSelectedMember] = useState<AppointmentMember | null>(null);
   const [petId, setPetId] = useState<string>("");
 
@@ -67,35 +66,10 @@ function AppointmentForm({
     getAppointmentFormData().then(setFormData).catch(() => setFormData(null));
   }, []);
 
-  // 会员搜索防抖；memberQuery 清空时通过 onChange 置空 results
-  useEffect(() => {
-    if (!memberQuery.trim()) return;
-    const timer = setTimeout(async () => {
-      try {
-        const r = await searchAppointmentMembers(memberQuery.trim());
-        setMembers(r);
-      } catch {
-        setMembers([]);
-      }
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [memberQuery]);
-
-  const onMemberQueryChange = (v: string) => {
-    setMemberQuery(v);
-    if (!v.trim()) setMembers([]);
-  };
-
-  const selectMember = (m: AppointmentMember) => {
+  // 选中 / 清空会员时同步重置宠物
+  const handleMemberChange = (m: AppointmentMember | null) => {
     setSelectedMember(m);
-    setPetId(m.pets[0]?.id ?? "");
-    setMembers([]);
-    setMemberQuery("");
-  };
-
-  const clearMember = () => {
-    setSelectedMember(null);
-    setPetId("");
+    setPetId(m?.pets[0]?.id ?? "");
   };
 
   const handleSubmit = () => {
@@ -155,48 +129,37 @@ function AppointmentForm({
         {/* 会员 + 宠物 */}
         <div>
           <Label>会员</Label>
-          {selectedMember ? (
-            <div className="flex items-center justify-between rounded-lg bg-secondary/60 px-3 py-2">
-              <div>
-                <span className="text-body font-medium">{selectedMember.name}</span>
-                <span className="ml-2 text-caption text-muted-foreground">
-                  {selectedMember.phone}
-                </span>
-              </div>
-              <Button variant="ghost" size="icon-xs" onClick={clearMember}>
-                <X className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          ) : (
-            <div className="relative">
-              <Input
-                placeholder="搜索会员（选填，可散客预约）"
-                value={memberQuery}
-                onChange={(e) => onMemberQueryChange(e.target.value)}
-              />
-              {members.length > 0 && (
-                <div className="absolute z-30 mt-1 w-full space-y-1 rounded-xl border border-border/60 bg-popover p-1.5 shadow-popover">
-                  {members.map((m) => (
-                    <button
-                      key={m.id}
-                      onClick={() => selectMember(m)}
-                      className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left hover:bg-secondary"
-                    >
-                      <div>
-                        <div className="text-body">{m.name}</div>
-                        <div className="text-caption text-muted-foreground">{m.phone}</div>
-                      </div>
-                      {m.pets.length > 0 && (
-                        <span className="text-caption text-muted-foreground">
-                          {m.pets.length} 只宠物
-                        </span>
-                      )}
-                    </button>
-                  ))}
+          <SearchSelect<AppointmentMember>
+            value={selectedMember}
+            onValueChange={handleMemberChange}
+            search={searchAppointmentMembers}
+            getKey={(m) => m.id}
+            placeholder="搜索会员（选填，可散客预约）"
+            selectedClassName="rounded-lg bg-secondary/60 px-3 py-2"
+            renderOption={(m) => (
+              <>
+                <div>
+                  <div className="text-body">{m.name}</div>
+                  <div className="text-caption text-muted-foreground">{m.phone}</div>
                 </div>
-              )}
-            </div>
-          )}
+                {m.pets.length > 0 && (
+                  <span className="text-caption text-muted-foreground">
+                    {m.pets.length} 只宠物
+                  </span>
+                )}
+              </>
+            )}
+            renderValue={(m) => (
+              <div className="flex items-center gap-2">
+                <span className="text-body font-medium">{m.name}</span>
+                {m.phone && (
+                  <span className="text-caption text-muted-foreground">
+                    {m.phone}
+                  </span>
+                )}
+              </div>
+            )}
+          />
 
           {selectedMember && selectedMember.pets.length > 0 && (
             <div className="mt-2">

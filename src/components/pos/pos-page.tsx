@@ -140,7 +140,7 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
   return (
     <div className="flex h-full flex-col">
       {/* 标题栏 + 挂单/待结算入口（同一个待结算模型） */}
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex shrink-0 items-center justify-between">
         <div className="flex items-center gap-3">
           {pendingOrderNo && (
             <span className="flex items-center gap-1.5 rounded-lg bg-warning/15 px-2.5 py-1 text-caption font-medium text-warning">
@@ -248,15 +248,16 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
         </div>
       </div>
 
-      {/* 已选清单与选择服务按 1:1 弹性分配，结算栏定宽 320；窄屏（<1280）退化为单列堆叠 */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_320px]">
-        <div className="flex h-full flex-col rounded-2xl border border-border/60 bg-card p-4">
+      {/* 已选清单与选择服务按 1:1 弹性分配，结算栏定宽 320；窄屏（<1280）退化为单列堆叠。
+          行高锁死为容器高度，列内容各自内部滚动，避免任一列把整页撑高。 */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_320px] xl:grid-rows-1">
+        <div className="flex h-full min-h-0 flex-col rounded-2xl border border-border/60 bg-card p-4">
           <CartPanel />
         </div>
-        <div className="flex h-full flex-col rounded-2xl border border-border/60 bg-card p-4">
+        <div className="flex h-full min-h-0 flex-col rounded-2xl border border-border/60 bg-card p-4">
           <Catalog catalog={catalog} />
         </div>
-        <div className="h-full">
+        <div className="h-full min-h-0">
           <Settlement />
         </div>
       </div>

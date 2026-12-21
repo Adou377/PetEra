@@ -290,7 +290,7 @@ function StaffFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="lg">
+      <DialogContent size="formWide">
         <DialogHeader>
           <DialogTitle hint="员工仅用于业务指派与提成统计，不创建登录账号；底薪仅录入展示，本期不做工资核算">
             {staff ? "编辑员工" : "新增员工"}

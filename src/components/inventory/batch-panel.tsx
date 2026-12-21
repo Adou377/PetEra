@@ -59,7 +59,7 @@ export function BatchPanel({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full data-[side=right]:sm:max-w-[560px]">
+      <SheetContent size="lg">
         <SheetHeader className="border-b border-border/60 px-6 py-4">
           <SheetTitle className="flex items-center gap-2">
             <Layers className="h-4 w-4 text-primary" />
