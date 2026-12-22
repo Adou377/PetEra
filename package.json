@@ -15,7 +15,9 @@
     "build:mac-intel": "node scripts/build.cjs mac-x64",
     "build:mac-arm": "node scripts/build.cjs mac-arm64",
     "build:mac-universal": "node scripts/build.cjs mac-universal",
-    "build:all": "node scripts/build.cjs all"
+    "build:all": "node scripts/build.cjs all",
+    "seed:demo": "tsx scripts/demo-reset/main.ts",
+    "seed:demo:verify": "tsx scripts/demo-reset/verify.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
