@@ -127,12 +127,13 @@ export const Channel = {
   // P1-F：导出数据
   dashboardExportGoods: "dashboard:exportGoods",
 
-  // P1-C：财务
+  // P1-C：支出管理
   financeAddExpense: "finance:addExpense",
   financeListExpenses: "finance:listExpenses",
   financeDeleteExpense: "finance:deleteExpense",
   financeProfitReport: "finance:profitReport",
   financeProfitDaily: "finance:profitDaily",
+  financeExportExpenses: "finance:exportExpenses",
 
   // P1-D：营销（优惠券）
   marketingListTemplates: "marketing:listCouponTemplates",

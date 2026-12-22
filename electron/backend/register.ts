@@ -166,6 +166,7 @@ export function registerAll(): void {
   registerChannel(Channel.financeDeleteExpense, finance.deleteExpense);
   registerChannel(Channel.financeProfitReport, finance.getProfitReport);
   registerChannel(Channel.financeProfitDaily, finance.getProfitDaily);
+  registerChannel(Channel.financeExportExpenses, finance.exportExpenses);
 
   // ===== 员工提成 =====
   registerChannel(Channel.commissionOverview, commission.getCommissionOverview);

@@ -1,19 +1,29 @@
 "use client";
 
-// P1-C：财务管理页——利润报表 + 费用录入/列表
-// 统计周期与经营看板一致：自然周期（本月/上月/本季度/本年/指定月份/自定义区间）
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { Plus, Trash2, TrendingUp, TrendingDown } from "lucide-react";
+// 支出管理页 —— 写侧：录入支出、维护台账、导出。
+//
+// ⚠️ **职责边界（2026-12-22 整改）**：
+// 本页**不再展示利润报表**（营业额 / 商品成本 / 利润 / 毛利率 / 客单价）。
+// 那些是「读」侧内容，已整体上移到**经营看板** —— 两边同时放会导致
+// 「看板显示本月赚 27,850，支出管理页显示另一个数」这种对不上的情况。
+//
+// 本页只负责：
+// 1. 录入支出（写）
+// 2. 支出台账（查：分类汇总 + 明细流水 + 删除）
+// 3. 导出（支出流水 / 利润表）
+//
+// 周期口径与经营看板**完全一致**（同一个 resolveRange），保证同区间可对账。
+
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { Plus, Trash2, Download, FileSpreadsheet, Wallet, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DatePicker } from "@/components/ui/date-picker";
 import { SelectField } from "@/components/ui/select-field";
 import { Pagination, usePageSize } from "@/components/ui/pagination";
-import { StatCard } from "@/components/ui/stat-card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import {
@@ -23,29 +33,36 @@ import {
   DataTableState,
   ListPageHeader,
   ListPageShell,
+  ListPageToolbar,
 } from "@/components/layout/list-page";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { dateKey, formatPeriodSummary } from "@/lib/date";
 import { formatYuan } from "@/lib/format";
 import {
-  getProfitReport,
-  getProfitDaily,
   listExpenses,
   addExpense,
   deleteExpense,
+  exportExpenses,
+  getProfitReport,
+  getProfitDaily,
 } from "@/app/(app)/finance/actions";
 import type {
-  ProfitReport,
-  ProfitTrend,
   ExpenseView,
-  ExpenseRange,
+  FinanceRange,
   FinanceRangePreset,
 } from "@/app/(app)/finance/actions";
+import { downloadCsv, expensesToCsv, nowStamp, profitReportToCsv } from "@/lib/export-csv";
 
 const EXPENSE_CATEGORIES = ["房租", "水电", "工资", "采购", "其他"];
 
-// 时间范围预设：自然周期（整月/整季/整年）+ 任意指定月份 + 自定义区间（同经营看板）
+/** 固定费用类别（与看板内核的 FIXED_EXPENSE_CATEGORIES 一致） */
+const FIXED_CATEGORIES = ["房租", "工资", "水电"];
+
+/** 不计入利润的类别（采购走库存入库，避免与商品成本重复扣减） */
+const NON_PROFIT_CATEGORIES = ["采购"];
+
+// 时间范围预设：与经营看板同一套自然周期语义
 const RANGE_OPTIONS: { value: FinanceRangePreset; label: string }[] = [
   { value: "thisMonth", label: "本月" },
   { value: "lastMonth", label: "上月" },
@@ -55,18 +72,8 @@ const RANGE_OPTIONS: { value: FinanceRangePreset; label: string }[] = [
   { value: "custom", label: "自定义" },
 ];
 
-const EXPENSE_RANGE_OPTIONS: { value: ExpenseRange; label: string }[] = [
-  { value: "today", label: "今日" },
-  { value: "thisWeek", label: "本周" },
-  { value: "thisMonth", label: "本月" },
-  { value: "all", label: "全部" },
-];
-
-const GRANULARITY_LABELS: Record<ProfitTrend["granularity"], string> = {
-  day: "按日",
-  week: "按周",
-  month: "按月",
-};
+/** 单笔金额上限（元）—— 防止手滑多打一个 0 */
+const MAX_AMOUNT = 1_000_000;
 
 export function FinancePage() {
   const {
@@ -79,19 +86,21 @@ export function FinancePage() {
     updateMonth,
     updateCustom,
   } = useDateRange<FinanceRangePreset>({ initialPreset: "thisMonth" });
-  const [report, setReport] = useState<ProfitReport | null>(null);
-  const [trend, setTrend] = useState<ProfitTrend | null>(null);
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
   const [expenses, setExpenses] = useState<ExpenseView[]>([]);
-  // 删除费用记录的二次确认目标
+  const [summary, setSummary] = useState<{
+    range: FinanceRange;
+    total: number;
+    count: number;
+    byCategory: { category: string; amount: number; count: number }[];
+    profitCountingTotal: number;
+    fixedTotal: number;
+  } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ExpenseView | null>(null);
-  const [range, setRange] = useState<ExpenseRange>("thisMonth");
-  const [total, setTotal] = useState(0);
-  const [expenseCount, setExpenseCount] = useState(0);
   const [expensePage, setExpensePage] = useState(1);
   const [expensePageSize, setExpensePageSize] = usePageSize();
   const [, startTransition] = useTransition();
-  const reportReqRef = useRef(0);
+  const [exporting, setExporting] = useState(false);
 
   // 费用表单
   const [category, setCategory] = useState(EXPENSE_CATEGORIES[0]);
@@ -99,52 +108,28 @@ export function FinancePage() {
   const [occurredAt, setOccurredAt] = useState("");
   const [remark, setRemark] = useState("");
 
-  // 利润明细柱图容器宽度（用于按实际可用宽度动态决定显示多少个日期标签）
-  const [chartEl, setChartEl] = useState<HTMLDivElement | null>(null);
-  const [chartWidth, setChartWidth] = useState(0);
-  useEffect(() => {
-    if (!chartEl) return;
-    const update = () => setChartWidth(chartEl.clientWidth);
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(chartEl);
-    return () => ro.disconnect();
-  }, [chartEl]);
-
-  const loadReport = useCallback(() => {
-    const reqId = ++reportReqRef.current;
-    startTransition(async () => {
-      try {
-        const [r, t] = await Promise.all([
-          getProfitReport(activeRange),
-          getProfitDaily(activeRange),
-        ]);
-        if (reqId !== reportReqRef.current) return;
-        setReport(r);
-        setTrend(t);
-      } catch (e) {
-        if (reqId !== reportReqRef.current) return;
-        toast.error((e as Error).message || "利润报表加载失败");
-      }
-    });
-  }, [activeRange]);
-
   const loadExpenses = useCallback(() => {
     startTransition(async () => {
-      const r = await listExpenses({
-        range,
-        skip: (expensePage - 1) * expensePageSize,
-        take: expensePageSize,
-      });
-      setExpenses(r.expenses);
-      setTotal(r.total);
-      setExpenseCount(r.count);
+      try {
+        const r = await listExpenses({
+          range: activeRange,
+          skip: (expensePage - 1) * expensePageSize,
+          take: expensePageSize,
+        });
+        setExpenses(r.expenses);
+        setSummary({
+          range: r.range,
+          total: r.total,
+          count: r.count,
+          byCategory: r.byCategory,
+          profitCountingTotal: r.profitCountingTotal,
+          fixedTotal: r.fixedTotal,
+        });
+      } catch (e) {
+        toast.error((e as Error).message || "费用列表加载失败");
+      }
     });
-  }, [range, expensePage, expensePageSize]);
-
-  useEffect(() => {
-    loadReport();
-  }, [loadReport]);
+  }, [activeRange, expensePage, expensePageSize]);
 
   useEffect(() => {
     loadExpenses();
@@ -156,6 +141,24 @@ export function FinancePage() {
     if (!(amt > 0)) {
       toast.error("请输入正确的费用金额");
       return;
+    }
+    if (amt > MAX_AMOUNT) {
+      toast.error(`单笔金额不能超过 ${MAX_AMOUNT.toLocaleString("zh-CN")} 元`);
+      return;
+    }
+    // 未来日期多半是录错了 —— 提前拦住，避免费用落到错误的周期
+    if (occurredAt) {
+      const d = new Date(occurredAt);
+      if (Number.isNaN(d.getTime())) {
+        toast.error("发生日期格式不正确");
+        return;
+      }
+      const today = new Date();
+      today.setHours(23, 59, 59, 999);
+      if (d.getTime() > today.getTime()) {
+        toast.error("发生日期不能晚于今天");
+        return;
+      }
     }
     const r = await addExpense({
       category,
@@ -172,7 +175,6 @@ export function FinancePage() {
     setRemark("");
     setOccurredAt("");
     void loadExpenses();
-    void loadReport();
   };
 
   const removeExpense = async (id: string) => {
@@ -182,7 +184,6 @@ export function FinancePage() {
       return;
     }
     void loadExpenses();
-    void loadReport();
   };
 
   // 删除费用记录：二次确认通过后执行
@@ -193,174 +194,147 @@ export function FinancePage() {
     await removeExpense(target.id);
   };
 
-  // 利润明细柱状（所选周期内按日/周/月聚合）
-  const trendPoints = useMemo(() => trend?.points ?? [], [trend]);
-  const maxAbs = Math.max(...trendPoints.map((d) => Math.abs(d.profit)), 1);
-  const hoveredPoint = hoverIdx !== null ? trendPoints[hoverIdx] : undefined;
-
-  // 测量日期标签实际文字宽度（画布按 10px 实际字体测量，兼容中文“月”和跨年标签）
-  const labelWidth = useMemo(() => {
-    if (trendPoints.length === 0) return 0;
-    if (typeof document === "undefined") return 6 * Math.max(...trendPoints.map((p) => p.label.length));
-    const ctx = document.createElement("canvas").getContext("2d");
-    if (!ctx) return 6 * Math.max(...trendPoints.map((p) => p.label.length));
-    const fontFamily = getComputedStyle(document.body).fontFamily || "sans-serif";
-    ctx.font = `10px ${fontFamily}`;
-    return Math.max(...trendPoints.map((p) => ctx.measureText(p.label).width));
-  }, [trendPoints]);
-
-  // 根据容器宽度计算可完整展示且互不重叠的日期标签索引（尽量多显示）
-  const visibleLabelIndexes = useMemo(() => {
-    const visible = new Set<number>();
-    const n = trendPoints.length;
-    if (n === 0) return visible;
-    if (n === 1) {
-      visible.add(0);
-      return visible;
+  /** 导出支出流水（全部记录，不只是当前页） */
+  const handleExportExpenses = async () => {
+    setExporting(true);
+    try {
+      const rows = await exportExpenses(activeRange);
+      downloadCsv(
+        `支出流水_${nowStamp()}.csv`,
+        expensesToCsv(
+          rows.map((r) => ({
+            occurredAt: r.occurredAt,
+            category: r.category,
+            amount: r.amount,
+            remark: r.remark,
+            staffName: r.staffName,
+            countsInProfit: r.countsInProfit,
+          }))
+        )
+      );
+      toast.success(`已导出 ${rows.length} 条支出记录`, { id: "export-expenses" });
+    } catch {
+      toast.error("导出失败", { id: "export-expenses" });
+    } finally {
+      setExporting(false);
     }
-    if (chartWidth <= 0) {
-      visible.add(n - 1);
-      return visible;
+  };
+
+  /** 导出利润表（数据源与经营看板完全同源） */
+  const handleExportProfit = async () => {
+    setExporting(true);
+    try {
+      const [report, trend] = await Promise.all([
+        getProfitReport(activeRange),
+        getProfitDaily(activeRange),
+      ]);
+      const revenue = report.revenue;
+      const rows = [
+        { label: "营业额", amount: report.revenue, ratio: revenue > 0 ? 1 : null },
+        {
+          label: "商品成本",
+          amount: report.productCost,
+          ratio: revenue > 0 ? report.productCost / revenue : null,
+        },
+        {
+          label: "毛利",
+          amount: report.revenue - report.productCost,
+          ratio: revenue > 0 ? (report.revenue - report.productCost) / revenue : null,
+        },
+        {
+          label: "期间费用（已排除采购类）",
+          amount: report.expense,
+          ratio: revenue > 0 ? report.expense / revenue : null,
+        },
+        {
+          label: "净利",
+          amount: report.profit,
+          ratio: revenue > 0 ? report.profit / revenue : null,
+        },
+        { label: "有效订单数", amount: report.orderCount, ratio: null },
+        {
+          label: "客单价",
+          amount: report.avgOrderValue,
+          ratio: null,
+          note: "营业额 ÷ 有效订单数",
+        },
+        {
+          label: "服务单均实收",
+          amount: report.serviceAvgValue,
+          ratio: null,
+          note: "营业额 ÷ 含服务条目的订单数",
+        },
+      ];
+      // 附周期趋势明细
+      const trendRows = trend.points.map((p) => ({
+        label: `趋势 ${p.label}`,
+        amount: p.profit,
+        ratio: p.revenue > 0 ? p.profit / p.revenue : null,
+        note: `营业额 ${p.revenue.toFixed(2)} · 成本 ${p.productCost.toFixed(2)} · 费用 ${p.expense.toFixed(2)}`,
+      }));
+      downloadCsv(
+        `利润表_${nowStamp()}.csv`,
+        profitReportToCsv([...rows, ...trendRows])
+      );
+      toast.success("已导出利润表", { id: "export-profit" });
+    } catch {
+      toast.error("导出失败", { id: "export-profit" });
+    } finally {
+      setExporting(false);
     }
-    const colGap = 4; // 与柱列 gap-1 对应
-    const colWidth = (chartWidth - (n - 1) * colGap) / n;
-    const pitch = colWidth + colGap; // 相邻柱中心距
-    const minSpacing = labelWidth + 10; // 标签之间至少留 10px 空隙
-    const step = Math.max(1, Math.ceil(minSpacing / pitch));
-    // 从最后一列（最近日期）往前按最小满足间距的步长铺开，保证尽可能密且不重叠
-    for (let i = n - 1; i >= 0; i -= step) visible.add(i);
-    // 首列若与最近已显示标签仍保持足够间距，则补上首列日期
-    const firstShown = n - 1 - Math.floor((n - 1) / step) * step;
-    if (firstShown > 0 && firstShown * pitch >= minSpacing) visible.add(0);
-    return visible;
-  }, [trendPoints.length, chartWidth, labelWidth]);
+  };
+
+  const maxCategoryAmount = useMemo(
+    () => Math.max(...(summary?.byCategory.map((c) => c.amount) ?? [0]), 1),
+    [summary]
+  );
 
   return (
     <ListPageShell>
-      {/* 利润汇总：固定区，不参与列表滚动 */}
       <ListPageHeader>
-        <DateRangePicker
-          presets={RANGE_OPTIONS}
-          preset={preset}
-          onPresetChange={handlePresetChange}
-          month={month}
-          onMonthChange={updateMonth}
-          custom={custom}
-          onCustomChange={updateCustom}
-          error={customError}
-          summary={report ? formatPeriodSummary(report.range) : "加载中…"}
-          className="gap-x-2 gap-y-2"
-        />
+        <ListPageToolbar>
+          <DateRangePicker
+            presets={RANGE_OPTIONS}
+            preset={preset}
+            onPresetChange={handlePresetChange}
+            month={month}
+            onMonthChange={updateMonth}
+            custom={custom}
+            onCustomChange={updateCustom}
+            error={customError}
+            summary={summary ? formatPeriodSummary(summary.range) : "加载中…"}
+            className="gap-x-2 gap-y-2"
+          />
 
-        {report === null ? (
-          <div className="text-caption text-muted-foreground">加载中…</div>
-        ) : (
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
-            <StatCard size="md" label="实收" value={`¥${formatYuan(report.revenue)}`} />
-            <StatCard
-              size="md"
-              label="商品成本"
-              value={`¥${formatYuan(report.productCost)}`}
-              unit={report.costEstimated ? "含估算*" : undefined}
-            />
-            <StatCard size="md" label="费用" value={`¥${formatYuan(report.expense)}`} />
-            <div
-              className={cn(
-                "rounded-[20px] p-5 shadow-card",
-                report.profit >= 0 ? "bg-success/10" : "bg-destructive/10"
-              )}
-            >
-              <div className="text-caption text-muted-foreground">利润</div>
-              <div className="mt-1.5 flex items-center gap-1.5">
-                {report.profit >= 0 ? (
-                  <TrendingUp className="h-4 w-4 text-success" />
-                ) : (
-                  <TrendingDown className="h-4 w-4 text-destructive" />
-                )}
-                <span className={cn("tabular text-title font-semibold", report.profit >= 0 ? "text-success" : "text-destructive")}>
-                  ¥{formatYuan(report.profit)}
-                </span>
-              </div>
-            </div>
-            <StatCard
-              size="md"
-              label="客单价"
-              value={`¥${formatYuan(report.avgOrderValue)}`}
-              unit={`${report.orderCount} 单`}
-            />
-            <StatCard
-              size="md"
-              label="毛利率"
-              value={`${(report.grossMargin * 100).toFixed(1)}%`}
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" disabled={exporting} onClick={() => void handleExportExpenses()}>
+              <Download className="h-4 w-4" />
+              导出支出流水
+            </Button>
+            <Button variant="outline" size="sm" disabled={exporting} onClick={() => void handleExportProfit()}>
+              <FileSpreadsheet className="h-4 w-4" />
+              导出利润表
+            </Button>
           </div>
-        )}
-        {report?.costEstimated && (
-          <p className="text-caption text-warning">
-            * 部分历史订单未记录成本快照，按商品当前进价估算
-          </p>
-        )}
+        </ListPageToolbar>
       </ListPageHeader>
 
-      {/* 下方两栏：左侧为利润明细 + 费用录入（非列表区块），右侧费用列表接入统一列表骨架 */}
-      <div className="grid min-h-0 flex-1 gap-4 overflow-auto lg:grid-cols-2 lg:grid-rows-1 lg:overflow-hidden">
-        <div className="flex min-h-0 min-w-0 flex-col gap-4 lg:overflow-auto lg:pr-1">
-          {/* 利润明细（按所选自然周期） */}
-          {trend && trendPoints.length > 0 && (
-            <div className="min-w-0 shrink-0 overflow-hidden rounded-[20px] bg-card p-5 shadow-card">
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <span className="shrink-0 text-label text-muted-foreground">
-                  利润明细（{GRANULARITY_LABELS[trend.granularity]}）
-                </span>
-                <span
-                  className={cn(
-                    "min-w-0 truncate text-caption",
-                    hoveredPoint ? "tabular text-foreground" : "text-muted-foreground"
-                  )}
-                >
-                  {hoveredPoint
-                    ? `${hoveredPoint.label} · 利润 ¥${formatYuan(hoveredPoint.profit)}`
-                    : report?.range.periodLabel}
-                </span>
-              </div>
-              <div ref={setChartEl} className="flex w-full min-w-0 gap-1">
-                {trendPoints.map((d, i) => {
-                  const h = Math.max(4, Math.round((Math.abs(d.profit) / maxAbs) * 100));
-                  const negative = d.profit < 0;
-                  const showLabel = visibleLabelIndexes.has(i);
-                  return (
-                    <div
-                      key={`${d.label}-${i}`}
-                      className="group flex min-w-0 flex-1 flex-col items-center"
-                      onMouseEnter={() => setHoverIdx(i)}
-                      onMouseLeave={() => setHoverIdx((cur) => (cur === i ? null : cur))}
-                    >
-                      <div className="flex h-28 w-full items-end justify-center">
-                        <div
-                          className={cn(
-                            "w-full max-w-6 rounded-t-md transition-opacity",
-                            negative ? "bg-destructive/60" : "bg-success/60",
-                            d.profit === 0 && "bg-muted",
-                            hoverIdx !== null && hoverIdx !== i && "opacity-45"
-                          )}
-                          style={{ height: `${h}%`, minHeight: 4 }}
-                          title={`${d.label} · 利润 ¥${formatYuan(d.profit)}`}
-                        />
-                      </div>
-                      {/* 标签按列居中但允许溢出到相邻空列，避免窄列把日期裁切不全 */}
-                      <span className="mt-1.5 block h-3.5 w-full min-w-max text-center text-[10px] leading-none whitespace-nowrap text-muted-foreground">
-                        {showLabel ? d.label : ""}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+      {/* 职责边界提示：经营结果去经营看板看 */}
+      <div className="flex items-start gap-2.5 rounded-xl border border-border/50 bg-muted/30 px-3.5 py-2.5 text-caption text-muted-foreground">
+        <Wallet className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <span>
+          本页只管<strong className="font-medium text-foreground">支出</strong>的录入与台账。
+          营业额、利润、毛利率这些经营结果在
+          <strong className="font-medium text-foreground">经营看板</strong>看（口径同源，导出可直接对账）。
+        </span>
+      </div>
 
-          {/* 录入费用 */}
+      <div className="grid min-h-0 flex-1 gap-4 overflow-auto lg:grid-cols-2 lg:grid-rows-1 lg:overflow-hidden">
+        {/* 左栏：录入 + 分类汇总 */}
+        <div className="flex min-h-0 min-w-0 flex-col gap-4 lg:overflow-auto lg:pr-1">
+          {/* 录入支出 */}
           <div className="shrink-0 rounded-[20px] bg-card p-5 shadow-card">
-            <div className="mb-4 text-title font-semibold">录入费用</div>
+            <div className="mb-4 text-title font-semibold">录入支出</div>
             <form onSubmit={submitExpense} className="space-y-3">
               <div>
                 <Label>类别</Label>
@@ -373,6 +347,16 @@ export function FinancePage() {
                     label: c,
                   }))}
                 />
+                {NON_PROFIT_CATEGORIES.includes(category) && (
+                  <p className="mt-1.5 text-caption text-warning">
+                    「采购」不计入利润 —— 商品进货请在库存模块入库，此处只记非货品支出，避免与商品成本重复扣减。
+                  </p>
+                )}
+                {FIXED_CATEGORIES.includes(category) && (
+                  <p className="mt-1.5 text-caption text-muted-foreground">
+                    固定费用 —— 计入保本线（固定支出 ÷ 毛利率）。
+                  </p>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -408,41 +392,113 @@ export function FinancePage() {
               </div>
               <Button type="submit" className="w-full">
                 <Plus className="h-3.5 w-3.5" />
-                记录费用
+                记录支出
               </Button>
             </form>
           </div>
+
+          {/* 分类汇总（支出侧视角：钱花在哪了） */}
+          <div className="shrink-0 rounded-[20px] bg-card p-5 shadow-card">
+            <div className="mb-3 flex items-baseline justify-between gap-2">
+              <span className="text-label">分类汇总</span>
+              <span className="tabular text-caption text-muted-foreground">
+                合计 ¥{formatYuan(summary?.total ?? 0)} ·{" "}
+                {summary?.count ?? 0} 笔
+              </span>
+            </div>
+
+            {summary && summary.byCategory.length > 0 ? (
+              <>
+                <div className="space-y-2.5">
+                  {summary.byCategory.map((c) => {
+                    const isFixed = FIXED_CATEGORIES.includes(c.category);
+                    const isNonProfit = NON_PROFIT_CATEGORIES.includes(c.category);
+                    return (
+                      <div key={c.category} className="flex items-center gap-3">
+                        <span className="w-14 shrink-0 truncate text-body text-muted-foreground">
+                          {c.category}
+                        </span>
+                        <span className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
+                          <span
+                            className="block h-full rounded-full bg-chart-1 transition-[width] duration-500"
+                            style={{
+                              width: `${((c.amount / maxCategoryAmount) * 100).toFixed(1)}%`,
+                            }}
+                          />
+                        </span>
+                        <span className="tabular w-[86px] shrink-0 text-right text-body">
+                          <b className="font-medium">¥{formatYuan(c.amount)}</b>
+                        </span>
+                        <span className="tabular w-9 shrink-0 text-right text-caption text-muted-foreground">
+                          {c.count} 笔
+                        </span>
+                        {isNonProfit ? (
+                          <span
+                            className="w-11 shrink-0 whitespace-nowrap rounded-full bg-warning/15 px-1 py-0.5 text-center text-[10px] text-warning"
+                            title="采购走库存入库，不计入利润"
+                          >
+                            不计利
+                          </span>
+                        ) : isFixed ? (
+                          <span
+                            className="w-11 shrink-0 whitespace-nowrap rounded-full bg-muted px-1 py-0.5 text-center text-[10px] text-muted-foreground"
+                            title="固定费用：计入保本线"
+                          >
+                            固定
+                          </span>
+                        ) : (
+                          <span className="w-11 shrink-0" />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-4 space-y-1.5 border-t border-border/60 pt-3.5 text-caption">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">计入利润的支出</span>
+                    <span className="tabular font-semibold text-foreground">
+                      ¥{formatYuan(summary.profitCountingTotal)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">其中固定费用</span>
+                    <span className="tabular font-semibold text-foreground">
+                      ¥{formatYuan(summary.fixedTotal)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">采购（走库存，不计利）</span>
+                    <span className="tabular font-semibold text-foreground">
+                      ¥
+                      {formatYuan(
+                        summary.total - summary.profitCountingTotal
+                      )}
+                    </span>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <p className="text-caption text-muted-foreground">
+                本区间还没有支出记录
+              </p>
+            )}
+          </div>
         </div>
 
-        {/* 费用列表：统一列表骨架（内部滚动 + 底部分页） */}
+        {/* 右栏：支出台账明细 */}
         <div className="flex min-h-0 flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-title font-semibold">费用列表</div>
-            <Tabs
-              value={range}
-              onValueChange={(v) => {
-                setRange(v as ExpenseRange);
-                setExpensePage(1);
-              }}
-            >
-              <TabsList>
-                {EXPENSE_RANGE_OPTIONS.map((o) => (
-                  <TabsTrigger key={o.value} value={o.value}>
-                    {o.label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-          </div>
-
-          <div className="shrink-0 text-caption text-muted-foreground">
-            合计 <span className="tabular font-semibold text-foreground">¥{formatYuan(total)}</span>
+            <div className="text-title font-semibold">支出台账</div>
+            <span className="tabular text-caption text-muted-foreground">
+              合计 ¥{formatYuan(summary?.total ?? 0)} · {summary?.count ?? 0} 笔
+            </span>
           </div>
 
           <DataTableShell>
             <DataTableBody>
               {expenses.length === 0 ? (
-                <DataTableState>暂无费用记录</DataTableState>
+                <DataTableState>暂无支出记录</DataTableState>
               ) : (
                 <div className="space-y-2 p-4">
                   {expenses.map((e) => (
@@ -452,12 +508,28 @@ export function FinancePage() {
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <Badge className="rounded-md bg-primary-soft text-primary-ink">{e.category}</Badge>
-                          <span className="tabular text-body font-semibold">¥{formatYuan(e.amount)}</span>
+                          <Badge className="rounded-md bg-primary-soft text-primary-ink">
+                            {e.category}
+                          </Badge>
+                          {!e.countsInProfit && (
+                            <span
+                              className="whitespace-nowrap rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] text-warning"
+                              title="采购走库存入库，不计入利润"
+                            >
+                              不计利
+                            </span>
+                          )}
+                          <span className="tabular text-body font-semibold">
+                            ¥{formatYuan(e.amount)}
+                          </span>
                         </div>
                         <div className="flex min-w-0 flex-wrap items-center gap-x-1 text-caption text-muted-foreground">
-                          <span className="tabular shrink-0">{dateKey(new Date(e.occurredAt))}</span>
-                          {e.remark && <span className="min-w-0 truncate">· {e.remark}</span>}
+                          <span className="tabular shrink-0">
+                            {dateKey(new Date(e.occurredAt))}
+                          </span>
+                          {e.remark && (
+                            <span className="min-w-0 truncate">· {e.remark}</span>
+                          )}
                           {e.staffName && <span className="shrink-0">· {e.staffName}</span>}
                         </div>
                       </div>
@@ -479,24 +551,40 @@ export function FinancePage() {
               <Pagination
                 page={expensePage}
                 pageSize={expensePageSize}
-                total={expenseCount}
-                unit="条费用记录"
+                total={summary?.count ?? 0}
+                unit="条支出记录"
                 onPageChange={setExpensePage}
                 onPageSizeChange={setExpensePageSize}
               />
             </DataTableFooter>
           </DataTableShell>
+
+          {/* 利润报表已上移到经营看板 —— 留一个明确入口，避免找不到 */}
+          <div className="flex shrink-0 items-center justify-between gap-3 rounded-xl border border-border/50 px-3.5 py-2.5 text-caption">
+            <span className="text-muted-foreground">
+              想看利润、毛利率、费用率？去经营看板。
+            </span>
+            <a
+              href="/dashboard"
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1 font-medium text-primary-ink hover:underline"
+              )}
+            >
+              经营看板
+              <ArrowRight className="h-3 w-3" />
+            </a>
+          </div>
         </div>
       </div>
 
-      {/* 删除费用记录 */}
+      {/* 删除支出记录 */}
       <ConfirmDialog
         open={deleteTarget !== null}
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
-        title="删除该费用记录？"
-        description="删除后不可恢复，该笔费用不再计入利润报表。"
+        title="删除该支出记录？"
+        description="删除后不可恢复，该笔支出不再计入费用台账。"
         confirmLabel="删除记录"
         tone="destructive"
         onConfirm={() => void confirmRemoveExpense()}

@@ -17,6 +17,10 @@ import { goodsToCsv, downloadCsv } from "@/lib/export-csv";
 import { formatYuan } from "@/lib/format";
 
 const REPORT_NAMES: Record<DashboardRangePreset, string> = {
+  today: "经营日报",
+  yesterday: "经营日报",
+  thisWeek: "经营周报",
+  lastWeek: "经营周报",
   thisMonth: "经营月报",
   lastMonth: "经营月报",
   thisQuarter: "经营季报",
@@ -79,7 +83,7 @@ export function WeeklyReportCard({
         <div className="space-y-4 border-t border-border/60 px-5 py-4">
           {/* 核心指标 */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <Metric label="实收" value={`¥${formatYuan(profit.revenue)}`} />
+            <Metric label="营业额" value={`¥${formatYuan(profit.revenue)}`} />
             <Metric label="订单数" value={`${data.orderCount} 单`} />
             <Metric label="客单价" value={`¥${formatYuan(profit.avgOrderValue)}`} />
             <Metric
@@ -169,7 +173,11 @@ function SubList({ title, rows }: { title: string; rows: { text: string; value: 
     <div className="rounded-xl bg-muted/40 px-3 py-2.5">
       <div className="mb-2 text-caption text-muted-foreground">{title}</div>
       {rows.length === 0 ? (
-        <div className="text-caption text-muted-foreground">暂无数据</div>
+        <div className="text-caption text-muted-foreground">
+          {title.includes("服务")
+            ? "本区间没有服务成交"
+            : "本区间没有商品成交"}
+        </div>
       ) : (
         <div className="space-y-1.5">
           {rows.map((r, i) => (

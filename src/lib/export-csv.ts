@@ -205,6 +205,74 @@ export function commissionDetailToCsv(rows: CommissionDetailExportRow[]): string
   return "\ufeff" + [header.join(","), ...lines, totalLine].join("\r\n");
 }
 
+// ============ 支出流水导出 ============
+
+export type ExpenseExportRow = {
+  occurredAt: string;
+  category: string;
+  amount: number;
+  remark: string | null;
+  staffName: string | null;
+  /** 是否计入利润（「采购」为 false） */
+  countsInProfit: boolean;
+};
+
+/**
+ * 支出流水表。
+ *
+ * 末尾附合计行：与页面显示的合计一致（导出与页面同源同数）。
+ */
+export function expensesToCsv(rows: ExpenseExportRow[]): string {
+  const header = ["日期", "类别", "金额(元)", "备注", "经办人", "计入利润"];
+  const lines = rows.map((r) =>
+    [
+      r.occurredAt.slice(0, 10),
+      r.category,
+      r.amount.toFixed(2),
+      r.remark ?? "",
+      r.staffName ?? "",
+      r.countsInProfit ? "是" : "否",
+    ]
+      .map(esc)
+      .join(",")
+  );
+  const total = rows.reduce((s, r) => s + r.amount, 0);
+  const totalLine = ["合计", "", total.toFixed(2), "", "", ""].map(esc).join(",");
+  return "\ufeff" + [header.join(","), ...lines, totalLine].join("\r\n");
+}
+
+// ============ 利润表导出 ============
+
+export type ProfitReportExportRow = {
+  /** 行名 */
+  label: string;
+  /** 金额（元） */
+  amount: number;
+  /** 占比 / 比率（0-1）；无则 null */
+  ratio: number | null;
+  /** 补充说明 */
+  note?: string;
+};
+
+/**
+ * 利润表（区间汇总）。
+ *
+ * ⚠️ 数据源与经营看板**完全同源**（同一内核），导出内容与看板数值逐项相等。
+ */
+export function profitReportToCsv(rows: ProfitReportExportRow[]): string {
+  const header = ["项目", "金额(元)", "占营业额"];
+  const lines = rows.map((r) =>
+    [
+      r.label,
+      r.amount.toFixed(2),
+      r.ratio === null ? "" : `${(r.ratio * 100).toFixed(1)}%`,
+    ]
+      .map(esc)
+      .join(",")
+  );
+  return "\ufeff" + [header.join(","), ...lines].join("\r\n");
+}
+
 // 触发浏览器下载
 export function downloadCsv(filename: string, csv: string): void {
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });

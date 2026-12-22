@@ -39,7 +39,7 @@ export const MIN_CHROMA = 0.1;
 export const MAX_CHROMA = 0.2;
 
 /** 浅色 primary 的白字对比度目标 */
-const LIGHT_PRIMARY_MIN_CONTRAST = 3.25;
+const LIGHT_PRIMARY_MIN_CONTRAST = 4.5;
 /** 浅色 primary-foreground 取白的最低门槛 */
 const FOREGROUND_WHITE_MIN_CONTRAST = 3.0;
 

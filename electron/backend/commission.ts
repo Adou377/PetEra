@@ -6,7 +6,7 @@
 // 口径见 `docs/plans/员工提成计算页设计方案.md` §5.1。
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { resolveDashboardRange } from "@/lib/dashboard";
+import { resolveDashboardRange } from "@/lib/dashboard-core";
 import { computeCommission, type CommissionSourceItem } from "@/lib/commission";
 import type { Ctx } from "../src/ipc";
 import type {

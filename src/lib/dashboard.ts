@@ -2,185 +2,70 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import { getLevelByKey, resolveLevels } from "@/lib/member-level";
+import { computeCommission, type CommissionSourceItem } from "@/lib/commission";
+import { dayStart } from "@/lib/date";
 import {
-  computeCommission,
-  type CommissionSourceItem,
-} from "@/lib/commission";
-import {
-  MAX_CUSTOM_DAYS,
-  dateKey,
-  dayStart,
-  parseLocalDate as parseDateLabel,
-  parseMonthLabel,
-} from "@/lib/date";
+  aggregatePeriod,
+  buildKpis,
+  buildProfitWaterfall,
+  buildTrendSeries,
+  computeBreakEven,
+  computeCashPosition,
+  computeCustomerHealth,
+  computeOpsHealth,
+  computePackageBalance,
+  computeStaffEfficiency,
+  computeStorageBalanceSeries,
+  computeStoragePosition,
+  computeUnitPrices,
+  fixedExpense,
+  FIXED_EXPENSE_CATEGORIES,
+  PURCHASE_CATEGORY,
+  MOM_LABEL,
+  serviceRatio,
+  previousRange,
+  resolveRange,
+  round2,
+  round4,
+  trendGranularityFor,
+  YOY_LABEL,
+  yoyRange,
+  type AggCashInput,
+  type AggExpense,
+  type CustomerOrderRow,
+  type PeriodMetrics,
+  type PeriodOrderRow,
+  type ProductStockRow,
+  type SoldPackageRow,
+  type StorageLogRow,
+  type UnitPriceSource,
+} from "@/lib/dashboard-core";
+import type {
+  DashboardFinance,
+  StorageHealth,
+  TrendTotals,
+} from "@/lib/contract/dashboard";
 import type {
   CommissionSummary,
   DashboardData,
-  DashboardProfit,
   DashboardRange,
   DashboardRangeInput,
-  DashboardRangePreset,
   ExportGoodsRow,
   LevelStat,
   PackageRedemptionStat,
-  RevenueMixPoint,
   SalesRankItem,
   StockWarningItem,
   TodayOverview,
   TopStorageMember,
   TrendGranularity,
-  TrendPoint,
 } from "@/lib/contract/dashboard";
 
-// 经营数据看板聚合（设计文档 §3.8）
-// 全部在 JS 侧聚合（Decimal → Number），金额输出为元（number）
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-
-// ============ 时间范围解析（自然周期：本月/上月/本季度/本年/指定月份/自定义） ============
-
-function isRangePreset(value: unknown): value is DashboardRangePreset {
-  return (
-    value === "thisMonth" ||
-    value === "lastMonth" ||
-    value === "thisQuarter" ||
-    value === "thisYear" ||
-    value === "month" ||
-    value === "custom"
-  );
-}
-
-// 自然月信息：start 含、end 不含（次月 1 日 0 点）、lastDay 为当月最后一天
-function monthMeta(y: number, m0: number) {
-  const start = new Date(y, m0, 1);
-  const end = new Date(y, m0 + 1, 1);
-  const lastDay = new Date(y, m0 + 1, 0);
-  const days = lastDay.getDate();
-  return { start, end, lastDay, days, periodLabel: `${y}年${m0 + 1}月` };
-}
-
-export function resolveDashboardRange(input?: DashboardRangeInput): {
-  start: Date; // 含（自然日 0 点）
-  end: Date; // 不含（结束日次日 0 点）
-  range: DashboardRange;
-} {
-  const rawPreset = input?.preset;
-  const preset: DashboardRangePreset = isRangePreset(rawPreset) ? rawPreset : "thisMonth";
-  const today = dayStart(new Date());
-
-  if (preset === "custom") {
-    const start = parseDateLabel(input?.start);
-    const endDay = parseDateLabel(input?.end);
-    if (!start || !endDay) throw new Error("请选择完整的开始和结束日期");
-    if (start.getTime() > endDay.getTime()) throw new Error("开始日期不能晚于结束日期");
-    const days = Math.round((endDay.getTime() - start.getTime()) / 86400000) + 1;
-    if (days > MAX_CUSTOM_DAYS) throw new Error(`自定义区间最长支持 ${MAX_CUSTOM_DAYS} 天`);
-    const end = new Date(endDay);
-    end.setDate(end.getDate() + 1);
-    return {
-      start,
-      end,
-      range: {
-        preset,
-        label: "自定义区间",
-        periodLabel: "自定义区间",
-        startLabel: dateKey(start),
-        endLabel: dateKey(endDay),
-        days,
-      },
-    };
-  }
-
-  if (preset === "month") {
-    const parsed = parseMonthLabel(input?.month);
-    if (!parsed) throw new Error("请选择要查看的月份");
-    const m = monthMeta(parsed.y, parsed.m0);
-    return {
-      start: m.start,
-      end: m.end,
-      range: {
-        preset,
-        label: m.periodLabel,
-        periodLabel: m.periodLabel,
-        startLabel: dateKey(m.start),
-        endLabel: dateKey(m.lastDay),
-        days: m.days,
-      },
-    };
-  }
-
-  if (preset === "thisMonth" || preset === "lastMonth") {
-    const anchor =
-      preset === "lastMonth"
-        ? new Date(today.getFullYear(), today.getMonth() - 1, 1)
-        : today;
-    const m = monthMeta(anchor.getFullYear(), anchor.getMonth());
-    return {
-      start: m.start,
-      end: m.end,
-      range: {
-        preset,
-        label: preset === "thisMonth" ? "本月" : "上月",
-        periodLabel: m.periodLabel,
-        startLabel: dateKey(m.start),
-        endLabel: dateKey(m.lastDay),
-        days: m.days,
-      },
-    };
-  }
-
-  if (preset === "thisQuarter") {
-    const y = today.getFullYear();
-    const q = Math.floor(today.getMonth() / 3);
-    const start = new Date(y, q * 3, 1);
-    const end = new Date(y, q * 3 + 3, 1);
-    const lastDay = new Date(y, q * 3 + 3, 0);
-    const days = Math.round((end.getTime() - start.getTime()) / 86400000);
-    return {
-      start,
-      end,
-      range: {
-        preset,
-        label: "本季度",
-        periodLabel: `${y}年第${q + 1}季度`,
-        startLabel: dateKey(start),
-        endLabel: dateKey(lastDay),
-        days,
-      },
-    };
-  }
-
-  // thisYear
-  const y = today.getFullYear();
-  const start = new Date(y, 0, 1);
-  const end = new Date(y + 1, 0, 1);
-  const lastDay = new Date(y, 11, 31);
-  const days = Math.round((end.getTime() - start.getTime()) / 86400000);
-  return {
-    start,
-    end,
-    range: {
-      preset: "thisYear",
-      label: "本年",
-      periodLabel: `${y}年`,
-      startLabel: dateKey(start),
-      endLabel: dateKey(lastDay),
-      days,
-    },
-  };
-}
-
-// 趋势图粒度：月类按日、季度按自然周、年度按自然月；自定义按跨度自动选择
-export function trendGranularityFor(preset: DashboardRangePreset, days: number): TrendGranularity {
-  if (preset === "thisMonth" || preset === "lastMonth" || preset === "month") return "day";
-  if (preset === "thisQuarter") return "week";
-  if (preset === "thisYear") return "month";
-  if (days <= 31) return "day";
-  if (days <= 180) return "week";
-  return "month";
-}
+// 经营数据看板聚合（薄编排层）。
+//
+// ★ 口径唯一事实源是 `src/lib/dashboard-core.ts`（纯函数内核）。
+//   本文件只负责「取数 → 调内核 → 组装返回值」，**不得在这里重写任何口径**；
+//   `electron/backend/finance.ts`（支出管理）同样只调内核，两边数值必须逐项相等。
+//   指标口径全文见 `docs/plans/经营看板重构设计方案.md` §4.3。
 
 // ============ 实时概览 ============
 
@@ -191,7 +76,7 @@ export async function getTodayOverview(): Promise<TodayOverview> {
   const [paidOrders, cages, products] = await Promise.all([
     prisma.order.findMany({
       where: { status: "PAID", createdAt: { gte: start, lt: end } },
-      select: { actualAmount: true, items: { select: { kind: true } } },
+      select: { actualAmount: true, refundedAmount: true, totalAmount: true, items: { select: { kind: true } } },
     }),
     prisma.cage.findMany({ select: { status: true } }),
     prisma.product.findMany({
@@ -203,16 +88,18 @@ export async function getTodayOverview(): Promise<TodayOverview> {
     }),
   ]);
 
-  const todayRevenue = paidOrders.reduce((s, o) => s + Number(o.actualAmount), 0);
-  const todayOrders = paidOrders.filter((o) =>
-    o.items.some((i) => i.kind === "SERVICE")
-  ).length;
+  // 今日营业额（净额：实付 − 已退）
+  let todayRevenue = 0;
+  let todayOrders = 0;
+  for (const o of paidOrders) {
+    if (Number(o.refundedAmount) >= Number(o.totalAmount)) continue;
+    todayRevenue += Number(o.actualAmount) - Number(o.refundedAmount);
+    if (o.items.some((i) => i.kind === "SERVICE")) todayOrders += 1;
+  }
 
   const totalCages = cages.length;
   const occupied = cages.filter((c) => c.status === "OCCUPIED").length;
-  const boardingOccupancy = totalCages
-    ? Math.round((occupied / totalCages) * 100)
-    : 0;
+  const boardingOccupancy = totalCages ? Math.round((occupied / totalCages) * 100) : 0;
 
   const stockWarning = products.filter(
     (p) => p.stock <= p.warningThreshold && p.warningThreshold > 0
@@ -227,90 +114,7 @@ export async function getTodayOverview(): Promise<TodayOverview> {
     })
   ).length;
 
-  return { todayRevenue, todayOrders, boardingOccupancy, stockWarning, expiryWarning };
-}
-
-// ============ 趋势（按区间长度自动选择日/周/月粒度） ============
-
-type TrendOrder = { createdAt: Date; amount: number };
-
-function buildRevenueTrend(
-  orders: TrendOrder[],
-  start: Date,
-  end: Date,
-  granularity: TrendGranularity
-): TrendPoint[] {
-  if (end.getTime() <= start.getTime()) return [];
-
-  // 按日
-  if (granularity === "day") {
-    const keys: string[] = [];
-    const labels: string[] = [];
-    const sums = new Map<string, number>();
-    const days = Math.round((end.getTime() - start.getTime()) / 86400000);
-    for (let i = 0; i < days; i++) {
-      const d = new Date(start);
-      d.setDate(d.getDate() + i);
-      const k = dateKey(d);
-      keys.push(k);
-      labels.push(`${d.getMonth() + 1}/${d.getDate()}`);
-      sums.set(k, 0);
-    }
-    for (const o of orders) {
-      const k = dateKey(o.createdAt);
-      if (sums.has(k)) sums.set(k, sums.get(k)! + o.amount);
-    }
-    return keys.map((k, i) => ({ label: labels[i], value: Math.round(sums.get(k) ?? 0) }));
-  }
-
-  // 按周（自然周：周一至周日，首尾按区间裁剪）
-  if (granularity === "week") {
-    const buckets: { start: number; end: number; label: string; sum: number }[] = [];
-    let cursor = new Date(start);
-    while (cursor.getTime() < end.getTime()) {
-      const dow = (cursor.getDay() + 6) % 7; // 周一 = 0
-      const nextMonday = new Date(cursor);
-      nextMonday.setDate(nextMonday.getDate() + (7 - dow));
-      const bucketEnd = nextMonday.getTime() < end.getTime() ? nextMonday : end;
-      buckets.push({
-        start: cursor.getTime(),
-        end: bucketEnd.getTime(),
-        label: `${cursor.getMonth() + 1}/${cursor.getDate()}`,
-        sum: 0,
-      });
-      cursor = new Date(bucketEnd);
-    }
-    for (const o of orders) {
-      const t = o.createdAt.getTime();
-      const b = buckets.find((x) => t >= x.start && t < x.end);
-      if (b) b.sum += o.amount;
-    }
-    return buckets.map((b) => ({ label: b.label, value: Math.round(b.sum) }));
-  }
-
-  // 按月（自然月）
-  const months: { key: string; y: number; m: number; sum: number }[] = [];
-  const cursor = new Date(start.getFullYear(), start.getMonth(), 1);
-  const lastDay = new Date(end.getTime() - 1);
-  while (cursor.getTime() <= lastDay.getTime()) {
-    months.push({
-      key: `${cursor.getFullYear()}-${cursor.getMonth()}`,
-      y: cursor.getFullYear(),
-      m: cursor.getMonth() + 1,
-      sum: 0,
-    });
-    cursor.setMonth(cursor.getMonth() + 1);
-  }
-  const byKey = new Map(months.map((m) => [m.key, m]));
-  for (const o of orders) {
-    const b = byKey.get(`${o.createdAt.getFullYear()}-${o.createdAt.getMonth()}`);
-    if (b) b.sum += o.amount;
-  }
-  const crossYear = months.length > 1 && months[0].y !== months[months.length - 1].y;
-  return months.map((m) => ({
-    label: crossYear ? `${String(m.y).slice(2)}/${m.m}` : `${m.m}月`,
-    value: Math.round(m.sum),
-  }));
+  return { todayRevenue: round2(todayRevenue), todayOrders, boardingOccupancy, stockWarning, expiryWarning };
 }
 
 // ============ 会员分析 ============
@@ -474,10 +278,197 @@ export async function getPackageRedemptionRate(): Promise<PackageRedemptionStat[
     });
 }
 
+// ============ 客户健康（S5） ============
+
+/** 复购回溯窗口（天）：默认 90 天 —— 宠物行业的常用口径 */
+export const REPEAT_WINDOW_DAYS = 90;
+
+/**
+ * 取会员成交记录（用于复购率与贡献榜）。
+ *
+ * ⚠️ 全历史查询可能较大，但只取 4 个字段且走 `memberId` 索引；
+ * 单店量级（月均数百单）完全可接受。宁可多查一次，也不要为了性能牺牲口径准确性。
+ */
+export async function loadCustomerOrders(
+  start: Date,
+  end: Date
+): Promise<{
+  current: CustomerOrderRow[];
+  history: CustomerOrderRow[];
+  memberInfo: Map<string, { name: string; phone: string }>;
+}> {
+  const [periodOrders, allOrders] = await Promise.all([
+    prisma.order.findMany({
+      where: { status: "PAID", createdAt: { gte: start, lt: end } },
+      select: {
+        memberId: true,
+        createdAt: true,
+        actualAmount: true,
+        refundedAmount: true,
+        totalAmount: true,
+      },
+    }),
+    prisma.order.findMany({
+      where: { status: "PAID", memberId: { not: null } },
+      select: {
+        memberId: true,
+        createdAt: true,
+        actualAmount: true,
+        refundedAmount: true,
+        totalAmount: true,
+      },
+    }),
+  ]);
+
+  const toRow = (o: {
+    memberId: string | null;
+    createdAt: Date;
+    actualAmount: unknown;
+    refundedAmount: unknown;
+    totalAmount: unknown;
+  }): CustomerOrderRow => ({
+    memberId: o.memberId,
+    createdAt: o.createdAt,
+    // 全额退款的单不算成交
+    netAmount:
+      Number(o.refundedAmount) >= Number(o.totalAmount)
+        ? 0
+        : Number(o.actualAmount) - Number(o.refundedAmount),
+  });
+
+  const memberIds = [
+    ...new Set(allOrders.map((o) => o.memberId).filter((id): id is string => id !== null)),
+  ];
+  const members = await prisma.member.findMany({
+    where: { id: { in: memberIds } },
+    select: { id: true, name: true, phone: true },
+  });
+  const memberInfo = new Map(
+    members.map((m) => [m.id, { name: m.name, phone: m.phone }])
+  );
+
+  return {
+    current: periodOrders.map(toRow),
+    history: allOrders.map(toRow),
+    memberInfo,
+  };
+}
+
+// ============ 次卡余量（S5） ============
+
+/**
+ * 取已售套餐的余量数据。
+ *
+ * 套餐总次数 = `PackageType.items` 的 quantity 之和（与结算时的核销口径一致，
+ * 见 `src/lib/ledger.ts` 的 `totalQty` 计算）。
+ */
+export async function loadSoldPackages(): Promise<SoldPackageRow[]> {
+  const [packages, redeemed] = await Promise.all([
+    prisma.package.findMany({
+      select: {
+        id: true,
+        status: true,
+        packageType: {
+          select: {
+            price: true,
+            items: { select: { quantity: true } },
+          },
+        },
+      },
+    }),
+    prisma.packageRedemption.groupBy({
+      by: ["packageId"],
+      _sum: { quantity: true },
+    }),
+  ]);
+  const redeemedByPkg = new Map(
+    redeemed.map((r) => [r.packageId, r._sum.quantity ?? 0])
+  );
+  return packages.map((p) => ({
+    id: p.id,
+    status: p.status,
+    totalTimes: p.packageType.items.reduce((s, i) => s + i.quantity, 0),
+    redeemedTimes: redeemedByPkg.get(p.id) ?? 0,
+    price: Number(p.packageType.price),
+  }));
+}
+
+// ============ 运营健康（S7） ============
+
+/** 取库存与周期销量（用于滞销分析） */
+export async function loadProductStock(
+  start: Date,
+  end: Date
+): Promise<ProductStockRow[]> {
+  const [products, sold] = await Promise.all([
+    prisma.product.findMany({
+      select: { id: true, name: true, stock: true, costPrice: true },
+    }),
+    prisma.orderItem.groupBy({
+      by: ["productId"],
+      where: {
+        kind: "PRODUCT",
+        productId: { not: null },
+        order: { status: "PAID", createdAt: { gte: start, lt: end } },
+      },
+      _sum: { quantity: true },
+    }),
+  ]);
+  const soldByProduct = new Map(
+    sold.map((s) => [s.productId, s._sum.quantity ?? 0])
+  );
+  return products.map((p) => ({
+    id: p.id,
+    name: p.name,
+    stock: p.stock,
+    costPrice: Number(p.costPrice),
+    soldQuantity: soldByProduct.get(p.id) ?? 0,
+  }));
+}
+
+// ============ 储值余额历史序列（S5-0） ============
+
+/**
+ * 回溯近 N 个月的月末储值余额。
+ *
+ * 取全部储值流水（含 `balanceAfter` 与 `giftAmount`），在内存里按会员逐时点回溯 ——
+ * 比逐月查库 N 次快得多。
+ */
+export async function loadStorageBalanceSeries(
+  months: number
+): Promise<{ label: string; balance: number; gift: number }[]> {
+  const logs = await prisma.balanceLog.findMany({
+    select: {
+      memberId: true,
+      createdAt: true,
+      balanceAfter: true,
+      giftAmount: true,
+    },
+  });
+  const rows: StorageLogRow[] = logs.map((l) => ({
+    memberId: l.memberId,
+    createdAt: l.createdAt,
+    balanceAfter: l.balanceAfter / 100,
+    giftDelta: l.giftAmount / 100,
+  }));
+
+  // 时点：近 N 个月末（含本月末）
+  const points: { label: string; at: Date }[] = [];
+  const now = new Date();
+  for (let i = months - 1; i >= 0; i--) {
+    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1 - i, 1);
+    points.push({
+      label: `${monthEnd.getFullYear()}/${monthEnd.getMonth() + 1}`,
+      at: monthEnd,
+    });
+  }
+  return computeStorageBalanceSeries(rows, points);
+}
+
 // ============ 导出商品销售汇总（按所选时间范围） ============
 
 export async function getExportGoodsSummary(input?: DashboardRangeInput): Promise<ExportGoodsRow[]> {
-  const { start, end } = resolveDashboardRange(input);
+  const { start, end } = resolveRange(input);
   const items = await prisma.orderItem.findMany({
     where: {
       kind: "PRODUCT",
@@ -522,31 +513,52 @@ export async function getExportGoodsSummary(input?: DashboardRangeInput): Promis
     .sort((a, b) => b.sales - a.sales);
 }
 
-// ============ 看板数据总装（按所选时间范围） ============
+// ============ 储值余额快照（时点回溯） ============
 
-export async function getDashboardData(input?: DashboardRangeInput): Promise<DashboardData> {
-  const { start, end, range } = resolveDashboardRange(input);
+/**
+ * 回溯「截止某时刻」的会员储值余额快照。
+ *
+ * 原理：`BalanceLog.balanceAfter` 记录**每次变动后的总余额**（单位：分），
+ * 且四条余额变动路径（充值 / 消费 / 退款回补 / 退卡）都会写流水，
+ * 因此「某会员在时点 T 的余额」= 该会员在 T 之前最后一条流水的 `balanceAfter`。
+ * 赠送金同理：`Σ giftAmount` 即当前赠送金余额。
+ *
+ * @param cutoff 截止时刻（不含）
+ */
+export async function storageSnapshotAt(cutoff: Date): Promise<{
+  balance: number;
+  gift: number;
+}> {
+  const logs = await prisma.balanceLog.findMany({
+    where: { createdAt: { lt: cutoff } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { memberId: true, balanceAfter: true, giftAmount: true },
+  });
+  let balanceCents = 0;
+  let giftCents = 0;
+  const seen = new Set<string>();
+  for (const l of logs) {
+    giftCents += l.giftAmount; // 累计赠送金（与顺序无关）
+    if (seen.has(l.memberId)) continue;
+    seen.add(l.memberId);
+    balanceCents += l.balanceAfter; // 每个会员的最后一条
+  }
+  return { balance: balanceCents / 100, gift: giftCents / 100 };
+}
 
-  const [
-    overview,
-    memberLevels,
-    topStored,
-    serviceRanking,
-    productRanking,
-    stockWarnings,
-    packageRates,
-    paidOrders,
-    newMembers,
-    storageLogs,
-    expenses,
-  ] = await Promise.all([
-    getTodayOverview(),
-    getMemberLevelStats(),
-    getTopStoredMembers(),
-    getServiceRanking(start, end),
-    getProductRanking(start, end),
-    getStockWarnings(),
-    getPackageRedemptionRate(),
+// ============ 周期取数（看板与支出管理共用） ============
+
+/**
+ * 取周期内的订单行与费用（Decimal 已转 number）。
+ *
+ * 看板与支出管理都调用本函数取数，再交给 `@/lib/dashboard-core` 计算 ——
+ * 两边因此既是**同一份数据**、也是**同一份口径**，数值必然逐项相等。
+ */
+export async function loadPeriodRows(start: Date, end: Date): Promise<{
+  rows: PeriodOrderRow[];
+  expenses: AggExpense[];
+}> {
+  const [orders, expenses] = await Promise.all([
     prisma.order.findMany({
       where: { status: "PAID", createdAt: { gte: start, lt: end } },
       select: {
@@ -554,6 +566,7 @@ export async function getDashboardData(input?: DashboardRangeInput): Promise<Das
         actualAmount: true,
         refundedAmount: true,
         totalAmount: true,
+        balanceAmount: true,
         createdAt: true,
         staffId: true,
         staff: { select: { name: true } },
@@ -571,77 +584,490 @@ export async function getDashboardData(input?: DashboardRangeInput): Promise<Das
             staffId: true,
             staff: { select: { name: true } },
             product: { select: { costPrice: true } },
-            // 提成规则快照（结算时冻结）；无快照时回退服务当前值
+            // 服务分类（分项均价按服务分类拆分）+ 提成规则快照（结算时冻结；无快照时回退服务当前值）
             commissionType: true,
             commissionRate: true,
             commissionFixed: true,
             service: {
-              select: { commissionType: true, commissionRate: true, commissionFixed: true },
+              select: {
+                category: { select: { name: true } },
+                commissionType: true,
+                commissionRate: true,
+                commissionFixed: true,
+              },
             },
           },
         },
       },
     }),
-    prisma.member.count({ where: { createdAt: { gte: start, lt: end } } }),
-    prisma.balanceLog.findMany({
-      where: { type: "RECHARGE", createdAt: { gte: start, lt: end } },
-      select: { amount: true },
-    }),
     prisma.expense.findMany({
       where: { occurredAt: { gte: start, lt: end } },
-      select: { amount: true },
+      select: { amount: true, category: true, occurredAt: true },
     }),
   ]);
 
-  // 有效订单：已支付且未全额退款
-  const validOrders = paidOrders.filter((o) => Number(o.refundedAmount) < Number(o.totalAmount));
-  const revenue = validOrders.reduce((s, o) => s + Number(o.actualAmount), 0);
-  const serviceOrderCount = validOrders.filter((o) =>
-    o.items.some((i) => i.kind === "SERVICE")
-  ).length;
-  const avgOrderValue = serviceOrderCount > 0 ? revenue / serviceOrderCount : 0;
+  const rows: PeriodOrderRow[] = orders.map((o) => ({
+    id: o.id,
+    actualAmount: Number(o.actualAmount),
+    refundedAmount: Number(o.refundedAmount),
+    totalAmount: Number(o.totalAmount),
+    balanceAmount: Number(o.balanceAmount),
+    createdAt: o.createdAt,
+    staffId: o.staffId,
+    staffName: o.staff?.name ?? null,
+    items: o.items.map((i) => ({
+      id: i.id,
+      kind: i.kind,
+      name: i.name,
+      quantity: i.quantity,
+      refundedQuantity: i.refundedQuantity,
+      subtotal: Number(i.subtotal),
+      paidAmount: Number(i.paidAmount),
+      refundedAmount: Number(i.refundedAmount),
+      costPrice: i.costPrice === null ? null : Number(i.costPrice),
+      currentCostPrice:
+        i.product?.costPrice === null || i.product?.costPrice === undefined
+          ? null
+          : Number(i.product.costPrice),
+      staffId: i.staffId,
+      staffName: i.staff?.name ?? null,
+      serviceCategory: i.service?.category.name ?? null,
+      commissionType: i.commissionType,
+      commissionRate: i.commissionRate === null ? null : Number(i.commissionRate),
+      commissionFixed: i.commissionFixed === null ? null : Number(i.commissionFixed),
+      serviceCommissionType: i.service?.commissionType ?? null,
+      serviceCommissionRate:
+        i.service?.commissionRate === null || i.service?.commissionRate === undefined
+          ? null
+          : Number(i.service.commissionRate),
+      serviceCommissionFixed:
+        i.service?.commissionFixed === null || i.service?.commissionFixed === undefined
+          ? null
+          : Number(i.service.commissionFixed),
+    })),
+  }));
 
-  // 收入构成
-  const mixTotals = { 服务: 0, 商品: 0, 寄养: 0, 套餐: 0 };
-  for (const o of validOrders) {
-    for (const i of o.items) {
-      const v = Number(i.subtotal);
-      if (i.kind === "SERVICE") mixTotals.服务 += v;
-      else if (i.kind === "PRODUCT") mixTotals.商品 += v;
-      else if (i.kind === "BOARDING_FEE") mixTotals.寄养 += v;
-      else if (i.kind === "PACKAGE") mixTotals.套餐 += v;
-    }
-  }
-  const revenueMix: RevenueMixPoint[] = Object.entries(mixTotals)
-    .map(([label, value]) => ({ label, value: round2(value) }))
-    .filter((x) => x.value > 0);
+  const aggExpenses: AggExpense[] = expenses.map((e) => ({
+    category: e.category,
+    amount: Number(e.amount),
+    occurredAt: e.occurredAt,
+  }));
 
-  // 商品成本（costPrice 快照优先；null → 当前进价估算）
-  let productCost = 0;
-  let costEstimated = false;
+  return { rows, expenses: aggExpenses };
+}
+
+// ============ 周期度量（当前 / 环比 / 同比） ============
+
+/** 一个统计周期的全部取数（订单、费用、支付、退款、储值、押金） */
+async function loadPeriod(start: Date, end: Date) {
+  const [period, payments, refunds, cardRefunds, depositIn, storageLogs] = await Promise.all([
+    loadPeriodRows(start, end),
+    // 支付流水：PaymentRecord 无自己的时间戳，按订单创建时间归属（结算与下单同时发生）
+    prisma.paymentRecord.findMany({
+      where: { order: { status: "PAID", createdAt: { gte: start, lt: end } } },
+      select: {
+        method: true,
+        amount: true,
+        order: { select: { createdAt: true } },
+      },
+    }),
+    // 退款按退款发生时间归属（RefundRecord 有 createdAt）
+    prisma.refundRecord.findMany({
+      where: { createdAt: { gte: start, lt: end } },
+      select: { externalRefundAmount: true, balanceRefundAmount: true, createdAt: true },
+    }),
+    prisma.cardRefundLog.findMany({
+      where: { createdAt: { gte: start, lt: end } },
+      select: { refundAmount: true, createdAt: true },
+    }),
+    // 本期收取的寄养押金（按入住时间归属；押金在入住时收、离店才生成 DEPOSIT 支付行）
+    prisma.boarding.findMany({
+      where: { checkInAt: { gte: start, lt: end } },
+      select: { deposit: true, checkInAt: true },
+    }),
+    prisma.balanceLog.findMany({
+      where: { createdAt: { gte: start, lt: end } },
+      select: { type: true, amount: true, giftAmount: true, createdAt: true },
+    }),
+  ]);
+  // 归一化：支付流水没有自己的时间戳，按**订单创建时间**归属（结算与下单同时发生）
+  const normalizedPayments = payments.map((p) => ({
+    method: p.method as string,
+    amount: p.amount,
+    orderCreatedAt: p.order.createdAt,
+  }));
+  return {
+    period,
+    payments: normalizedPayments,
+    refunds,
+    cardRefunds,
+    depositIn,
+    storageLogs,
+  };
+}
+
+/**
+ * 计算一个周期的核心度量。
+ *
+ * 储值流水按类型分别聚合（BalanceLog.amount 的语义按类型而异，见 dashboard-core 注释）：
+ *   RECHARGE → amount = 本金、giftAmount = 赠送（余额变动 = amount + giftAmount）
+ *   CONSUME  → amount = **总扣减**（已含赠送核销）
+ */
+function periodMetrics(input: {
+  period: { rows: PeriodOrderRow[]; expenses: AggExpense[] };
+  payments: { method: string; amount: unknown; orderCreatedAt: Date }[];
+  refunds: { externalRefundAmount: unknown; createdAt: Date }[];
+  cardRefunds: { refundAmount: unknown; createdAt: Date }[];
+  depositIn: { deposit: unknown; checkInAt: Date }[];
+  storageLogs: { type: string; amount: number; giftAmount: number; createdAt: Date }[];
+}): PeriodMetrics {
+  const { revenue, expense, profit } = aggregatePeriod(
+    input.period.rows,
+    input.period.expenses
+  );
+
+  const sumLogs = (type: string, field: "amount" | "giftAmount" = "amount"): number =>
+    input.storageLogs
+      .filter((l) => l.type === type)
+      .reduce((s, l) => s + l[field], 0) / 100;
+
+  const cashRefund = input.refunds.reduce((s, r) => s + Number(r.externalRefundAmount), 0);
+  const cardRefund = input.cardRefunds.reduce((s, r) => s + Number(r.refundAmount), 0);
+  const depositCollected = input.depositIn.reduce((s, b) => s + Number(b.deposit), 0);
+
+  const cash = computeCashPosition({
+    payments: input.payments.map((p) => ({ method: p.method, amount: Number(p.amount) })),
+    recharge: sumLogs("RECHARGE"),
+    balanceConsume: -sumLogs("CONSUME"),
+    depositCollected,
+    cashRefund,
+    cardRefund,
+  });
+
+  return {
+    hasData:
+      profit.orderCount > 0 ||
+      profit.expense > 0 ||
+      input.storageLogs.length > 0 ||
+      input.depositIn.length > 0,
+    revenue: profit.revenue,
+    productCost: profit.productCost,
+    expense: profit.expense,
+    expenseExcludedPurchase: expense.excludedPurchase,
+    costEstimated: profit.costEstimated,
+    profit: profit.profit,
+    grossMargin: profit.grossMargin,
+    netMargin: profit.netMargin,
+    expenseRate: profit.expenseRate,
+    avgOrderValue: profit.avgOrderValue,
+    serviceAvgValue: profit.serviceAvgValue,
+    orderCount: profit.orderCount,
+    serviceOrderCount: profit.serviceOrderCount,
+    cashIn: cash.cashIn,
+    externalCash: cash.externalCash,
+    recharge: cash.recharge,
+    depositCollected: cash.depositCollected,
+    cashRefund: cash.cashRefund,
+    balanceConsume: cash.balanceConsume,
+    mix: revenue.mix,
+  };
+}
+
+/**
+ * 现金口径的桶内输入（供趋势序列分桶用）。
+ *
+ * 与 `computeCashPosition` 同一份口径：
+ * - 支付流水按**订单创建时间**归属（PaymentRecord 无自己的时间戳）
+ * - 充值按流水时间、押金按入住时间、退款按退款时间归属
+ * - BALANCE / DEPOSIT 由 `buildCashTrend` 内部排除（口径在核心层统一）
+ */
+function cashTrendInput(period: {
+  payments: { method: string; amount: unknown; orderCreatedAt: Date }[];
+  refunds: { externalRefundAmount: unknown; createdAt: Date }[];
+  cardRefunds: { refundAmount: unknown; createdAt: Date }[];
+  depositIn: { deposit: unknown; checkInAt: Date }[];
+  storageLogs: { type: string; amount: number; createdAt: Date }[];
+}): AggCashInput {
+  return {
+    payments: period.payments.map((p) => ({
+      method: p.method,
+      amount: Number(p.amount),
+      at: p.orderCreatedAt.getTime(),
+    })),
+    recharges: period.storageLogs
+      .filter((l) => l.type === "RECHARGE")
+      .map((l) => ({ amount: l.amount / 100, at: l.createdAt.getTime() })),
+    deposits: period.depositIn.map((d) => ({
+      amount: Number(d.deposit),
+      at: d.checkInAt.getTime(),
+    })),
+    refunds: period.refunds.map((r) => ({
+      amount: Number(r.externalRefundAmount),
+      at: r.createdAt.getTime(),
+    })),
+    cardRefunds: period.cardRefunds.map((r) => ({
+      amount: Number(r.refundAmount),
+      at: r.createdAt.getTime(),
+    })),
+  };
+}
+
+// ============ 看板数据总装（按所选时间范围） ============
+
+export async function getDashboardData(input?: DashboardRangeInput): Promise<DashboardData> {
+  const { start, end, range } = resolveRange(input);
+  const momRange = previousRange({ start, end, range });
+  const yoyR = yoyRange({ start, end, range });
+
+  const [
+    current,
+    mom,
+    yoy,
+    overview,
+    memberLevels,
+    topStored,
+    serviceRanking,
+    productRanking,
+    stockWarnings,
+    packageRates,
+    newMembers,
+    depositInHouse,
+    openingSnapshot,
+    closingSnapshot,
+    customerOrders,
+    soldPackages,
+    productStock,
+    storageSeries,
+  ] = await Promise.all([
+    loadPeriod(start, end),
+    loadPeriod(momRange.start, momRange.end),
+    loadPeriod(yoyR.start, yoyR.end),
+    getTodayOverview(),
+    getMemberLevelStats(),
+    getTopStoredMembers(),
+    getServiceRanking(start, end),
+    getProductRanking(start, end),
+    getStockWarnings(),
+    getPackageRedemptionRate(),
+    prisma.member.count({ where: { createdAt: { gte: start, lt: end } } }),
+    // 在住寄养已收未结押金
+    prisma.boarding.aggregate({
+      where: { status: "CHECKED_IN" },
+      _sum: { deposit: true },
+    }),
+    // 期初储值余额快照（区间开始前）
+    storageSnapshotAt(start),
+    // 期末储值余额快照（区间结束前）
+    storageSnapshotAt(end),
+    // 客户健康（复购率 / 贡献榜）
+    loadCustomerOrders(start, end),
+    // 次卡余量
+    loadSoldPackages(),
+    // 库存与滞销
+    loadProductStock(start, end),
+    // 储值余额月末走势（近 6 期）
+    loadStorageBalanceSeries(6),
+  ]);
+
+  // ---- 调内核算口径（与支出管理完全同源） ----
+  const { rows: paidOrders, expenses: aggExpenses } = current.period;
+  const curMetrics = periodMetrics(current);
+  const momMetrics = periodMetrics(mom);
+  const yoyMetrics = periodMetrics(yoy);
+
+  const sumLogs = (type: string, field: "amount" | "giftAmount" = "amount"): number =>
+    current.storageLogs
+      .filter((l) => l.type === type)
+      .reduce((s, l) => s + l[field], 0) / 100;
+
+  const storage = computeStoragePosition({
+    openingBalance: openingSnapshot.balance,
+    closingBalance: closingSnapshot.balance,
+    principalBalance: closingSnapshot.balance - closingSnapshot.gift,
+    giftBalance: closingSnapshot.gift,
+    recharge: sumLogs("RECHARGE"),
+    rechargeGift: sumLogs("RECHARGE", "giftAmount"),
+    consume: -sumLogs("CONSUME"),
+    refundBack: sumLogs("ORDER_REFUND"),
+    cardRefund: -(sumLogs("REFUND_CARD") + sumLogs("REFUND_CARD", "giftAmount")),
+    depositInHouse: Number(depositInHouse._sum.deposit ?? 0),
+  });
+
+  const cash = computeCashPosition({
+    payments: current.payments.map((p) => ({ method: p.method, amount: Number(p.amount) })),
+    recharge: sumLogs("RECHARGE"),
+    balanceConsume: -sumLogs("CONSUME"),
+    depositCollected: current.depositIn.reduce((s, b) => s + Number(b.deposit), 0),
+    cashRefund: current.refunds.reduce((s, r) => s + Number(r.externalRefundAmount), 0),
+    cardRefund: current.cardRefunds.reduce((s, r) => s + Number(r.refundAmount), 0),
+  });
+
+  // ---- 趋势：当前周期 + 五指标序列 ----
+  const trendGranularity = trendGranularityFor(range.preset, range.days);
+  // 当前周期（本月/本季/本年）趋势仅统计到今日，避免未来日期显示为 0
+  const todayEnd = new Date(dayStart(new Date()).getTime() + 86400000);
+  const trendEnd = end.getTime() < todayEnd.getTime() ? end : todayEnd;
+  const trend = buildTrendSeries(
+    paidOrders,
+    aggExpenses,
+    start,
+    trendEnd,
+    trendGranularity,
+    cashTrendInput(current)
+  );
+
+  // ---- 对比周期的趋势序列（主图叠加对比线）----
+  // ⚠️ 粒度必须与当期一致：按「第 N 天」位置对齐比较，
+  // 当期按日、对比期按月就没有可比性。
+  const momTrend = buildTrendSeries(
+    mom.period.rows,
+    mom.period.expenses,
+    momRange.start,
+    momRange.end,
+    trendGranularity,
+    cashTrendInput(mom)
+  );
+  const yoyTrend = buildTrendSeries(
+    yoy.period.rows,
+    yoy.period.expenses,
+    yoyR.start,
+    yoyR.end,
+    trendGranularity,
+    cashTrendInput(yoy)
+  );
+
+  // ---- 首屏 6 张 KPI 卡（环比 / 同比 / 迷你趋势 / 下钻）----
+  const sparkOf = (key: keyof typeof trend): number[] =>
+    (trend[key] ?? []).map((p) => p.value);
+  // 趋势区间汇总：当前 / 环比 / 同比（无可比数据时为 null）
+  const metricTotals = (m: PeriodMetrics) => ({
+    revenue: m.revenue,
+    gross: round2(m.revenue - m.productCost),
+    grossMargin: m.grossMargin,
+    orders: m.orderCount,
+    aov: m.avgOrderValue,
+    profit: m.profit,
+    expenseRate: m.expenseRate,
+    cash: m.cashIn,
+  });
+  const curT = metricTotals(curMetrics);
+  const momT = metricTotals(momMetrics);
+  const yoyT = metricTotals(yoyMetrics);
+  const trendTotals: TrendTotals = {
+    revenue: { current: curT.revenue, mom: momMetrics.hasData ? momT.revenue : null, yoy: yoyMetrics.hasData ? yoyT.revenue : null },
+    gross: { current: curT.gross, mom: momMetrics.hasData ? momT.gross : null, yoy: yoyMetrics.hasData ? yoyT.gross : null },
+    grossMargin: { current: curT.grossMargin, mom: momMetrics.hasData ? momT.grossMargin : null, yoy: yoyMetrics.hasData ? yoyT.grossMargin : null },
+    orders: { current: curT.orders, mom: momMetrics.hasData ? momT.orders : null, yoy: yoyMetrics.hasData ? yoyT.orders : null },
+    aov: { current: curT.aov, mom: momMetrics.hasData ? momT.aov : null, yoy: yoyMetrics.hasData ? yoyT.aov : null },
+    profit: { current: curT.profit, mom: momMetrics.hasData ? momT.profit : null, yoy: yoyMetrics.hasData ? yoyT.profit : null },
+    expenseRate: {
+      current: curT.expenseRate,
+      mom: momMetrics.hasData ? momT.expenseRate : null,
+      yoy: yoyMetrics.hasData ? yoyT.expenseRate : null,
+    },
+    cash: { current: curT.cash, mom: momMetrics.hasData ? momT.cash : null, yoy: yoyMetrics.hasData ? yoyT.cash : null },
+  };
+
+  // ---- 收入与成本归因（S3 / S4）----
+  const { expense: expenseAgg } = aggregatePeriod(paidOrders, aggExpenses);
+  const unitPriceSources: UnitPriceSource[] = [];
   for (const o of paidOrders) {
+    if (o.refundedAmount >= o.totalAmount) continue;
     for (const i of o.items) {
-      if (i.kind !== "PRODUCT") continue;
-      let unit = i.costPrice;
-      if (unit === null) {
-        unit = i.product?.costPrice ?? null;
-        if (unit !== null) costEstimated = true;
-      }
-      if (unit !== null) productCost += Number(unit) * i.quantity;
+      const net = i.paidAmount - i.refundedAmount;
+      if (net <= 0 || i.quantity <= 0) continue;
+      const group =
+        i.kind === "SERVICE"
+          ? i.serviceCategory ?? "其他服务"
+          : i.kind === "PRODUCT"
+            ? "用品零售"
+            : i.kind === "BOARDING_FEE"
+              ? "寄养"
+              : "套餐";
+      unitPriceSources.push({ group, groupKind: i.kind, amount: net, quantity: i.quantity });
     }
   }
+  const unitPrices = computeUnitPrices(unitPriceSources);
+  const fixedCost = fixedExpense(expenseAgg);
+  const breakEven = computeBreakEven({
+    revenue: curMetrics.revenue,
+    grossMargin: curMetrics.grossMargin,
+    fixedCost,
+  });
+  const finance: DashboardFinance = {
+    mix: curMetrics.mix,
+    serviceRatio: serviceRatio(curMetrics.mix, curMetrics.revenue),
+    unitPrices,
+    waterfall: buildProfitWaterfall({
+      revenue: curMetrics.revenue,
+      productCost: curMetrics.productCost,
+      expense: curMetrics.expense,
+    }),
+    expenseByCategory: expenseAgg.byCategory.map((c) => ({
+      category: c.category,
+      amount: c.amount,
+      ratio: curMetrics.revenue > 0 ? round4(c.amount / curMetrics.revenue) : 0,
+      fixed: FIXED_EXPENSE_CATEGORIES.includes(c.category),
+      countsInProfit: c.category !== PURCHASE_CATEGORY,
+    })),
+    expenseTotal: curMetrics.expense,
+    expenseGrossTotal: expenseAgg.grossTotal,
+    fixedCost,
+    expenseRateTrend: trend.expenseRate,
+    breakEvenRevenue: breakEven.breakEvenRevenue,
+    safetyRatio: breakEven.safetyRatio,
+  };
 
-  const expense = expenses.reduce((s, e) => s + Number(e.amount), 0);
-  const profitValue = revenue - productCost - expense;
-  const grossMargin = revenue > 0 ? (revenue - productCost) / revenue : 0;
+  const kpis = buildKpis({
+    current: curMetrics,
+    mom: momMetrics,
+    yoy: yoyMetrics,
+    momLabel: MOM_LABEL[range.preset],
+    yoyLabel: YOY_LABEL,
+    sparks: {
+      revenue: sparkOf("revenue"),
+      cashIn: sparkOf("cash"),
+      orders: sparkOf("orders"),
+      aov: sparkOf("aov"),
+      grossMargin: sparkOf("grossMargin"),
+      profit: sparkOf("profit"),
+    },
+    drills: {
+      revenue: curMetrics.mix.map((m) => ({ label: m.label, value: `¥${m.value.toLocaleString("zh-CN")}` })),
+      cashIn: [
+        { label: "外部现金", value: `¥${curMetrics.externalCash.toLocaleString("zh-CN")}` },
+        { label: "储值充值", value: `¥${curMetrics.recharge.toLocaleString("zh-CN")}` },
+        { label: "收取押金", value: `¥${curMetrics.depositCollected.toLocaleString("zh-CN")}` },
+        { label: "现金退款", value: `−¥${curMetrics.cashRefund.toLocaleString("zh-CN")}` },
+      ],
+      orders: [
+        { label: "含服务条目", value: `${curMetrics.serviceOrderCount} 单` },
+        { label: "纯商品/其他", value: `${curMetrics.orderCount - curMetrics.serviceOrderCount} 单` },
+        { label: "有效订单", value: `${curMetrics.orderCount} 单` },
+      ],
+      aov: [
+        { label: "服务单均实收", value: `¥${curMetrics.serviceAvgValue.toLocaleString("zh-CN")}` },
+        { label: "全口径客单价", value: `¥${curMetrics.avgOrderValue.toLocaleString("zh-CN")}` },
+      ],
+      grossMargin: [
+        { label: "毛利额", value: `¥${round2(curMetrics.revenue - curMetrics.productCost).toLocaleString("zh-CN")}` },
+        { label: "商品成本", value: `¥${curMetrics.productCost.toLocaleString("zh-CN")}` },
+        { label: "成本估算", value: curMetrics.costEstimated ? "含按当前进价估算" : "无" },
+      ],
+      profit: [
+        { label: "营业额", value: `¥${curMetrics.revenue.toLocaleString("zh-CN")}` },
+        { label: "商品成本", value: `−¥${curMetrics.productCost.toLocaleString("zh-CN")}` },
+        { label: "期间费用", value: `−¥${curMetrics.expense.toLocaleString("zh-CN")}` },
+        { label: "费用率", value: `${(curMetrics.expenseRate * 100).toFixed(1)}%` },
+      ],
+    },
+  });
 
-  // 员工提成：统一走 @/lib/commission 内核（与「员工提成」页同一份实现，口径不会漂移）。
-  // 内核负责：净额折算、三级归属（条目销售员 → 整单回退 → 未归属）、规则计价、汇总。
-  // 看板只做「查数 → 映射 → 调内核 → 取汇总」。
+  // ---- 员工提成：统一走 @/lib/commission 内核（与「员工提成」页同一份实现） ----
   const commissionSources: CommissionSourceItem[] = [];
   for (const o of paidOrders) {
     // 有效订单：未全额退款（部分退款订单仍有效，条目级再按净额扣减）
-    if (Number(o.refundedAmount) >= Number(o.totalAmount)) continue;
+    if (o.refundedAmount >= o.totalAmount) continue;
     for (const i of o.items) {
       commissionSources.push({
         orderItemId: i.id,
@@ -652,33 +1078,30 @@ export async function getDashboardData(input?: DashboardRangeInput): Promise<Das
         kind: i.kind,
         quantity: i.quantity,
         refundedQuantity: i.refundedQuantity,
-        unitPrice: Number(i.subtotal) / Math.max(1, i.quantity),
-        paidAmount: Number(i.paidAmount),
-        refundedAmount: Number(i.refundedAmount),
+        unitPrice: i.subtotal / Math.max(1, i.quantity),
+        paidAmount: i.paidAmount,
+        refundedAmount: i.refundedAmount,
         itemStaffId: i.staffId,
-        itemStaffName: i.staff?.name ?? null,
+        itemStaffName: i.staffName,
         orderStaffId: o.staffId,
-        orderStaffName: o.staff?.name ?? null,
+        orderStaffName: o.staffName,
         serviceName: i.name,
         snapshot:
           i.commissionType === null
             ? null
             : {
                 type: i.commissionType as "FIXED" | "PERCENT",
-                rate: i.commissionRate === null ? null : Number(i.commissionRate),
-                fixed: i.commissionFixed === null ? null : Number(i.commissionFixed),
+                rate: i.commissionRate,
+                fixed: i.commissionFixed,
               },
-        current: i.service
-          ? {
-              type: i.service.commissionType as "FIXED" | "PERCENT",
-              rate:
-                i.service.commissionRate === null ? null : Number(i.service.commissionRate),
-              fixed:
-                i.service.commissionFixed === null
-                  ? null
-                  : Number(i.service.commissionFixed),
-            }
-          : null,
+        current:
+          i.serviceCommissionType === null
+            ? null
+            : {
+                type: i.serviceCommissionType,
+                rate: i.serviceCommissionRate,
+                fixed: i.serviceCommissionFixed,
+              },
       });
     }
   }
@@ -695,40 +1118,95 @@ export async function getDashboardData(input?: DashboardRangeInput): Promise<Das
     }));
   const commissionTotal = commissionResult.totals.commission;
 
-  const profit: DashboardProfit = {
-    revenue: round2(revenue),
-    productCost: round2(productCost),
-    costEstimated,
-    expense: round2(expense),
-    profit: round2(profitValue),
-    avgOrderValue: round2(avgOrderValue),
-    grossMargin: Math.round(grossMargin * 10000) / 10000,
-    orderCount: serviceOrderCount,
+  // ---- 储值健康度（S5-0）----
+  // 负债覆盖月数 = 未结负债 ÷ 上期固定费用（月）。
+  // ⚠️ 固定费用是「期间」口径，要按周期长度折算成月，否则本月与本季不可比。
+  const periodMonths = Math.max(1, range.days / 30.44);
+  const monthlyFixedCost = fixedCost / periodMonths;
+  const storageHealth: StorageHealth = {
+    balance: storage.balance,
+    principalBalance: storage.principalBalance,
+    giftBalance: storage.giftBalance,
+    giftRatio: storage.giftRatio,
+    balanceDeltaPct: storage.balanceDeltaPct,
+    consumeRate: storage.consumeRate,
+    balanceSeries: storageSeries,
+    scissors: storage.scissors,
+    recharge: sumLogs("RECHARGE"),
+    rechargeGift: storage.rechargeGift,
+    consume: -sumLogs("CONSUME"),
+    depositInHouse: storage.depositInHouse,
+    unpaidLiability: storage.unpaidLiability,
+    coverageMonths:
+      monthlyFixedCost > 0 ? round2(storage.unpaidLiability / monthlyFixedCost) : null,
   };
 
-  const trendGranularity = trendGranularityFor(range.preset, range.days);
-  // 当前周期（本月/本季度/本年）趋势仅统计到今日，避免未来日期显示为 0
-  const todayEnd = new Date(dayStart(new Date()).getTime() + 86400000);
-  const trendEnd = end.getTime() < todayEnd.getTime() ? end : todayEnd;
-  const revenueTrend = buildRevenueTrend(
-    validOrders.map((o) => ({ createdAt: o.createdAt, amount: Number(o.actualAmount) })),
-    start,
-    trendEnd,
-    trendGranularity
-  );
+  // ---- 客户健康（S5）----
+  const customerHealth = computeCustomerHealth({
+    current: customerOrders.current,
+    history: customerOrders.history,
+    periodStart: start,
+    repeatWindowDays: REPEAT_WINDOW_DAYS,
+    memberInfo: customerOrders.memberInfo,
+  });
+
+  // ---- 次卡余量（S5）----
+  const packageBalance = computePackageBalance(soldPackages);
+
+  // ---- 人效（S6）----
+  // 有成交员工数：提成内核里"已分配到员工"的行数（不含老板自单的未归属行）
+  const staffCount = commissionResult.byStaff.filter((r) => !r.unassigned).length;
+  const staffEfficiency = computeStaffEfficiency({
+    staffCount,
+    revenue: curMetrics.revenue,
+    orderCount: curMetrics.orderCount,
+    serviceOrderCount: curMetrics.serviceOrderCount,
+    serviceRevenue: commissionResult.totals.revenue,
+    commission: commissionTotal,
+  });
+
+  // ---- 运营健康（S7）----
+  const opsHealth = computeOpsHealth(productStock);
 
   return {
     range,
     overview,
-    profit,
-    revenueTrend,
+    profit: {
+      revenue: curMetrics.revenue,
+      revenueGross: profitGross(paidOrders),
+      refunded: profitRefunded(paidOrders),
+      productCost: curMetrics.productCost,
+      costEstimated: curMetrics.costEstimated,
+      expense: curMetrics.expense,
+      expenseExcludedPurchase: curMetrics.expenseExcludedPurchase,
+      expenseRate: curMetrics.expenseRate,
+      profit: curMetrics.profit,
+      avgOrderValue: curMetrics.avgOrderValue,
+      serviceAvgValue: curMetrics.serviceAvgValue,
+      grossMargin: curMetrics.grossMargin,
+      netMargin: curMetrics.netMargin,
+      orderCount: curMetrics.orderCount,
+      serviceOrderCount: curMetrics.serviceOrderCount,
+    },
+    cash,
+    storage,
+    kpis,
+    trend,
+    trendCompare: { mom: momTrend, yoy: yoyTrend },
+    trendTotals,
+    finance,
+    storageHealth,
+    customerHealth,
+    packageBalance,
+    staffEfficiency,
+    opsHealth,
     trendGranularity,
-    revenueMix,
+    revenueMix: curMetrics.mix,
     memberLevels,
     newMembers,
     // BalanceLog.amount 为分，转元
-    storageTotal: Math.round(storageLogs.reduce((s, l) => s + l.amount, 0)) / 100,
-    orderCount: validOrders.length,
+    storageTotal: round2(sumLogs("RECHARGE")),
+    orderCount: curMetrics.orderCount,
     topStored,
     serviceRanking,
     productRanking,
@@ -738,3 +1216,27 @@ export async function getDashboardData(input?: DashboardRangeInput): Promise<Das
     commissionTotal: round2(commissionTotal),
   };
 }
+
+/** 交易额（退款前） */
+function profitGross(rows: PeriodOrderRow[]): number {
+  let sum = 0;
+  for (const o of rows) {
+    if (o.refundedAmount >= o.totalAmount) continue;
+    sum += o.actualAmount;
+  }
+  return round2(sum);
+}
+
+/** 本期退款合计 */
+function profitRefunded(rows: PeriodOrderRow[]): number {
+  let sum = 0;
+  for (const o of rows) {
+    if (o.refundedAmount >= o.totalAmount) continue;
+    sum += o.refundedAmount;
+  }
+  return round2(sum);
+}
+
+// 供其他模块复用的类型（薄导出，避免调用方直接依赖内核实现细节）
+export type { AggExpense, AggItem, AggOrder, PeriodOrderRow } from "@/lib/dashboard-core";
+export type { DashboardRange, TrendGranularity };

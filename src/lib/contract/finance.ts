@@ -1,8 +1,16 @@
-// 财务模块契约（P1-C）：费用管理 + 利润报表口径（渲染进程与主进程 handler 共享）
+// 财务模块契约（P1-C）：**支出管理** —— 费用录入 + 费用台账 + 导出
+//
+// 口径唯一事实源：`src/lib/dashboard-core.ts`。本页与经营看板共用同一套计算，
+// 两者同区间的数值必须**逐项相等**（由 scripts/dashboard-parity.e2e.ts 守护）。
+//
+// ⚠️ **职责边界（2026-12-22 整改）**：本页是「写」侧 —— 录入支出、维护台账、导出。
+// 经营结果（营业额 / 成本 / 利润 / 毛利率 / 客单价）**只在经营看板呈现**，
+// 本页不再重复展示利润报表，只在用户主动导出时按需取数。
 import type {
   DashboardRange,
   DashboardRangeInput,
   DashboardRangePreset,
+  DashboardProfit,
   TrendGranularity,
 } from "@/lib/contract/dashboard";
 
@@ -20,6 +28,12 @@ export type ExpenseView = {
   remark: string | null;
   staffName: string | null;
   createdAt: string;
+  /**
+   * 是否计入利润。
+   * 「采购」为 false —— 商品进货走库存入库，此处只是现金流出记录，
+   * 商品成本已按进价快照扣过一次，再计入费用会重复扣减利润。
+   */
+  countsInProfit: boolean;
 };
 
 export type AddExpenseInput = {
@@ -31,38 +45,63 @@ export type AddExpenseInput = {
 
 export type AddExpenseResult = { error?: string; id?: string };
 
-// 费用列表筛选：今日 / 本周（自然周）/ 本月（自然月）/ 全部
-export type ExpenseRange = "today" | "thisWeek" | "thisMonth" | "all";
+/**
+ * 费用列表筛选。
+ *
+ * 2026-12-22 起统一用**自然周期**（与经营看板同一套语义），
+ * 不再另起一套「今日 / 本周 / 本月 / 全部」——两套口径并存会导致
+ * 「看板显示本月费用 X，支出管理页显示 Y」这种对不上的情况。
+ */
+export type ExpenseRange = FinanceRangePreset;
 
 export type ListExpensesInput = {
-  range?: ExpenseRange;
+  /** 自然周期（与看板一致）；不传时默认本月 */
+  range?: FinanceRangeInput;
   skip?: number;
   take?: number;
 };
 
 export type ExpenseListResult = {
+  /** 解析后的自然周期范围（标签 / 起止日期 / 天数）—— 页面周期摘要用 */
+  range: FinanceRange;
   expenses: ExpenseView[];
-  /** 当前筛选范围下的费用合计（元） */
+  /** 当前筛选范围下的费用合计（元，含采购类） */
   total: number;
   /** 当前筛选范围下的记录数（分页用） */
   count: number;
+  /** 按类别汇总（降序，含采购类） */
+  byCategory: { category: string; amount: number; count: number }[];
+  /** 计入利润的费用合计（元，已排除采购类） */
+  profitCountingTotal: number;
+  /** 固定费用合计（元：房租 + 工资 + 水电） */
+  fixedTotal: number;
 };
 
-// 利润报表（口径写死，见 P1_ITERATION_PLAN §迭代C）：
-// 实收（周期内 status=PAID 且 refundedAmount<totalAmount 的订单 actualAmount 合计）
-// 商品成本 Σ(costPrice×quantity) 仅 kind=PRODUCT；历史 null 用当前进价估算
-// 费用 Σ(Expense.amount) 按 occurredAt；利润 = 实收−成本−费用
-// 客单价 = 实收 / 含服务条目的订单数；毛利率 = (实收−成本)/实收
-export type ProfitReport = {
+/** 支出流水导出行 */
+export type ExpenseExportRow = {
+  occurredAt: string;
+  category: string;
+  amount: number;
+  remark: string | null;
+  staffName: string | null;
+  countsInProfit: boolean;
+};
+
+/**
+ * 利润报表 —— 与经营看板的利润卡**完全同源**（直接复用 DashboardProfit 字段集）。
+ *
+ * 口径（由 dashboard-core 统一计算）：
+ * - 营业额 = 有效订单实付 − 已退金额（含储值卡消耗部分）
+ * - 商品成本 = Σ(进价快照 × 净数量)，仅 kind=PRODUCT；历史缺快照时按当前进价估算
+ * - 期间费用 = Σ Expense.amount，**排除「采购」类**（避免与商品成本重复扣减）
+ * - 利润 = 营业额 − 商品成本 − 期间费用
+ * - 全口径客单价 = 营业额 ÷ 有效订单数；服务单均实收 = 营业额 ÷ 含服务条目的有效订单数
+ *
+ * ⚠️ 本类型在页面上**不再直接展示**（已在经营看板呈现），
+ * 仅供「导出利润表」按需取数使用。
+ */
+export type ProfitReport = DashboardProfit & {
   range: FinanceRange; // 解析后的自然周期范围（标签 / 起止日期 / 天数）
-  revenue: number;
-  productCost: number;
-  costEstimated: boolean; // 是否含按当前进价估算的历史成本
-  expense: number;
-  profit: number;
-  avgOrderValue: number;
-  grossMargin: number; // 比率 0-1，如 0.35
-  orderCount: number; // 含服务条目的订单数
 };
 
 // 利润明细聚合点（按日 / 自然周 / 自然月，取决于所选周期跨度）

@@ -25,6 +25,7 @@
 # electron build outputs
 /dist/
 /release/
+.screenshots
 
 # debug artifacts
 *.log
