@@ -123,14 +123,20 @@ export function DataTableShell({
  * - thead sticky 表头固定（背景放在 thead 上，行内 th 的透明背景不会露出内容）。
  */
 export function DataTableBody({
+  ref: externalRef,
   className,
   children,
   ...props
 }: React.ComponentProps<"div">) {
   const scrollApi = React.useContext(DataTableScrollContext);
+  // React 19 ref-as-prop：合并外部 ref（虚拟滚动需要拿到滚动容器）与内部滚动复位 ref
   const bodyRef = React.useCallback(
-    (node: HTMLDivElement | null) => scrollApi?.setBody(node),
-    [scrollApi]
+    (node: HTMLDivElement | null) => {
+      scrollApi?.setBody(node);
+      if (typeof externalRef === "function") externalRef(node);
+      else if (externalRef) externalRef.current = node;
+    },
+    [scrollApi, externalRef]
   );
 
   return (

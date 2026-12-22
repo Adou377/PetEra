@@ -65,4 +65,4 @@ prisma/*.db-shm
 .claude
 .trae
 .workbuddy
-/docs/
+/docs/plans/*

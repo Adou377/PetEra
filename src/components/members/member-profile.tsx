@@ -11,9 +11,9 @@ import {
   Pencil,
 } from "lucide-react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { MemberDetail } from "./member-detail-sheet";
+import { LevelBadge } from "./level-badge";
 import { MemberEditForm } from "./member-edit-form";
 
 export function MemberProfile({ member }: { member: MemberDetail }) {
@@ -52,12 +52,16 @@ export function MemberProfile({ member }: { member: MemberDetail }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Badge
-            variant="secondary"
-            className="rounded-md bg-primary-soft px-2.5 py-1 font-medium text-primary-ink"
-          >
-            {member.level.label}
-          </Badge>
+          <LevelBadge
+            level={member.memberLevel}
+            label={member.level.label}
+            family={member.levelFamily}
+            craft={member.levelCraft}
+            mix={member.levelMix}
+            total={member.levelTotal}
+            rank={member.levelRank}
+            variant="full"
+          />
           {member.memberExpiresAt && (
             <span className="text-caption text-muted-foreground">
               {new Date(member.memberExpiresAt).toLocaleDateString("zh-CN")} 到期

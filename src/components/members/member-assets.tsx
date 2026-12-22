@@ -27,6 +27,7 @@ import type { CardRefundPreview } from "@/app/(app)/members/actions";
 import type { MemberDetail } from "./member-detail-sheet";
 import { cn } from "@/lib/utils";
 import { BenefitRibbon, getBenefitRibbon } from "./benefit-ribbon";
+import { LevelBadge } from "./level-badge";
 
 const REFUND_METHOD_OPTIONS = [
   { value: "CASH", label: "现金" },
@@ -113,13 +114,21 @@ export function MemberAssets({ member }: { member: MemberDetail }) {
           <div className="text-label text-muted-foreground">会员等级</div>
           <div className="flex items-center gap-2">
             <motion.span
-              key={level.key}
+              key={`${level.key}:${member.levelRank}`}
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={springDefault}
-              className="rounded-lg bg-primary-soft px-3 py-1 text-body font-semibold text-primary-ink"
             >
-              {level.label}
+              <LevelBadge
+                level={level.key}
+                label={level.label}
+                family={member.levelFamily}
+                craft={member.levelCraft}
+                mix={member.levelMix}
+                total={member.levelTotal}
+                rank={member.levelRank}
+                variant="full"
+              />
             </motion.span>
           </div>
         </div>

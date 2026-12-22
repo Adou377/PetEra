@@ -12,6 +12,17 @@ export type MemberListItem = {
   // 已获得等级（落库）
   memberLevel: string;
   levelLabel: string;
+  // 等级视觉（后端按门店等级配置派生一次；渲染层只消费，不重算）
+  /** 等级序号，0-based（按充值门槛升序） */
+  levelRank: number;
+  /** 等级总数 */
+  levelTotal: number;
+  /** 金属族 1..5 */
+  levelFamily: number;
+  /** 工艺层 1..5 */
+  levelCraft: number;
+  /** 族间插值比例 0..1（仅等级总数 > 5 时非 0） */
+  levelMix: number;
   // 权益到期时间（ISO）；null = 未开通 / 已注销
   memberExpiresAt: string | null;
   benefitStatus: MemberBenefitStatus;
@@ -23,6 +34,8 @@ export type MemberListItem = {
   // 累计已享会员折扣（元）
   accumulatedDiscount: number;
   petCount: number;
+  // 宠物名称列表（列表页展示 + 按宠物名搜索）
+  petNames: string[];
   createdAt: string;
 };
 
@@ -106,6 +119,17 @@ export type MemberDetail = {
   remark: string | null;
   memberLevel: string;
   levelLabel: string;
+  // 等级视觉（后端按门店等级配置派生一次；渲染层只消费，不重算）
+  /** 等级序号，0-based（按充值门槛升序） */
+  levelRank: number;
+  /** 等级总数 */
+  levelTotal: number;
+  /** 金属族 1..5 */
+  levelFamily: number;
+  /** 工艺层 1..5 */
+  levelCraft: number;
+  /** 族间插值比例 0..1（仅等级总数 > 5 时非 0） */
+  levelMix: number;
   // 当前等级配置 + 下一等级（用于资产页展示升级/保级提示）
   level: MemberLevelView;
   nextLevel: MemberLevelView | null;

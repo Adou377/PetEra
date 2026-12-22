@@ -8,7 +8,11 @@ import {
   refundMemberCard,
   resolveMemberBenefit,
 } from "@/lib/ledger";
-import { getLevelByKey, nextLevelInfo, resolveLevels } from "@/lib/member-level";
+import { getLevelByKey, levelRank, nextLevelInfo, resolveLevels } from "@/lib/member-level";
+import {
+  FALLBACK_LEVEL_VISUAL,
+  resolveLevelVisuals,
+} from "@/lib/member-level-visual";
 import { toSerializable } from "./serialize";
 import type { Ctx } from "../src/ipc";
 import type {
@@ -117,8 +121,13 @@ export async function listMembers(_args: unknown, _ctx: Ctx): Promise<MemberList
 
   // 序列化：Decimal/Date 转纯 JSON，并附加等级与权益状态
   const levels = resolveLevels(settings?.memberLevelConfig);
+  // 等级视觉（金属族 / 工艺 / 插值）只在这里派生一次，渲染层只消费
+  const visuals = resolveLevelVisuals(levels);
+  const levelTotal = levels.length;
   return members.map((m) => {
     const benefit = resolveMemberBenefit(m, settings);
+    const level = getLevelByKey(m.memberLevel, levels);
+    const visual = visuals.get(level.key) ?? FALLBACK_LEVEL_VISUAL;
     return {
       id: m.id,
       name: m.name,
@@ -126,7 +135,12 @@ export async function listMembers(_args: unknown, _ctx: Ctx): Promise<MemberList
       wechat: m.wechat,
       remark: m.remark,
       memberLevel: m.memberLevel,
-      levelLabel: getLevelByKey(m.memberLevel, levels).label,
+      levelLabel: level.label,
+      levelRank: levelRank(m.memberLevel, levels),
+      levelTotal,
+      levelFamily: visual.family,
+      levelCraft: visual.craft,
+      levelMix: visual.mix,
       memberExpiresAt: m.memberExpiresAt ? m.memberExpiresAt.toISOString() : null,
       benefitStatus: benefit.status,
       benefitReason: benefit.reason,
@@ -134,6 +148,8 @@ export async function listMembers(_args: unknown, _ctx: Ctx): Promise<MemberList
       giftBalance: Number(m.giftBalance),
       accumulatedDiscount: Number(m.accumulatedDiscount),
       petCount: m.pets.length,
+      // 宠物名称列表：列表页展示宠物信息与按宠物名搜索
+      petNames: m.pets.map((p) => p.name),
       createdAt: m.createdAt.toISOString(),
     };
   });
@@ -174,6 +190,9 @@ export async function getMemberDetail(args: { memberId: string }, _ctx: Ctx): Pr
   const levels = resolveLevels(settings?.memberLevelConfig);
   const level = getLevelByKey(row.memberLevel, levels);
   const { nextLevel } = nextLevelInfo(row.memberLevel, levels);
+  // 等级视觉（金属族 / 工艺 / 插值）只在这里派生一次，渲染层只消费
+  const visuals = resolveLevelVisuals(levels);
+  const visual = visuals.get(level.key) ?? FALLBACK_LEVEL_VISUAL;
   // 不返回技术字段，只透出契约所需数据
   const {
     memberLevel,
@@ -200,6 +219,11 @@ export async function getMemberDetail(args: { memberId: string }, _ctx: Ctx): Pr
     })),
     memberLevel,
     levelLabel: level.label,
+    levelRank: levelRank(row.memberLevel, levels),
+    levelTotal: levels.length,
+    levelFamily: visual.family,
+    levelCraft: visual.craft,
+    levelMix: visual.mix,
     level: {
       key: level.key,
       label: level.label,

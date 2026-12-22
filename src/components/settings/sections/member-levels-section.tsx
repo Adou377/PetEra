@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, Loader2 } from "lucide-react";
 import { updateMemberRules } from "@/app/(app)/settings/actions";
 import {
@@ -15,6 +15,30 @@ import {
 import { SettingsDataGate, useSettingsData } from "@/components/settings/settings-data-provider";
 import { SettingsSection } from "@/components/settings/settings-form";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  describeLevelVisualChanges,
+  resolveLevelVisuals,
+  type LevelVisualMeta,
+} from "@/lib/member-level-visual";
+
+/** 等级配置变更事件：会员列表与已打开的详情抽屉都监听它刷新 */
+export const MEMBER_LEVELS_CHANGED_EVENT = "member-levels-changed";
+
+/** 草稿 → 按充值门槛升序的视觉派生输入 */
+function toVisualLevels(drafts: LevelDraft[]): { key: string; label: string }[] {
+  return drafts
+    .map((draft) => ({
+      key: draft.key,
+      label: draft.label.trim() || draft.key,
+      cents: Math.round(Number(draft.rechargeYuan) * 100),
+    }))
+    .sort((a, b) => a.cents - b.cents)
+    .map(({ key, label }) => ({ key, label }));
+}
+
+function labelMap(levels: { key: string; label: string }[]): Map<string, string> {
+  return new Map(levels.map((level) => [level.key, level.label]));
+}
 
 export function MemberLevelsSection() {
   return (
@@ -47,8 +71,38 @@ function MemberLevelsForm() {
   const [editing, setEditing] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deletePending, setDeletePending] = useState(false);
+  /** 保存后「等级顺序变化」摘要（金属族发生变化的等级） */
+  const [visualSummary, setVisualSummary] = useState<string | null>(null);
 
   const handleChange = (next: LevelDraft[]) => setLevels(next);
+
+  // 保存前后的视觉派生（用于「颜色/顺序变化」摘要）
+  const beforeVisuals = useMemo(
+    () => resolveLevelVisuals(toVisualLevels(levels)),
+    [levels]
+  );
+
+  /** 落库成功后广播：会员列表与已打开的详情抽屉据此刷新等级名与等级视觉 */
+  const broadcastLevelsChanged = useCallback(() => {
+    window.dispatchEvent(new CustomEvent(MEMBER_LEVELS_CHANGED_EVENT));
+  }, []);
+
+  /** 计算并展示金属族变化摘要（无变化则清空） */
+  const publishVisualSummary = useCallback(
+    (before: Map<string, LevelVisualMeta>, afterLevels: LevelDraft[]) => {
+      const afterLevelsSorted = toVisualLevels(afterLevels);
+      const after = resolveLevelVisuals(afterLevelsSorted);
+      const changes = describeLevelVisualChanges(
+        before,
+        after,
+        labelMap(afterLevelsSorted)
+      );
+      setVisualSummary(
+        changes.length > 0 ? `等级顺序变化：${changes.join("；")}` : null
+      );
+    },
+    []
+  );
 
   // 进入编辑时清掉上一次的保存结果；编辑中的失败提示保留到下次「完成」或「取消」
   const handleEditingChange = useCallback((next: boolean) => {
@@ -99,6 +153,8 @@ function MemberLevelsForm() {
         setRowError(null);
         setOutcome("saved");
         setErrorMessage(null);
+        publishVisualSummary(beforeVisuals, toLevelDrafts(parsed.levels));
+        broadcastLevelsChanged();
         return true;
       } catch (reason) {
         setOutcome("error");
@@ -109,7 +165,7 @@ function MemberLevelsForm() {
         setPending(false);
       }
     },
-    [levels, mutate, baseKey]
+    [levels, mutate, baseKey, beforeVisuals, publishVisualSummary, broadcastLevelsChanged]
   );
 
   const requestDelete = useCallback(
@@ -148,6 +204,8 @@ function MemberLevelsForm() {
       setRowError(null);
       setOutcome("saved");
       setErrorMessage(null);
+      publishVisualSummary(beforeVisuals, remaining);
+      broadcastLevelsChanged();
     } catch (reason) {
       setOutcome("error");
       setErrorMessage(reason instanceof Error ? reason.message : "删除等级失败");
@@ -155,7 +213,15 @@ function MemberLevelsForm() {
       setDeletePending(false);
       setDeleteTarget(null);
     }
-  }, [deleteTarget, deletePending, levels, mutate]);
+  }, [
+    deleteTarget,
+    deletePending,
+    levels,
+    mutate,
+    beforeVisuals,
+    publishVisualSummary,
+    broadcastLevelsChanged,
+  ]);
 
   const status = pending
     ? { tone: "pending" as const, text: "正在保存…" }
@@ -180,26 +246,35 @@ function MemberLevelsForm() {
           pending={pending || deletePending}
           rowError={rowError}
           footer={
-            status ? (
-              <div className="flex items-center gap-2" role="status" aria-live="polite">
-                {status.tone === "pending" ? (
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />
-                ) : status.tone === "saved" ? (
-                  <Check className="h-3.5 w-3.5 shrink-0 text-success" />
-                ) : status.tone === "error" ? (
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0 text-destructive" />
+            status || visualSummary ? (
+              <div className="space-y-1">
+                {status ? (
+                  <div className="flex items-center gap-2" role="status" aria-live="polite">
+                    {status.tone === "pending" ? (
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />
+                    ) : status.tone === "saved" ? (
+                      <Check className="h-3.5 w-3.5 shrink-0 text-success" />
+                    ) : status.tone === "error" ? (
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0 text-destructive" />
+                    ) : null}
+                    <span
+                      className={
+                        status.tone === "error"
+                          ? "break-words text-caption text-destructive"
+                          : status.tone === "saved"
+                            ? "text-caption text-success"
+                            : "text-caption text-muted-foreground"
+                      }
+                    >
+                      {status.text}
+                    </span>
+                  </div>
                 ) : null}
-                <span
-                  className={
-                    status.tone === "error"
-                      ? "break-words text-caption text-destructive"
-                      : status.tone === "saved"
-                        ? "text-caption text-success"
-                        : "text-caption text-muted-foreground"
-                  }
-                >
-                  {status.text}
-                </span>
+                {visualSummary ? (
+                  <p className="break-words text-caption text-muted-foreground">
+                    {visualSummary}
+                  </p>
+                ) : null}
               </div>
             ) : undefined
           }

@@ -5,9 +5,9 @@ import { cn } from "@/lib/utils";
 export type CornerRibbonTone = "warning" | "danger" | "info";
 
 const toneClasses: Record<CornerRibbonTone, string> = {
-  warning: "bg-warning text-white",
+  warning: "bg-warning text-white dark:text-[#2A130D]",
   danger: "bg-destructive text-destructive-foreground",
-  info: "bg-info text-white",
+  info: "bg-info text-white dark:text-[#2A130D]",
 };
 
 /**

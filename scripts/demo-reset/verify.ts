@@ -23,7 +23,8 @@ async function main() {
   console.log("== 数据量 ==");
   const counts: Record<string, number> = {};
   for (const m of ["member", "pet", "order", "orderItem", "paymentRecord", "balanceLog", "boarding", "cage", "appointment", "product", "service", "package", "packageType", "coupon", "couponTemplate", "stockLog", "stocktake", "expense", "commissionPeriod", "refundRecord", "cardRefundLog", "petVaccine", "dewormRecord", "productBatch"] as const) {
-    counts[m] = await prisma[m].count();
+    // 各模型 delegate 的泛型签名不同，联合类型无法直接调用 count，这里按统一签名取用
+    counts[m] = await (prisma[m] as unknown as { count: () => Promise<number> }).count();
   }
   console.log(JSON.stringify(counts, null, 1));
   check("会员 200+", counts.member >= 200, `${counts.member}`);

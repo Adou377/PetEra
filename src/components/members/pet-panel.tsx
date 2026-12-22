@@ -370,6 +370,16 @@ export function PetPanel({ member }: { member: MemberDetail }) {
 
   return (
     <div className="space-y-4">
+      {/* 已有宠物时表单入口常驻（空态时由下方虚线卡片承担），支持连续添加多只 */}
+      {member.pets.length > 0 && !showForm && (
+        <div className="flex justify-end">
+          <Button variant="outline" size="sm" onClick={() => setShowForm(true)}>
+            <Plus className="h-4 w-4" />
+            添加宠物
+          </Button>
+        </div>
+      )}
+
       {member.pets.length === 0 && !showForm && (
         <div className="rounded-xl border border-dashed border-border bg-card px-4 py-8 text-center">
           <div className="mb-2 text-3xl">🐶</div>

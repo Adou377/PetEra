@@ -4,6 +4,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -11,6 +12,8 @@ import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useUnsavedGuard } from "@/components/settings/unsaved-guard";
+import { LevelBadge } from "@/components/members/level-badge";
+import { resolveLevelVisuals } from "@/lib/member-level-visual";
 import type { MemberLevelConfig } from "@/lib/member-level";
 import { centsToYuanInput, formatYuanText } from "@/lib/format";
 
@@ -417,6 +420,46 @@ export function MemberLevelsEditor({
 
   const isEditing = (level: LevelDraft) => activeEditingKey === level.key;
 
+  // 实时徽章预览：对草稿数组求值（与后端同一套派生逻辑，改名/改门槛即时反映颜色与顺序）
+  const previewLevels = useMemo(
+    () =>
+      levels
+        .map((level) => ({
+          key: level.key,
+          label: level.label.trim() || level.key,
+          cents: Math.round(Number(level.rechargeYuan) * 100),
+        }))
+        .sort((a, b) => a.cents - b.cents)
+        .map(({ key, label }) => ({ key, label })),
+    [levels]
+  );
+  const previewVisuals = useMemo(
+    () => resolveLevelVisuals(previewLevels),
+    [previewLevels]
+  );
+  const previewRanks = useMemo(
+    () => new Map(previewLevels.map((level, index) => [level.key, index])),
+    [previewLevels]
+  );
+
+  const renderPreview = (level: LevelDraft) => {
+    const visual = previewVisuals.get(level.key);
+    if (!visual) return null;
+    return (
+      <LevelBadge
+        level={level.key}
+        label={level.label.trim() || "未命名等级"}
+        family={visual.family}
+        craft={visual.craft}
+        mix={visual.mix}
+        total={previewLevels.length}
+        rank={previewRanks.get(level.key) ?? 0}
+        variant="card"
+        className="max-w-full shrink-0"
+      />
+    );
+  };
+
   return (
     <div className="rounded-xl bg-card p-6 ring-1 ring-foreground/10">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -442,19 +485,19 @@ export function MemberLevelsEditor({
       <div className="mt-4 hidden xl:block">
         <div className="max-h-[26rem] overflow-y-auto rounded-lg border border-border/60">
           <table className="w-full table-fixed text-body">
-            {/* 名称列弹性占满剩余宽度；门槛列按 5 位数留足宽度；折扣列够显示「无折扣」；操作列固定 */}
+            {/* 等级标识列弹性占满剩余宽度；门槛列按 5 位数留足宽度；折扣列保证编辑输入框完整显示；操作列仅容纳图标按钮 */}
             <colgroup>
               <col />
+              <col className="w-[13%]" />
+              <col className="w-[13%]" />
               <col className="w-[14%]" />
               <col className="w-[14%]" />
-              <col className="w-[10%]" />
-              <col className="w-[10%]" />
-              <col className="w-[10%]" />
-              <col className="w-[124px]" />
+              <col className="w-[14%]" />
+              <col className="w-[84px]" />
             </colgroup>
             <thead className="sticky top-0 z-10 bg-card text-caption text-muted-foreground">
               <tr className="border-b border-border/60">
-                <th className="px-3 py-2.5 text-left font-medium">等级名称</th>
+                <th className="px-3 py-2.5 text-left font-medium">等级标识</th>
                 <th className="whitespace-nowrap px-2 py-2.5 text-right font-medium">充值门槛</th>
                 <th className="whitespace-nowrap px-2 py-2.5 text-right font-medium">保级门槛</th>
                 <th className="whitespace-nowrap px-1.5 py-2.5 text-right font-medium">服务折扣</th>
@@ -475,17 +518,21 @@ export function MemberLevelsEditor({
                         className="border-b border-border/40 last:border-0"
                       >
                         <td className="px-2 py-1.5">
-                          <Input
-                            value={level.label}
-                            maxLength={20}
-                            disabled={pending}
-                            aria-label="等级名称"
-                            aria-invalid={error?.field === "label"}
-                            data-level-field="label"
-                            onChange={(event) =>
-                              updateLevel(index, { label: event.target.value })
-                            }
-                          />
+                          <div className="flex flex-col items-start gap-1.5">
+                            <Input
+                              value={level.label}
+                              maxLength={20}
+                              disabled={pending}
+                              aria-label="等级名称"
+                              aria-invalid={error?.field === "label"}
+                              data-level-field="label"
+                              className="min-w-0"
+                              onChange={(event) =>
+                                updateLevel(index, { label: event.target.value })
+                              }
+                            />
+                            {renderPreview(level)}
+                          </div>
                         </td>
                         <td className="px-2 py-1.5">
                           <Input
@@ -575,23 +622,25 @@ export function MemberLevelsEditor({
                             }
                           />
                         </td>
-                        <td className="px-2 py-1.5">
+                        <td className="px-1.5 py-1.5">
                           <div className="flex items-center justify-end gap-1">
                             <Button
                               type="button"
-                              variant="ghost"
-                              size="xs"
+                              variant="default"
+                              size="icon-sm"
+                              title="完成并保存"
+                              aria-label="完成并保存"
                               onClick={() => void finishEdit()}
                               disabled={pending}
                             >
                               <Check className="h-3.5 w-3.5" />
-                              完成
                             </Button>
                             <Button
                               type="button"
                               variant="ghost"
                               size="icon-sm"
                               title="取消编辑"
+                              aria-label="取消编辑"
                               onClick={cancelEdit}
                               disabled={pending}
                             >
@@ -620,15 +669,8 @@ export function MemberLevelsEditor({
                     className="border-b border-border/40 last:border-0"
                   >
                     <td className="px-3 py-2.5">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="min-w-0 truncate font-medium" title={level.label}>
-                          {level.label}
-                        </span>
-                        {isBase ? (
-                          <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-caption text-muted-foreground">
-                            基础
-                          </span>
-                        ) : null}
+                      <div className="flex min-w-0 items-center">
+                        {renderPreview(level)}
                       </div>
                     </td>
                     <td className="whitespace-nowrap px-2 py-2.5 text-right tabular">
@@ -651,12 +693,13 @@ export function MemberLevelsEditor({
                         <Button
                           type="button"
                           variant="ghost"
-                          size="xs"
+                          size="icon-sm"
+                          title="编辑该等级"
+                          aria-label="编辑该等级"
                           onClick={() => startEdit(level)}
                           disabled={pending || activeEditingKey !== null}
                         >
                           <Pencil className="h-3.5 w-3.5" />
-                          编辑
                         </Button>
                         {!isBase ? (
                           <Button
@@ -664,6 +707,7 @@ export function MemberLevelsEditor({
                             variant="ghost"
                             size="icon-sm"
                             title="删除该等级"
+                            aria-label="删除该等级"
                             onClick={() => onRequestDelete(level)}
                             disabled={pending || activeEditingKey !== null}
                           >
@@ -693,10 +737,9 @@ export function MemberLevelsEditor({
                 className="rounded-lg border border-border/60 p-3"
               >
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-caption text-muted-foreground">
-                    编辑等级{isBase ? " · 基础等级" : ""}
-                  </span>
+                  <span className="text-caption text-muted-foreground">编辑等级</span>
                   <div className="flex items-center gap-1">
+                    {renderPreview(level)}
                     <Button
                       type="button"
                       variant="ghost"
@@ -712,6 +755,7 @@ export function MemberLevelsEditor({
                       variant="ghost"
                       size="icon-sm"
                       title="取消编辑"
+                      aria-label="取消编辑"
                       onClick={cancelEdit}
                       disabled={pending}
                     >
@@ -845,26 +889,20 @@ export function MemberLevelsEditor({
               className="rounded-lg border border-border/60 p-3"
             >
               <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate font-medium" title={level.label}>
-                    {level.label}
-                  </span>
-                  {isBase ? (
-                    <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-caption text-muted-foreground">
-                      基础
-                    </span>
-                  ) : null}
+                <div className="flex min-w-0 items-center">
+                  {renderPreview(level)}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   <Button
                     type="button"
                     variant="ghost"
-                    size="xs"
+                    size="icon-sm"
+                    title="编辑该等级"
+                    aria-label="编辑该等级"
                     onClick={() => startEdit(level)}
                     disabled={pending || activeEditingKey !== null}
                   >
                     <Pencil className="h-3.5 w-3.5" />
-                    编辑
                   </Button>
                   {!isBase ? (
                     <Button
@@ -872,6 +910,7 @@ export function MemberLevelsEditor({
                       variant="ghost"
                       size="icon-sm"
                       title="删除该等级"
+                      aria-label="删除该等级"
                       onClick={() => onRequestDelete(level)}
                       disabled={pending || activeEditingKey !== null}
                     >

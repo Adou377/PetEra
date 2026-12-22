@@ -48,7 +48,7 @@ export function EmptyState({
         {title}
       </p>
       {hint && (
-        <p className="max-w-[42ch] text-[11.5px] leading-relaxed text-muted-foreground/80">
+        <p className="max-w-[42ch] text-caption leading-relaxed text-muted-foreground">
           {hint}
         </p>
       )}

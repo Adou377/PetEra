@@ -6,7 +6,6 @@ import { listMembers } from "./actions";
 import { useBackend } from "@/lib/ipc/use-backend";
 import { MemberList } from "@/components/members/member-list";
 import { MemberDetailSheet } from "@/components/members/member-detail-sheet";
-import { NewMemberDialog } from "@/components/members/new-member-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,6 +23,13 @@ export default function MembersPage() {
     const handler = () => void reload();
     window.addEventListener("member-changed", handler);
     return () => window.removeEventListener("member-changed", handler);
+  }, [reload]);
+
+  // 门店等级配置变更后刷新列表：等级名 / 门槛 / 数量变化会改写 levelLabel 与等级视觉字段
+  useEffect(() => {
+    const handler = () => void reload();
+    window.addEventListener("member-levels-changed", handler);
+    return () => window.removeEventListener("member-levels-changed", handler);
   }, [reload]);
 
   return (
@@ -52,7 +58,6 @@ export default function MembersPage() {
         <>
           <MemberList initialMembers={members ?? []} />
           <MemberDetailSheet />
-          <NewMemberDialog />
         </>
       )}
     </ListPageShell>

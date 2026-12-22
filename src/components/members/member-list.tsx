@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Search, LayoutGrid, List } from "lucide-react";
-import { Input } from "@/components/ui/input";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Search, LayoutGrid, List, PawPrint } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
-import { Pagination, usePageSize } from "@/components/ui/pagination";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DataTableBody,
   DataTableFooter,
@@ -17,7 +17,10 @@ import {
 import { useMemberDetailStore } from "@/stores/member-detail";
 import { cn } from "@/lib/utils";
 import type { MemberBenefitStatus } from "@/lib/contract/members";
-import { BenefitRibbon, getBenefitRibbon } from "./benefit-ribbon";
+import { MemberCard } from "./member-card";
+import { VirtualCardGrid } from "./member-card-grid";
+import { MemberTable } from "./member-table";
+import { NewMemberDialog } from "./new-member-dialog";
 
 export type MemberListItem = {
   id: string;
@@ -27,6 +30,17 @@ export type MemberListItem = {
   remark: string | null;
   memberLevel: string;
   levelLabel: string;
+  // 等级视觉（后端派生一次，渲染层只消费）
+  /** 等级序号，0-based */
+  levelRank: number;
+  /** 等级总数 */
+  levelTotal: number;
+  /** 金属族 1..5 */
+  levelFamily: number;
+  /** 工艺层 1..5 */
+  levelCraft: number;
+  /** 族间插值比例 0..1 */
+  levelMix: number;
   memberExpiresAt: string | null;
   benefitStatus: MemberBenefitStatus;
   benefitReason: string | null;
@@ -34,15 +48,49 @@ export type MemberListItem = {
   giftBalance: number;
   accumulatedDiscount: number;
   petCount: number;
+  petNames: string[];
   createdAt: string;
 };
 
-const levelColors: Record<string, string> = {
-  NORMAL: "bg-secondary text-muted-foreground",
-  SILVER: "bg-[#eef1f5] text-[#5b7fb5]",
-  GOLD: "bg-[#fdf3e3] text-[#b8860b]",
-  DIAMOND: "bg-[#f3eefb] text-[#7c5bb5]",
-};
+// 视图偏好持久化：客户偏好表格视图时无需每次重新切换。
+// 参照 sidebar 的 useSyncExternalStore 模式，避免水合不一致与 effect 内 setState
+const VIEW_STORAGE_KEY = "petEra.members.view";
+
+type MemberView = "card" | "table";
+
+const viewListeners = new Set<() => void>();
+
+function getViewSnapshot(): string {
+  try {
+    return window.localStorage.getItem(VIEW_STORAGE_KEY) ?? "card";
+  } catch {
+    return "card";
+  }
+}
+
+function subscribeView(listener: () => void) {
+  viewListeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    viewListeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+function writeViewPreference(view: MemberView) {
+  try {
+    window.localStorage.setItem(VIEW_STORAGE_KEY, view);
+  } catch {
+    // 存储不可用时视图偏好仅当次会话生效
+  }
+  viewListeners.forEach((notify) => notify());
+}
+
+function useMemberView(): [MemberView, (v: MemberView) => void] {
+  const snapshot = useSyncExternalStore(subscribeView, getViewSnapshot, () => "card");
+  const setView = useCallback((v: MemberView) => writeViewPreference(v), []);
+  return [snapshot === "table" ? "table" : "card", setView];
+}
 
 export function MemberList({
   initialMembers,
@@ -51,10 +99,11 @@ export function MemberList({
 }) {
   const [query, setQuery] = useState("");
   const [levelFilter, setLevelFilter] = useState<string>("ALL");
-  const [view, setView] = useState<"card" | "table">("card");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = usePageSize();
+  const [view, switchView] = useMemberView();
+  const [newMemberOpen, setNewMemberOpen] = useState(false);
+  const [announce, setAnnounce] = useState("");
   const openDetail = useMemberDetailStore((s) => s.openDetail);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   // 筛选选项由后端返回的等级文案派生，跟随门店等级配置变化
   const levelFilterOptions = useMemo(() => {
@@ -75,213 +124,155 @@ export function MemberList({
         !q ||
         m.name.toLowerCase().includes(q) ||
         m.phone.includes(q) ||
-        (m.wechat?.toLowerCase().includes(q) ?? false);
+        (m.wechat?.toLowerCase().includes(q) ?? false) ||
+        // 支持按宠物名搜索：任意一只宠物命中即视为匹配
+        m.petNames.some((p) => p.toLowerCase().includes(q));
       const matchesLevel =
         levelFilter === "ALL" || m.memberLevel === levelFilter;
       return matchesQuery && matchesLevel;
     });
   }, [initialMembers, query, levelFilter]);
 
-  // 客户端分页：搜索 / 等级筛选后重新分页，页码越界时自动收敛到最后一页
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const currentPage = Math.min(page, pageCount);
-  const visible = filtered.slice(
-    (currentPage - 1) * pageSize,
-    currentPage * pageSize
-  );
+  // 筛选 / 切视图后回到列表顶部，避免停在旧内容的滚动位置
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [query, levelFilter, view]);
 
-  const levelBadge = (level: string, label: string) => (
-    <Badge
-      variant="secondary"
-      className={cn(
-        "rounded-md px-2 py-0.5",
-        levelColors[level] ?? "bg-secondary text-muted-foreground"
-      )}
-    >
-      {label}
-    </Badge>
-  );
+  // 结果计数 debounce 播报：避免逐字输入时读屏刷屏
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setAnnounce(
+        filtered.length !== initialMembers.length
+          ? `找到 ${filtered.length} 位会员，全店共 ${initialMembers.length} 位`
+          : `找到 ${filtered.length} 位会员`
+      );
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [filtered.length, initialMembers.length, query, levelFilter]);
 
   return (
     <>
+      <span
+        className="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {announce}
+      </span>
+      <span id="member-list-keyboard-hint" className="sr-only">
+        方向键在会员间移动，回车查看详情
+      </span>
+
       {/* 顶部工具区：固定不滚动 */}
       <ListPageHeader>
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative w-72 max-w-full">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              placeholder="搜索姓名 / 手机号 / 微信"
+              placeholder="搜索姓名 / 手机号 / 微信 / 宠物"
               value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => setQuery(e.target.value)}
               className="pl-9"
             />
           </div>
           <SelectField
             value={levelFilter}
-            onValueChange={(v) => {
-              setLevelFilter(v);
-              setPage(1);
-            }}
+            onValueChange={(v) => setLevelFilter(v)}
             options={levelFilterOptions}
             placeholder="等级筛选"
             size="sm"
             className="w-36"
           />
 
-          <div className="ml-auto flex items-center gap-1 rounded-lg border border-border/60 bg-card p-0.5">
-            <Button
-              variant="ghost"
-              size="icon"
-              className={cn("h-8 w-8", view === "card" && "bg-secondary")}
-              onClick={() => {
-                setView("card");
-                setPage(1);
-              }}
-              title="卡片视图"
-            >
-              <LayoutGrid className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className={cn("h-8 w-8", view === "table" && "bg-secondary")}
-              onClick={() => {
-                setView("table");
-                setPage(1);
-              }}
-              title="表格视图"
-            >
-              <List className="h-4 w-4" />
-            </Button>
-          </div>
+          {/* 视图切换：全站统一 Tabs（胶囊 + 滑动指示器） */}
+          <Tabs
+            value={view}
+            onValueChange={(v) => switchView(v as MemberView)}
+            className="ml-auto"
+          >
+            <TabsList className="h-9 p-0.5">
+              <TabsTrigger value="card" className="h-8 px-2.5 text-caption">
+                <LayoutGrid className="h-3.5 w-3.5" />
+                卡片
+              </TabsTrigger>
+              <TabsTrigger value="table" className="h-8 px-2.5 text-caption">
+                <List className="h-3.5 w-3.5" />
+                表格
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
         </div>
       </ListPageHeader>
 
-      {/* 数据区：内部滚动，分页固定在底部 */}
+      {/* 数据区：内部滚动，虚拟滚动承载全量会员（无分页） */}
       <DataTableShell
         className={view === "card" ? "border-0 bg-transparent" : undefined}
       >
-        <DataTableBody className={view === "card" ? "pr-1" : undefined}>
-          {filtered.length === 0 ? (
+        <DataTableBody
+          ref={scrollRef}
+          aria-describedby="member-list-keyboard-hint"
+          className={cn(
+            view === "card" ? "pr-1" : undefined,
+            // 虚拟滚动内容高度由内层绝对定位撑起，需建立定位上下文
+            "relative",
+            // 表格视图的凹陷表头沿用会员中心表面 token
+            // （卡片 v3.1 已改为 1px 分隔线，不再有凹陷账册带）
+            "[&_thead_th]:bg-surface-sunken [&_thead_th]:border-hairline"
+          )}
+        >
+          {initialMembers.length === 0 ? (
             <DataTableState>
-              <div className="mb-1 text-4xl">🐾</div>
-              <p>
-                {initialMembers.length === 0
-                  ? "还没有会员，去添加第一位吧"
-                  : "没有匹配的会员"}
-              </p>
+              <EmptyState
+                icon={<PawPrint className="h-5 w-5" />}
+                title="还没有会员档案"
+                hint="点击顶部栏「新建会员」录入第一位会员，之后可在这里查看等级、宠物与余额。"
+                action={
+                  <Button size="sm" onClick={() => setNewMemberOpen(true)}>
+                    新建会员
+                  </Button>
+                }
+              />
+            </DataTableState>
+          ) : filtered.length === 0 ? (
+            <DataTableState>
+              <EmptyState
+                icon={<PawPrint className="h-5 w-5" />}
+                title="没有匹配的会员"
+                hint="当前搜索词或等级条件没有命中记录。清空搜索词，或把等级切回「全部等级」再试。"
+                action={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setQuery("");
+                      setLevelFilter("ALL");
+                    }}
+                  >
+                    清空筛选
+                  </Button>
+                }
+              />
             </DataTableState>
           ) : view === "card" ? (
-            <div className="grid grid-cols-1 gap-4 pb-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {visible.map((m) => {
-                const hasRibbon = Boolean(getBenefitRibbon(m.benefitStatus));
-                return (
-                  <button
-                    key={m.id}
-                    onClick={() => openDetail(m.id)}
-                    className="group relative overflow-hidden rounded-xl border border-border/60 bg-card p-5 text-left shadow-card transition-all hover:-translate-y-0.5 hover:shadow-popover"
-                  >
-                    <BenefitRibbon status={m.benefitStatus} />
-                    <div
-                      className={cn(
-                        "flex items-start justify-between",
-                        hasRibbon && "pl-10"
-                      )}
-                    >
-                      <div>
-                        <div className="text-title font-semibold">{m.name}</div>
-                        <div className="mt-0.5 text-caption text-muted-foreground">
-                          {m.phone}
-                        </div>
-                      </div>
-                      {levelBadge(m.memberLevel, m.levelLabel)}
-                    </div>
-
-                    <div className="mt-4 grid grid-cols-3 gap-2 border-t border-border/50 pt-4">
-                      <div>
-                        <div className="text-caption text-muted-foreground">余额</div>
-                        <div className="tabular mt-0.5 text-body font-medium">
-                          ¥{m.balance.toFixed(2)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-caption text-muted-foreground">累计优惠</div>
-                        <div className="tabular mt-0.5 text-body font-medium">
-                          ¥{m.accumulatedDiscount.toFixed(2)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-caption text-muted-foreground">宠物</div>
-                        <div className="tabular mt-0.5 text-body font-medium">
-                          {m.petCount} 只
-                        </div>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            <VirtualCardGrid
+              count={filtered.length}
+              scrollRef={scrollRef}
+              onKeyDownNav
+              renderCard={(index) => (
+                <MemberCard
+                  member={filtered[index]}
+                  index={index}
+                  onOpen={() => openDetail(filtered[index].id)}
+                />
+              )}
+            />
           ) : (
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-border/60 bg-secondary/60">
-                  <th className="px-4 py-3 text-left text-label text-muted-foreground">
-                    会员
-                  </th>
-                  <th className="px-4 py-3 text-left text-label text-muted-foreground">
-                    等级
-                  </th>
-                  <th className="px-4 py-3 text-right text-label text-muted-foreground">
-                    到期日
-                  </th>
-                  <th className="px-4 py-3 text-right text-label text-muted-foreground">
-                    累计优惠
-                  </th>
-                  <th className="px-4 py-3 text-right text-label text-muted-foreground">
-                    储值余额
-                  </th>
-                  <th className="px-4 py-3 text-right text-label text-muted-foreground">
-                    宠物
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((m) => (
-                  <tr
-                    key={m.id}
-                    onClick={() => openDetail(m.id)}
-                    className="cursor-pointer border-b border-border/40 transition-colors last:border-0 hover:bg-secondary/60"
-                  >
-                    <td className="px-4 py-3">
-                      <div className="font-medium">{m.name}</div>
-                      <div className="text-caption text-muted-foreground">
-                        {m.phone}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      {levelBadge(m.memberLevel, m.levelLabel)}
-                    </td>
-                    <td className="tabular px-4 py-3 text-right">
-                      {m.memberExpiresAt
-                        ? new Date(m.memberExpiresAt).toLocaleDateString("zh-CN")
-                        : "—"}
-                    </td>
-                    <td className="tabular px-4 py-3 text-right">
-                      ¥{m.accumulatedDiscount.toFixed(2)}
-                    </td>
-                    <td className="tabular px-4 py-3 text-right">
-                      ¥{m.balance.toFixed(2)}
-                    </td>
-                    <td className="tabular px-4 py-3 text-right">
-                      {m.petCount} 只
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <MemberTable
+              members={filtered}
+              scrollRef={scrollRef}
+              onOpen={openDetail}
+            />
           )}
         </DataTableBody>
 
@@ -289,17 +280,16 @@ export function MemberList({
           <DataTableFooter
             className={view === "card" ? "border-0 bg-transparent px-0" : undefined}
           >
-            <Pagination
-              page={currentPage}
-              pageSize={pageSize}
-              total={filtered.length}
-              unit="位会员"
-              onPageChange={setPage}
-              onPageSizeChange={setPageSize}
-            />
+            <p className="text-caption text-muted-foreground">
+              共 {filtered.length} 位会员
+              {filtered.length !== initialMembers.length &&
+                `（已筛选，全店 ${initialMembers.length} 位）`}
+            </p>
           </DataTableFooter>
         )}
       </DataTableShell>
+
+      <NewMemberDialog open={newMemberOpen} onOpenChange={setNewMemberOpen} />
     </>
   );
 }

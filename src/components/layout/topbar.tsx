@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { SearchPalette } from "@/components/layout/search-palette";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { NewMemberDialog } from "@/components/members/new-member-dialog";
 import { listReminders } from "@/app/(app)/reminders/actions";
 
 export function Topbar() {
@@ -26,6 +27,7 @@ export function Topbar() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [newMemberOpen, setNewMemberOpen] = useState(false);
 
   const name = user?.name || "老板";
 
@@ -52,9 +54,10 @@ export function Topbar() {
       </button>
 
       <SearchPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <NewMemberDialog open={newMemberOpen} onOpenChange={setNewMemberOpen} />
 
       <div className="ml-auto flex shrink-0 items-center gap-3">
-        <Button size="default" nativeButton={false} render={<Link href="/members?new=1" />}>
+        <Button size="default" onClick={() => setNewMemberOpen(true)}>
           <Plus className="h-4 w-4" />
           新建会员
         </Button>

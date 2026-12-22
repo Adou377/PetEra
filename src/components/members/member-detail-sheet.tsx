@@ -19,6 +19,17 @@ export type MemberDetail = {
   remark: string | null;
   memberLevel: string;
   levelLabel: string;
+  // 等级视觉（后端派生一次，渲染层只消费）
+  /** 等级序号，0-based */
+  levelRank: number;
+  /** 等级总数 */
+  levelTotal: number;
+  /** 金属族 1..5 */
+  levelFamily: number;
+  /** 工艺层 1..5 */
+  levelCraft: number;
+  /** 族间插值比例 0..1 */
+  levelMix: number;
   level: MemberLevelView;
   nextLevel: MemberLevelView | null;
   renewRequireLevelThreshold: boolean;
@@ -169,6 +180,16 @@ export function MemberDetailSheet() {
     window.addEventListener("member-changed", handler);
     return () => window.removeEventListener("member-changed", handler);
   }, [loadMember]);
+
+  // 门店等级配置变更后刷新已打开的详情（等级名 / 金属族 / 顺序都会变）
+  useEffect(() => {
+    const handler = () => {
+      if (!selectedMemberId) return;
+      void loadMember(selectedMemberId);
+    };
+    window.addEventListener("member-levels-changed", handler);
+    return () => window.removeEventListener("member-levels-changed", handler);
+  }, [loadMember, selectedMemberId]);
 
   return (
     <Sheet open={open} onOpenChange={(v) => !v && closeDetail()}>
