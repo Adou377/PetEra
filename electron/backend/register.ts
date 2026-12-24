@@ -145,6 +145,7 @@ export function registerAll(): void {
   registerChannel(Channel.boardingSummary, boarding.getBoardingSummary);
   registerChannel(Channel.boardingCages, boarding.listCages);
   registerChannel(Channel.boardingCreateCage, boarding.createCage);
+  registerChannel(Channel.boardingUpdateCage, boarding.updateCage);
   registerChannel(Channel.boardingUpdateCageStatus, boarding.updateCageStatus);
   registerChannel(Channel.boardingCheckInFormData, boarding.getCheckInFormData);
   registerChannel(Channel.boardingSearchMembers, boarding.searchBoardingMembers);

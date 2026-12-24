@@ -246,7 +246,14 @@ function buildCages() {
   for (const [code, size] of defs) {
     const cage: Cage = { id: genId("cage"), code, size };
     catalog.cages.push(cage);
-    add("cage", { id: cage.id, code, size, status: "FREE", createdAt: new Date(2025, 0, 2) });
+    add("cage", {
+      id: cage.id,
+      code,
+      size,
+      status: "FREE",
+      dailyRate: size === "SMALL" ? 58 : size === "MEDIUM" ? 68 : 88,
+      createdAt: new Date(2025, 0, 2),
+    });
   }
 }
 

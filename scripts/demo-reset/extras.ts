@@ -138,11 +138,9 @@ export function buildBoardingPlan(now: Date, start: Date) {
       isUnsettled: true,
     });
   }
-  // 空置状态点缀：1 个清洁中 / 1 个维护中
+  // 空置状态点缀：1 个维护中
   const spare = catalog.cages.filter((c) => !usedCages.has(c.id));
-  const cleanRow = getRow("cage", spare[0]!.id);
-  if (cleanRow) cleanRow["status"] = "CLEANING";
-  const maintRow = getRow("cage", spare[1]!.id);
+  const maintRow = getRow("cage", spare[0]!.id);
   if (maintRow) maintRow["status"] = "MAINTENANCE";
 }
 

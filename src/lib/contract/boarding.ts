@@ -2,14 +2,23 @@
 
 export type CageSize = "LARGE" | "MEDIUM" | "SMALL";
 
-export type CageStatus = "FREE" | "OCCUPIED" | "CLEANING" | "MAINTENANCE";
+export type CageStatus = "FREE" | "OCCUPIED" | "MAINTENANCE";
 
 export type CageView = {
   id: string;
   code: string;
   size: CageSize;
   status: CageStatus;
-  occupant: { memberName: string; petName: string; boardingId: string } | null;
+  // 挂牌日价（分），单位整数分
+  dailyRateCents: number;
+  occupant: {
+    memberName: string;
+    petName: string;
+    boardingId: string;
+    expectedCheckOutAt: string;
+    // 本单日价快照（分），与账单一致，区别于笼位当前挂牌价
+    dailyRateCents: number;
+  } | null;
 };
 
 export type BoardingStatus = "CHECKED_IN" | "CHECKED_OUT";
@@ -38,18 +47,21 @@ export type BoardingView = {
 export type BoardingListInput = {
   skip?: number;
   take?: number;
+  // 按当前排序定位该寄养单所在页码（用于看板详情抽屉跳转记录页高亮）
+  locateBoardingId?: string;
 };
 
 export type BoardingListResult = {
   boardings: BoardingView[];
   total: number;
+  // 目标记录所在页码（1-based）；找不到为 null
+  locatedPage: number | null;
 };
 
 export type BoardingSummary = {
   totalCages: number;
   freeCages: number;
   occupiedCages: number;
-  cleaningCages: number;
   currentCheckedIn: number;
   occupancyRate: number; // 0-100
 };
@@ -57,6 +69,15 @@ export type BoardingSummary = {
 export type CreateCageInput = {
   code: string;
   size: CageSize;
+  // 挂牌日价（分）
+  dailyRateCents: number;
+};
+
+export type UpdateCageInput = {
+  cageId: string;
+  code?: string;
+  size?: CageSize;
+  dailyRateCents?: number;
 };
 
 export type CageActionResult =
@@ -79,6 +100,7 @@ export type BoardingCage = {
   id: string;
   code: string;
   size: CageSize;
+  dailyRateCents: number;
 };
 
 export type BoardingStaff = {
@@ -128,8 +150,11 @@ export type CheckOutData = {
   petName: string;
   cageCode: string;
   checkInAt: string;
+  expectedCheckOutAt: string;
   dailyRate: number;
   deposit: number;
+  feedingNotes: string | null;
+  emergencyContact: string | null;
 };
 
 export type CheckOutDataResult =

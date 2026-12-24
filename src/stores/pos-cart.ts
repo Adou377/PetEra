@@ -41,6 +41,7 @@ export type PosMember = {
   id: string;
   name: string;
   phone: string;
+  petNames: string[];
   memberLevel: string;
   levelLabel: string;
   memberExpiresAt: string | null;

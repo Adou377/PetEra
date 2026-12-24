@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { ListRestart, X, PauseCircle, ClipboardList, Trash2 } from "lucide-react";
 import { Catalog, type PosCatalog } from "./catalog";
 import { CartPanel } from "./cart-panel";
@@ -69,16 +69,46 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
   const [cancelTarget, setCancelTarget] = useState<PendingOrderView | null>(null);
   const [unloadOpen, setUnloadOpen] = useState(false);
 
-  const reloadPending = () => {
+  // 请求序号：仅采纳最后一次响应，避免挂载/聚焦/轮询并发时旧结果覆盖新数量
+  const reloadSeqRef = useRef(0);
+  const reloadPending = useCallback(() => {
+    const seq = ++reloadSeqRef.current;
     listPendingOrders()
-      .then(setPendingOrders)
-      .catch(() => setPendingOrders([]));
-  };
+      .then((orders) => {
+        if (seq === reloadSeqRef.current) setPendingOrders(orders);
+      })
+      .catch(() => {
+        if (seq === reloadSeqRef.current) setPendingOrders([]);
+      });
+  }, []);
 
+  // 进入收银台即拉取待结算数量（不再等首次展开下拉），并在驻留期间保持同步：
+  // 预约签到 / 寄养登记离店 / 订单中心取消等跨页面变更，回到窗口或轮询后会即时反映到角标
   useEffect(() => {
-    if (!pendingOpen) return;
     reloadPending();
-  }, [pendingOpen]);
+    const onFocus = () => reloadPending();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") reloadPending();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    const timer = setInterval(reloadPending, 15_000);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+      clearInterval(timer);
+    };
+  }, [reloadPending]);
+
+  // 展开下拉时取最新列表
+  useEffect(() => {
+    if (pendingOpen) reloadPending();
+  }, [pendingOpen, reloadPending]);
+
+  // 载入/结清/取消载入待结算单后同步角标（结清在该 store 字段归零时触发）
+  useEffect(() => {
+    reloadPending();
+  }, [pendingOrderNo, reloadPending]);
 
   const loadPendingById = async (orderId: string) => {
     setLoading(true);
@@ -208,7 +238,7 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
     const r = await cancelPendingOrder(order.id);
     if (r.ok) {
       toast.success(`已取消待结算单 ${order.orderNo}`);
-      setPendingOrders((prev) => prev?.filter((o) => o.id !== order.id) ?? prev);
+      reloadPending();
     } else {
       toast.error(r.error);
     }

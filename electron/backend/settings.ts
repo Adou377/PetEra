@@ -33,6 +33,9 @@ export async function getSettings(_args: unknown, _ctx: Ctx): Promise<SettingsDa
     },
     billing: {
       boardingDefaultDeposit: Number(s?.boardingDefaultDeposit ?? 0),
+      boardingSmallDailyRate: Number(s?.boardingSmallDailyRate ?? 0),
+      boardingMediumDailyRate: Number(s?.boardingMediumDailyRate ?? 0),
+      boardingLargeDailyRate: Number(s?.boardingLargeDailyRate ?? 0),
     },
     prefs: {
       reminderEnabled: s?.reminderEnabled ?? true,
@@ -76,8 +79,13 @@ export async function updateStoreInfo(args: StoreInfoInput, _ctx: Ctx): Promise<
   return { ok: true };
 }
 
+const rateSchema = z.number().min(0, "预设日价不能为负").max(100000, "预设日价不能超过 100000 元");
+
 const billingSchema = z.object({
-  boardingDefaultDeposit: z.number().min(0).max(100000),
+  boardingDefaultDeposit: z.number().min(0).max(100000).optional(),
+  boardingSmallDailyRate: rateSchema.optional(),
+  boardingMediumDailyRate: rateSchema.optional(),
+  boardingLargeDailyRate: rateSchema.optional(),
 });
 
 export async function updateBillingRules(args: UpdateBillingInput, _ctx: Ctx): Promise<ActionResult> {
@@ -85,16 +93,27 @@ export async function updateBillingRules(args: UpdateBillingInput, _ctx: Ctx): P
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
   }
+  const data: Prisma.StoreSettingsUpdateInput = {};
+  for (const key of [
+    "boardingDefaultDeposit",
+    "boardingSmallDailyRate",
+    "boardingMediumDailyRate",
+    "boardingLargeDailyRate",
+  ] as const) {
+    const value = parsed.data[key];
+    if (value !== undefined) data[key] = Math.round(value * 100) / 100;
+  }
+  if (Object.keys(data).length === 0) {
+    return { ok: false, error: "没有需要更新的计费参数" };
+  }
   await prisma.storeSettings.upsert({
     where: { id: 1 },
-    update: {
-      boardingDefaultDeposit: parsed.data.boardingDefaultDeposit,
-    },
+    update: data,
     create: {
       id: 1,
       storeName: "宠物店",
-      boardingDefaultDeposit: parsed.data.boardingDefaultDeposit,
-    },
+      ...data,
+    } as Prisma.StoreSettingsCreateInput,
   });
   return { ok: true };
 }

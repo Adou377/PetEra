@@ -88,7 +88,6 @@ enum CageSize {
 enum CageStatus {
   FREE
   OCCUPIED
-  CLEANING
   MAINTENANCE
 }
 
@@ -784,6 +783,8 @@ model Cage {
   code      String     @unique
   size      CageSize
   status    CageStatus @default(FREE)
+  // 挂牌日价（元）：新增笼位时按规格预设价预填，可单笼覆盖；不影响在住 Boarding.dailyRate 快照
+  dailyRate Decimal    @default(0)
   remark    String?
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
@@ -1014,6 +1015,10 @@ model StoreSettings {
   backupDir             String?
   // 寄养默认押金
   boardingDefaultDeposit Decimal  @default(0)
+  // 按规格预设的寄养日价（元）：新增笼位时预填，允许单笼覆盖；0 表示未设置
+  boardingSmallDailyRate  Decimal  @default(0)
+  boardingMediumDailyRate Decimal  @default(0)
+  boardingLargeDailyRate  Decimal  @default(0)
   // 智能提醒总开关（关闭后引擎不生成新提醒，已有提醒保留）
   reminderEnabled        Boolean  @default(true)
 

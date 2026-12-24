@@ -344,7 +344,7 @@ Prisma 模型（`prisma/schema.prisma`，SQLite）：
 
 - 入口：`/boarding`（`src/components/boarding/`：`boarding-page`、`cage-board`、`check-in-dialog`、`check-out-dialog`、`weekly-calendar`、`records-tab`）。
 
-- 能力：笼位管理（大小/状态：空闲/占用/清洁/维修）、入住（押金/日租/预期离店）、周历视图、**离店结账**（押金DEPOSIT抵充、多退到余额、总费用计算/加急费/折扣）。
+- 能力：笼位管理（大小/状态：空闲/占用/维修）、入住（押金/日租/预期离店）、周历视图、**离店结账**（押金DEPOSIT抵充、多退到余额、总费用计算/加急费/折扣）。
 
 - 信道：`boarding*` 系列（summary/cages/createCage/updateCageStatus/checkInFormData/searchMembers/checkIn/list/checkOutData/previewFee/checkOut/calendar）。
 

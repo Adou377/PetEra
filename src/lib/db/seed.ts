@@ -19,6 +19,9 @@ export async function seedCoreData(db: DB) {
       storeName: "宠纪宠物店",
       phone: "010-88886666",
       boardingDefaultDeposit: 200,
+      boardingSmallDailyRate: 58,
+      boardingMediumDailyRate: 68,
+      boardingLargeDailyRate: 88,
     },
   });
 }
@@ -347,21 +350,21 @@ export async function seedDemoData(db: DB) {
     },
   });
 
-  // 笼位 + 寄养
+  // 笼位 + 寄养（挂牌日价与规格预设价一致；在住单保留历史快照 80，用于验证快照不受挂牌价影响）
   const cageA = await db.cage.create({
-    data: { code: "A-01", size: "SMALL", status: "OCCUPIED" },
+    data: { code: "A-01", size: "SMALL", status: "OCCUPIED", dailyRate: 58 },
   });
   await db.cage.create({
-    data: { code: "A-02", size: "SMALL", status: "FREE" },
+    data: { code: "A-02", size: "SMALL", status: "FREE", dailyRate: 58 },
   });
   await db.cage.create({
-    data: { code: "B-01", size: "MEDIUM", status: "FREE" },
+    data: { code: "B-01", size: "MEDIUM", status: "FREE", dailyRate: 68 },
   });
   await db.cage.create({
-    data: { code: "B-02", size: "MEDIUM", status: "CLEANING" },
+    data: { code: "B-02", size: "MEDIUM", status: "FREE", dailyRate: 68 },
   });
   await db.cage.create({
-    data: { code: "C-01", size: "LARGE", status: "FREE" },
+    data: { code: "C-01", size: "LARGE", status: "FREE", dailyRate: 88 },
   });
 
   const goldPet = await db.pet.findFirst({

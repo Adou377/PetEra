@@ -1,6 +1,7 @@
 // 寄养业务 handler（迁移自 src/app/(app)/boarding/actions.ts 服务端函数体）
 // requireAuth() 由 dispatcher 鉴权替代：checkIn/checkOut 的 staffId 改用 ctx.userId。
 import { z } from "zod";
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   checkInBoarding as runCheckInBoarding,
@@ -14,6 +15,7 @@ import type {
   BoardingListResult,
   BoardingSummary,
   CreateCageInput,
+  UpdateCageInput,
   CageActionResult,
   CheckInFormData,
   BoardingMember,
@@ -36,13 +38,11 @@ export async function getBoardingSummary(_args: unknown, _ctx: Ctx): Promise<Boa
     prisma.boarding.count({ where: { status: "CHECKED_IN" } }),
   ]);
   const occupied = cages.filter((c) => c.status === "OCCUPIED").length;
-  const cleaning = cages.filter((c) => c.status === "CLEANING").length;
   const free = cages.filter((c) => c.status === "FREE").length;
   return {
     totalCages: cages.length,
     freeCages: free,
     occupiedCages: occupied,
-    cleaningCages: cleaning,
     currentCheckedIn: checkedIn,
     occupancyRate: cages.length ? Math.round((occupied / cages.length) * 100) : 0,
   };
@@ -66,31 +66,70 @@ export async function listCages(_args: unknown, _ctx: Ctx): Promise<CageView[]> 
     code: c.code,
     size: c.size,
     status: c.status,
+    dailyRateCents: Math.round(Number(c.dailyRate) * 100),
     occupant:
       c.boardings[0]
-        ? { memberName: c.boardings[0].member.name, petName: c.boardings[0].pet.name, boardingId: c.boardings[0].id }
+        ? {
+            memberName: c.boardings[0].member.name,
+            petName: c.boardings[0].pet.name,
+            boardingId: c.boardings[0].id,
+            expectedCheckOutAt: c.boardings[0].expectedCheckOutAt.toISOString(),
+            dailyRateCents: Math.round(Number(c.boardings[0].dailyRate) * 100),
+          }
         : null,
   }));
 }
 
 // ============ 笼位管理 ============
 
+const cageRateSchema = z.number().int("日价需为整数分").min(1, "每日价格需大于 0").max(10000000);
+
 export async function createCage(
   args: CreateCageInput,
   _ctx: Ctx
 ): Promise<CageActionResult> {
-  const code = args.code.trim().toUpperCase();
+  const code = args.code?.trim().toUpperCase() ?? "";
   if (!code) return { ok: false, error: "请输入笼位编号" };
+  const rate = cageRateSchema.safeParse(args.dailyRateCents);
+  if (!rate.success) return { ok: false, error: rate.error.issues[0]?.message ?? "请输入正确的每日价格" };
   try {
-    await prisma.cage.create({ data: { code, size: args.size } });
+    await prisma.cage.create({
+      data: { code, size: args.size, dailyRate: rate.data / 100 },
+    });
     return { ok: true };
   } catch {
     return { ok: false, error: "笼位编号已存在或创建失败" };
   }
 }
 
+export async function updateCage(
+  args: UpdateCageInput,
+  _ctx: Ctx
+): Promise<CageActionResult> {
+  if (!args?.cageId) return { ok: false, error: "缺少笼位 ID" };
+  const data: Prisma.CageUpdateInput = {};
+  if (args.code !== undefined) {
+    const code = args.code.trim().toUpperCase();
+    if (!code) return { ok: false, error: "请输入笼位编号" };
+    data.code = code;
+  }
+  if (args.size !== undefined) data.size = args.size;
+  if (args.dailyRateCents !== undefined) {
+    const rate = cageRateSchema.safeParse(args.dailyRateCents);
+    if (!rate.success) return { ok: false, error: rate.error.issues[0]?.message ?? "请输入正确的每日价格" };
+    data.dailyRate = rate.data / 100;
+  }
+  if (Object.keys(data).length === 0) return { ok: false, error: "没有需要更新的笼位信息" };
+  try {
+    await prisma.cage.update({ where: { id: args.cageId }, data });
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "更新笼位失败，请检查编号是否重复" };
+  }
+}
+
 export async function updateCageStatus(
-  args: { cageId: string; status: "FREE" | "CLEANING" | "MAINTENANCE" },
+  args: { cageId: string; status: "FREE" | "MAINTENANCE" },
   _ctx: Ctx
 ): Promise<CageActionResult> {
   try {
@@ -112,7 +151,7 @@ export async function getCheckInFormData(_args: unknown, _ctx: Ctx): Promise<Che
     prisma.cage.findMany({
       where: { status: "FREE" },
       orderBy: { code: "asc" },
-      select: { id: true, code: true, size: true },
+      select: { id: true, code: true, size: true, dailyRate: true },
     }),
     prisma.staff.findMany({
       where: { active: true },
@@ -131,7 +170,12 @@ export async function getCheckInFormData(_args: unknown, _ctx: Ctx): Promise<Che
     prisma.storeSettings.findUnique({ where: { id: 1 } }),
   ]);
   return {
-    cages,
+    cages: cages.map((c) => ({
+      id: c.id,
+      code: c.code,
+      size: c.size,
+      dailyRateCents: Math.round(Number(c.dailyRate) * 100),
+    })),
     staff,
     boardingAppointments: appointments.map((a) => ({
       id: a.id,
@@ -234,11 +278,25 @@ export async function listBoardings(
   args: BoardingListInput | undefined,
   _ctx: Ctx
 ): Promise<BoardingListResult> {
+  const take = args?.take ?? 20;
+  const skip = args?.skip ?? 0;
+  const orderBy: Prisma.BoardingOrderByWithRelationInput[] = [
+    { checkInAt: "desc" },
+    { id: "desc" },
+  ];
+
+  let locatedPage: number | null = null;
+  if (args?.locateBoardingId) {
+    const ids = await prisma.boarding.findMany({ orderBy, select: { id: true } });
+    const index = ids.findIndex((row) => row.id === args.locateBoardingId);
+    locatedPage = index >= 0 ? Math.floor(index / take) + 1 : null;
+  }
+
   const [list, total] = await Promise.all([
     prisma.boarding.findMany({
-      orderBy: { checkInAt: "desc" },
-      skip: args?.skip ?? 0,
-      take: args?.take ?? 20,
+      orderBy,
+      skip,
+      take,
       include: {
         member: { select: { name: true, phone: true } },
         pet: { select: { name: true } },
@@ -268,7 +326,7 @@ export async function listBoardings(
     orderNo: b.order?.orderNo ?? null,
     appointmentId: b.appointmentId,
   }));
-  return { boardings, total };
+  return { boardings, total, locatedPage };
 }
 
 // ============ 离店结算 ============
@@ -299,8 +357,11 @@ export async function getCheckOutData(
       petName: b.pet.name,
       cageCode: b.cage.code,
       checkInAt: b.checkInAt.toISOString(),
+      expectedCheckOutAt: b.expectedCheckOutAt.toISOString(),
       dailyRate: Number(b.dailyRate),
       deposit: Number(b.deposit),
+      feedingNotes: b.feedingNotes,
+      emergencyContact: b.emergencyContact,
     },
   };
 }

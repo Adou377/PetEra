@@ -9,6 +9,7 @@ import type {
   BoardingListResult,
   BoardingSummary,
   CreateCageInput,
+  UpdateCageInput,
   CageActionResult,
   CheckInFormData,
   BoardingMember,
@@ -32,9 +33,13 @@ export const createCage = createInvoke<CageActionResult, CreateCageInput>(
   "boarding:createCage"
 );
 
+export const updateCage = createInvoke<CageActionResult, UpdateCageInput>(
+  Channel.boardingUpdateCage
+);
+
 export async function updateCageStatus(
   cageId: string,
-  status: "FREE" | "CLEANING" | "MAINTENANCE"
+  status: "FREE" | "MAINTENANCE"
 ): Promise<CageActionResult> {
   return invoke<CageActionResult>("boarding:updateCageStatus", {
     cageId,

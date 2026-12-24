@@ -15,14 +15,18 @@ import {
 import { DatePicker } from "@/components/ui/date-picker";
 import { FormActions } from "@/components/ui/form-actions";
 import { toLocalDateTimeInput } from "@/lib/date";
-import { formatCents } from "@/lib/format";
+import { centsToYuanInput, formatCents } from "@/lib/format";
 import { toast } from "sonner";
 import {
   checkInBoarding,
   getCheckInFormData,
   searchBoardingMembers,
 } from "@/app/(app)/boarding/actions";
-import type { CheckInPresetAppointment, BoardingMember } from "@/app/(app)/boarding/actions";
+import type {
+  CheckInPresetAppointment,
+  BoardingMember,
+  BoardingCage,
+} from "@/app/(app)/boarding/actions";
 
 const SIZE_LABEL: Record<string, string> = { LARGE: "大", MEDIUM: "中", SMALL: "小" };
 
@@ -30,30 +34,35 @@ export function CheckInDialog({
   open,
   onOpenChange,
   onCreated,
+  preset = null,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onCreated: () => void;
+  // 从空闲笼位卡片调起时带入，锁定笼位与挂牌日价
+  preset?: { cageId?: string; dailyRateCents?: number } | null;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="wide">
-        {open && <CheckInForm onCreated={onCreated} onOpenChange={onOpenChange} />}
+        {open && <CheckInForm preset={preset} onCreated={onCreated} onOpenChange={onOpenChange} />}
       </DialogContent>
     </Dialog>
   );
 }
 
 function CheckInForm({
+  preset,
   onCreated,
   onOpenChange,
 }: {
+  preset: { cageId?: string; dailyRateCents?: number } | null;
   onCreated: () => void;
   onOpenChange: (v: boolean) => void;
 }) {
   // 表单数据：空闲笼位 / 员工 / 签到预约 / 默认押金
   const [formData, setFormData] = useState<{
-    cages: { id: string; code: string; size: "LARGE" | "MEDIUM" | "SMALL" }[];
+    cages: BoardingCage[];
     staff: { id: string; name: string }[];
     boardingAppointments: CheckInPresetAppointment[];
     defaultDepositCents: number;
@@ -65,9 +74,11 @@ function CheckInForm({
   const [selectedMember, setSelectedMember] = useState<BoardingMember | null>(null);
   const [petId, setPetId] = useState("");
 
-  const [cageId, setCageId] = useState("");
+  const [cageId, setCageId] = useState(preset?.cageId ?? "");
   const [staffId, setStaffId] = useState("");
-  const [dailyRate, setDailyRate] = useState("80");
+  const [dailyRate, setDailyRate] = useState(
+    preset?.dailyRateCents ? centsToYuanInput(preset.dailyRateCents) : ""
+  );
   const [deposit, setDeposit] = useState("");
   const [depositLoaded, setDepositLoaded] = useState(false);
   const [expectedCheckOutAt, setExpectedCheckOutAt] = useState(() => {
@@ -108,10 +119,29 @@ function CheckInForm({
       if (appt.petId) setPetId(appt.petId);
       // 无宠物数据时允许手动搜索补充，这里仅保留 id 供提交
     }
-    if (appt.cageId) setCageId(appt.cageId);
+    if (appt.cageId) {
+      setCageId(appt.cageId);
+      const matchedCage = formData?.cages.find((c) => c.id === appt.cageId);
+      if (matchedCage) setDailyRate(centsToYuanInput(matchedCage.dailyRateCents));
+    }
     if (appt.startAt) setCheckInAt(toLocalDateTimeInput(new Date(appt.startAt)));
     if (appt.note) setFeedingNotes(appt.note);
   };
+
+  const handleCageChange = (id: string) => {
+    setCageId(id);
+    const selectedCage = formData?.cages.find((c) => c.id === id);
+    if (selectedCage) setDailyRate(centsToYuanInput(selectedCage.dailyRateCents));
+  };
+
+  const selectedCage = formData?.cages.find((c) => c.id === cageId);
+  const enteredRateCents = Math.round(Number(dailyRate || "0") * 100);
+  const belowListPrice = Boolean(
+    selectedCage &&
+      Number.isFinite(enteredRateCents) &&
+      enteredRateCents > 0 &&
+      enteredRateCents < selectedCage.dailyRateCents
+  );
 
   const handleSubmit = () => {
     const selectedPetId = petId || selectedMember?.pets[0]?.id || "";
@@ -220,11 +250,11 @@ function CheckInForm({
             <Label>笼位</Label>
             <SelectField
               value={cageId}
-              onValueChange={setCageId}
+              onValueChange={handleCageChange}
               placeholder="选择空闲笼位…"
               options={(formData?.cages ?? []).map((c) => ({
                 value: c.id,
-                label: `${c.code}（${SIZE_LABEL[c.size]}）`,
+                label: `${c.code}（${SIZE_LABEL[c.size]} · ¥${centsToYuanInput(c.dailyRateCents)}/天）`,
               }))}
             />
           </div>
@@ -270,11 +300,16 @@ function CheckInForm({
               type="number"
               inputMode="decimal"
               min={0}
-              step={1}
+              step="0.01"
               value={dailyRate}
               onChange={(e) => setDailyRate(e.target.value)}
               className="tabular"
             />
+            {belowListPrice && selectedCage && (
+              <p className="mt-1 text-caption text-warning" role="status">
+                低于挂牌价 ¥{centsToYuanInput(selectedCage.dailyRateCents)}/天，请确认是否优惠
+              </p>
+            )}
           </div>
           <div>
             <Label>押金（元）</Label>

@@ -115,6 +115,7 @@ export const Channel = {
   boardingSummary: "boarding:summary",
   boardingCages: "boarding:cages",
   boardingCreateCage: "boarding:createCage",
+  boardingUpdateCage: "boarding:updateCage",
   boardingUpdateCageStatus: "boarding:updateCageStatus",
   boardingCheckInFormData: "boarding:checkInFormData",
   boardingSearchMembers: "boarding:searchMembers",

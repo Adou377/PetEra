@@ -189,11 +189,18 @@ function ReminderBell() {
       nativeButton={false}
       render={<Link href="/reminders" />}
       title="提醒中心"
-      className="relative text-muted-foreground hover:text-foreground"
+      aria-label={count > 0 ? `提醒中心，${count} 条待处理提醒` : "提醒中心"}
+      className={cn(
+        "relative text-muted-foreground hover:text-foreground",
+        count > 0 && "reminder-bell-nudge"
+      )}
     >
       <Bell className="h-4 w-4" />
       {count > 0 && (
-        <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground">
+        <span
+          aria-hidden="true"
+          className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground"
+        >
           {count > 99 ? "99+" : count}
         </span>
       )}

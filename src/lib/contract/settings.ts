@@ -9,6 +9,10 @@ export type StoreInfo = {
 
 export type BillingRules = {
   boardingDefaultDeposit: number;
+  // 按规格预设的寄养日价（元），0 表示未设置
+  boardingSmallDailyRate: number;
+  boardingMediumDailyRate: number;
+  boardingLargeDailyRate: number;
 };
 
 // 收银/提醒等运营偏好（P0 迭代新增）
@@ -45,7 +49,10 @@ export type StoreInfoInput = {
 };
 
 export type UpdateBillingInput = {
-  boardingDefaultDeposit: number;
+  boardingDefaultDeposit?: number;
+  boardingSmallDailyRate?: number;
+  boardingMediumDailyRate?: number;
+  boardingLargeDailyRate?: number;
 };
 
 export type UpdatePrefsInput = {

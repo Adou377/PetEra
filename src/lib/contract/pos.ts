@@ -65,6 +65,8 @@ export type PosMember = {
   id: string;
   name: string;
   phone: string;
+  /** 名下宠物名（用于搜索命中与候选列表展示） */
+  petNames: string[];
   // 已获得等级（落库）
   memberLevel: string;
   levelLabel: string;

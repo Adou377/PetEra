@@ -139,6 +139,7 @@ function toPosMember(
     memberExpiresAt: Date | null;
     balance: unknown;
     giftBalance: unknown;
+    pets?: { name: string }[];
   },
   settings:
     | { suspendBenefitOnZeroBalance: boolean; requireFullBalancePay: boolean }
@@ -151,6 +152,7 @@ function toPosMember(
     id: m.id,
     name: m.name,
     phone: m.phone,
+    petNames: (m.pets ?? []).map((p) => p.name),
     memberLevel: m.memberLevel,
     // 提示“充值后恢复 X 价”时仍需展示已获得等级
     levelLabel: benefit.level.label,
@@ -176,8 +178,10 @@ export async function searchMembers(args: { query?: string }, _ctx: Ctx): Promis
           { name: { contains: q } },
           { phone: { contains: q } },
           { wechat: { contains: q } },
+          { pets: { some: { name: { contains: q } } } },
         ],
       },
+      include: { pets: { select: { name: true }, orderBy: { createdAt: "asc" } } },
       take: 8,
     }),
     prisma.storeSettings.findUnique({ where: { id: 1 } }),
@@ -194,7 +198,10 @@ export async function getPosMemberById(
   const memberId = args?.memberId;
   if (!memberId) return null;
   const [m, settings] = await Promise.all([
-    prisma.member.findUnique({ where: { id: memberId } }),
+    prisma.member.findUnique({
+      where: { id: memberId },
+      include: { pets: { select: { name: true }, orderBy: { createdAt: "asc" } } },
+    }),
     prisma.storeSettings.findUnique({ where: { id: 1 } }),
   ]);
   if (!m) return null;
@@ -479,7 +486,9 @@ export async function getPendingOrder(args: { orderId: string }, _ctx: Ctx): Pro
   const order = await prisma.order.findUnique({
     where: { id: args?.orderId },
     include: {
-      member: true,
+      member: {
+        include: { pets: { select: { name: true }, orderBy: { createdAt: "asc" } } },
+      },
       appointments: { select: { id: true }, take: 1 },
       boardings: {
         take: 1,

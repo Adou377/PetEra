@@ -845,18 +845,25 @@ function MemberPicker() {
         onValueChange={handleChange}
         search={searchMembers}
         getKey={(m) => m.id}
-        placeholder="选择会员（可散客开单）"
+        placeholder="姓名/宠物名/手机号（可散客开单）"
         emptyText="没有匹配的会员"
         className="shrink-0 rounded-xl border border-border/60 bg-card p-3 shadow-card"
         selectedClassName="shrink-0 rounded-xl border border-border/60 bg-card p-3 shadow-card"
         contentClassName="max-h-52"
         renderOption={(m) => (
-          <>
-            <div>
-              <div className="text-body">{m.name}</div>
-              <div className="text-caption text-muted-foreground">{m.phone}</div>
+          <div className="flex w-full items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-body">{m.name}</div>
+              <div className="truncate text-caption text-muted-foreground">
+                {m.phone}
+              </div>
+              {m.petNames.length > 0 && (
+                <div className="truncate text-caption text-muted-foreground">
+                  宠物：{m.petNames.join("、")}
+                </div>
+              )}
             </div>
-            <div className="flex flex-wrap items-center justify-end gap-1">
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
               <Badge
                 variant="secondary"
                 className="rounded-md px-2 py-0.5 text-[11px]"
@@ -870,7 +877,7 @@ function MemberPicker() {
                 余额 ¥{m.balance.toFixed(2)}
               </span>
             </div>
-          </>
+          </div>
         )}
         renderValue={(m) => (
           <div className="flex items-center gap-3">

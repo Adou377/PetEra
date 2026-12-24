@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LogOut, Link2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Pagination, usePageSize } from "@/components/ui/pagination";
@@ -20,21 +21,72 @@ import {
 import type { BoardingView, BoardingListResult } from "@/app/(app)/boarding/actions";
 import { CheckOutDialog } from "./check-out-dialog";
 
-export function RecordsTab() {
+export function RecordsTab({
+  highlight = null,
+  onHighlightHandled,
+}: {
+  // 从在住详情抽屉跳转过来时传入；token 递增以便同一条记录可重复触发定位
+  highlight?: { boardingId: string; token: number } | null;
+  onHighlightHandled?: (found: boolean) => void;
+}) {
   const [data, setData] = useState<BoardingListResult | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = usePageSize();
   const [checkOut, setCheckOut] = useState<BoardingView | null>(null);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
+  const highlightId = highlight?.boardingId ?? null;
+  const highlightToken = highlight?.token ?? null;
 
   const load = useCallback(() => {
     listBoardings({ skip: (page - 1) * pageSize, take: pageSize })
       .then(setData)
-      .catch(() => setData({ boardings: [], total: 0 }));
+      .catch(() => setData({ boardings: [], total: 0, locatedPage: null }));
   }, [page, pageSize]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  // 跨页定位：按当前 pageSize 与排序算出目标行所在页
+  useEffect(() => {
+    if (!highlightId || highlightToken === null) return;
+    let cancelled = false;
+    listBoardings({ locateBoardingId: highlightId, take: pageSize })
+      .then((r) => {
+        if (cancelled) return;
+        if (r.locatedPage == null) {
+          toast.error("未找到该寄养记录");
+          onHighlightHandled?.(false);
+          return;
+        }
+        setHighlightedId(highlightId);
+        setPage(r.locatedPage);
+        onHighlightHandled?.(true);
+      })
+      .catch(() => {
+        if (!cancelled) toast.error("定位寄养记录失败");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [highlightId, highlightToken, pageSize, onHighlightHandled]);
+
+  // 目标行渲染后滚动入视区，并在 2.5s 后淡出高亮
+  useEffect(() => {
+    if (!highlightedId || !data?.boardings.some((b) => b.id === highlightedId)) return;
+    let raf = 0;
+    raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(() => {
+        rowRefs.current[highlightedId]?.scrollIntoView({ block: "nearest" });
+      });
+    });
+    const timer = setTimeout(() => setHighlightedId(null), 2500);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+    };
+  }, [highlightedId, data]);
 
   if (data === null) {
     return (
@@ -81,8 +133,20 @@ export function RecordsTab() {
             </tr>
           </thead>
           <tbody>
-            {data.boardings.map((b) => (
-              <tr key={b.id} className="border-b border-border/40 last:border-0 hover:bg-secondary/40">
+            {data.boardings.map((b) => {
+              const isHighlighted = b.id === highlightedId;
+              return (
+                <tr
+                  key={b.id}
+                  ref={(el) => {
+                    rowRefs.current[b.id] = el;
+                  }}
+                  aria-current={isHighlighted ? "true" : undefined}
+                  className={cn(
+                    "border-b border-border/40 last:border-0 hover:bg-secondary/40",
+                    isHighlighted && "bg-primary-soft border-l-2 border-l-primary"
+                  )}
+                >
                 <Td>
                   <div className="tabular font-medium">{b.boardingNo}</div>
                   {b.orderNo && (
@@ -133,8 +197,9 @@ export function RecordsTab() {
                     <span className="text-caption text-muted-foreground">已归档</span>
                   )}
                 </Td>
-              </tr>
-            ))}
+                </tr>
+              );
+            })}
           </tbody>
             </table>
           </DataTableBody>

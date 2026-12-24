@@ -26,25 +26,44 @@ export function CashierSection() {
 type SwitchKey = "reminder";
 type SwitchStatus = { tone: "pending" | "saved" | "error"; text: string };
 
+const RATE_FIELDS = [
+  { key: "small", id: "cashier-small-rate", label: "小笼预设日价（元）", hint: "新增小笼时自动预填，可单笼修改；留空表示未设置。" },
+  { key: "medium", id: "cashier-medium-rate", label: "中笼预设日价（元）", hint: "新增中笼时自动预填，可单笼修改；留空表示未设置。" },
+  { key: "large", id: "cashier-large-rate", label: "大笼预设日价（元）", hint: "新增大笼时自动预填，可单笼修改；留空表示未设置。" },
+] as const;
+
+type RateKey = (typeof RATE_FIELDS)[number]["key"];
+type BillingFields = Record<"deposit" | RateKey, string>;
+
+const EMPTY_ERRORS: Partial<Record<keyof BillingFields, string>> = {};
+
 function CashierForm() {
   const { data, mutate } = useSettingsData();
   const [reminderEnabled, setReminderEnabled] = useState(data!.prefs.reminderEnabled);
   const [pendingKey, setPendingKey] = useState<SwitchKey | null>(null);
   const [switchStatus, setSwitchStatus] = useState<Partial<Record<SwitchKey, SwitchStatus>>>({});
 
-  const [deposit, setDeposit] = useState(() =>
-    String(Number(data!.billing.boardingDefaultDeposit.toFixed(2)))
-  );
-  const [savedDeposit, setSavedDeposit] = useState(deposit);
-  const [depositError, setDepositError] = useState<string | undefined>();
-  const [depositPending, setDepositPending] = useState(false);
+  const toRateInput = (value: number) => (value === 0 ? "" : String(Number(value.toFixed(2))));
+  const initialFields: BillingFields = {
+    deposit: String(Number(data!.billing.boardingDefaultDeposit.toFixed(2))),
+    small: toRateInput(data!.billing.boardingSmallDailyRate),
+    medium: toRateInput(data!.billing.boardingMediumDailyRate),
+    large: toRateInput(data!.billing.boardingLargeDailyRate),
+  };
+  const [fields, setFields] = useState<BillingFields>(initialFields);
+  const [savedFields, setSavedFields] = useState<BillingFields>(initialFields);
+  const [errors, setErrors] = useState<Partial<Record<keyof BillingFields, string>>>(EMPTY_ERRORS);
+  const [pending, setPending] = useState(false);
   const [outcome, setOutcome] = useState<SettingsSaveOutcome>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const depositDirty = deposit !== savedDeposit;
+  const dirty = (Object.keys(fields) as (keyof BillingFields)[]).some(
+    (key) => fields[key] !== savedFields[key]
+  );
 
-  const updateDeposit = (value: string) => {
-    setDeposit(value);
+  const updateField = (key: keyof BillingFields, value: string) => {
+    setFields((prev) => ({ ...prev, [key]: value }));
+    setErrors((prev) => ({ ...prev, [key]: undefined }));
     setOutcome("idle");
     setErrorMessage(null);
   };
@@ -81,50 +100,89 @@ function CashierForm() {
     }
   };
 
-  const saveDeposit = useCallback(async (): Promise<boolean> => {
-    const value = Number(deposit);
-    if (!Number.isFinite(value) || value < 0) {
-      setDepositError("寄养默认押金需为不小于 0 的数字");
-      focusInvalidField("cashier-deposit");
-      setOutcome("error");
-      setErrorMessage("寄养默认押金需为不小于 0 的数字");
-      return false;
+  const saveBilling = useCallback(async (): Promise<boolean> => {
+    const nextErrors: Partial<Record<keyof BillingFields, string>> = {};
+    const normalized = {} as Record<keyof BillingFields, number>;
+    const labels: Record<keyof BillingFields, { id: string; label: string; allowEmpty: boolean }> = {
+      deposit: { id: "cashier-deposit", label: "寄养默认押金", allowEmpty: false },
+      small: { id: "cashier-small-rate", label: "小笼预设日价", allowEmpty: true },
+      medium: { id: "cashier-medium-rate", label: "中笼预设日价", allowEmpty: true },
+      large: { id: "cashier-large-rate", label: "大笼预设日价", allowEmpty: true },
+    };
+
+    for (const key of Object.keys(labels) as (keyof BillingFields)[]) {
+      const raw = fields[key].trim();
+      const meta = labels[key];
+      if (raw === "" && meta.allowEmpty) {
+        normalized[key] = 0;
+        continue;
+      }
+      if (!/^\d+(\.\d{1,2})?$/.test(raw)) {
+        nextErrors[key] = `${meta.label}需为不小于 0 的数字，最多两位小数`;
+        continue;
+      }
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value < 0) {
+        nextErrors[key] = `${meta.label}需为不小于 0 的数字`;
+      } else if (value > 100000) {
+        nextErrors[key] = `${meta.label}不能超过 100000 元`;
+      } else {
+        normalized[key] = Math.round(value * 100) / 100;
+      }
     }
-    if (value > 100000) {
-      setDepositError("寄养默认押金不能超过 100000 元");
-      focusInvalidField("cashier-deposit");
+
+    const firstErrorKey = (Object.keys(labels) as (keyof BillingFields)[]).find(
+      (key) => nextErrors[key]
+    );
+    setErrors(nextErrors);
+    if (firstErrorKey) {
+      focusInvalidField(labels[firstErrorKey].id);
       setOutcome("error");
-      setErrorMessage("寄养默认押金不能超过 100000 元");
+      setErrorMessage(nextErrors[firstErrorKey] ?? null);
       return false;
     }
 
-    setDepositError(undefined);
-    setDepositPending(true);
+    setPending(true);
     try {
-      const normalized = Math.round(value * 100) / 100;
-      const result = await updateBillingRules({ boardingDefaultDeposit: normalized });
+      const result = await updateBillingRules({
+        boardingDefaultDeposit: normalized.deposit,
+        boardingSmallDailyRate: normalized.small,
+        boardingMediumDailyRate: normalized.medium,
+        boardingLargeDailyRate: normalized.large,
+      });
       if (!result.ok) throw new Error(result.error);
 
-      const next = String(normalized);
-      setDeposit(next);
-      setSavedDeposit(next);
+      const nextFields: BillingFields = {
+        deposit: String(normalized.deposit),
+        small: toRateInput(normalized.small),
+        medium: toRateInput(normalized.medium),
+        large: toRateInput(normalized.large),
+      };
+      setFields(nextFields);
+      setSavedFields(nextFields);
       mutate((previous) => ({
         ...previous,
-        billing: { ...previous.billing, boardingDefaultDeposit: normalized },
+        billing: {
+          ...previous.billing,
+          boardingDefaultDeposit: normalized.deposit,
+          boardingSmallDailyRate: normalized.small,
+          boardingMediumDailyRate: normalized.medium,
+          boardingLargeDailyRate: normalized.large,
+        },
       }));
       setOutcome("saved");
       setErrorMessage(null);
       return true;
     } catch (reason) {
       setOutcome("error");
-      setErrorMessage(reason instanceof Error ? reason.message : "押金设置保存失败");
+      setErrorMessage(reason instanceof Error ? reason.message : "寄养计费参数保存失败");
       return false;
     } finally {
-      setDepositPending(false);
+      setPending(false);
     }
-  }, [deposit, mutate]);
+  }, [fields, mutate]);
 
-  useUnsavedGuard({ isDirty: depositDirty, onSave: saveDeposit });
+  useUnsavedGuard({ isDirty: dirty, onSave: saveBilling });
 
   return (
     <SettingsSection>
@@ -145,38 +203,63 @@ function CashierForm() {
       </SettingsCard>
 
       <SettingsFormCard
-        title="寄养默认押金"
-        description="新建寄养单时自动带出的押金金额，可在此基础上手动调整；修改后需点下方「保存押金设置」才生效。"
-        dirty={depositDirty}
-        pending={depositPending}
+        title="寄养默认计费参数"
+        description="新建寄养单时自动带出的押金，以及新增笼位时按规格预填的日价。修改预设价只影响后续新增笼位，不会改动已有笼位价格与在住订单；调整单个笼位请在笼位管理中编辑。"
+        dirty={dirty}
+        pending={pending}
         outcome={outcome}
         errorMessage={errorMessage}
-        onSave={saveDeposit}
+        onSave={saveBilling}
         onReset={() => {
-          setDeposit(savedDeposit);
-          setDepositError(undefined);
+          setFields(savedFields);
+          setErrors(EMPTY_ERRORS);
           setOutcome("idle");
           setErrorMessage(null);
         }}
-        saveLabel="保存押金设置"
+        saveLabel="保存计费参数"
       >
-        <SettingsField
-          id="cashier-deposit"
-          label="默认押金（元）"
-          hint="填 0 表示默认不收取押金。"
-          error={depositError}
-        >
-          <Input
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <SettingsField
             id="cashier-deposit"
-            type="number"
-            inputMode="decimal"
-            min={0}
-            value={deposit}
-            aria-invalid={Boolean(depositError)}
-            onChange={(event) => updateDeposit(event.target.value)}
-            className="tabular max-w-48"
-          />
-        </SettingsField>
+            label="默认押金（元）"
+            hint="新建寄养单时自动带出，可手动调整；填 0 表示默认不收取押金。"
+            error={errors.deposit}
+          >
+            <Input
+              id="cashier-deposit"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="0.01"
+              value={fields.deposit}
+              aria-invalid={Boolean(errors.deposit)}
+              onChange={(event) => updateField("deposit", event.target.value)}
+              className="tabular max-w-48"
+            />
+          </SettingsField>
+
+          {RATE_FIELDS.map((field) => (
+            <SettingsField
+              key={field.key}
+              id={field.id}
+              label={field.label}
+              hint={field.hint}
+              error={errors[field.key]}
+            >
+              <Input
+                id={field.id}
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="0.01"
+                value={fields[field.key]}
+                aria-invalid={Boolean(errors[field.key])}
+                onChange={(event) => updateField(field.key, event.target.value)}
+                className="tabular max-w-48"
+              />
+            </SettingsField>
+          ))}
+        </div>
       </SettingsFormCard>
     </SettingsSection>
   );

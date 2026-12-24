@@ -27,6 +27,7 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -403,6 +404,39 @@
   }
 }
 
+/* ============ Header 提醒铃铛：周期性两连跳 ============
+ * 每 5s 静置约 3.8s，随后左右摆着连跳两下（约 1.2s），
+ * 只在有待处理提醒时挂载；不与 hover/active 的过渡抢 transform。 */
+@keyframes reminder-bell-nudge {
+  0%,
+  52%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  56% {
+    transform: translateY(-5px) rotate(-10deg);
+  }
+  60% {
+    transform: translateY(0) rotate(5deg);
+  }
+  63% {
+    transform: translateY(0) rotate(0deg);
+  }
+  68% {
+    transform: translateY(-5px) rotate(10deg);
+  }
+  72% {
+    transform: translateY(0) rotate(-5deg);
+  }
+  76% {
+    transform: translateY(0) rotate(0deg);
+  }
+}
+
+.reminder-bell-nudge {
+  animation: reminder-bell-nudge 5s ease-in-out infinite;
+}
+
 /* ============ 主题切换过渡 ============
  * 切换明暗的瞬间由 theme-provider 给 <html> 加 .theme-switching，约 200ms 后移除。
  * 过渡挂在 <html> 的短时类上（不是 body —— body 上的 color/background 过渡只影响
@@ -458,6 +492,10 @@ html.theme-switching *::after {
   [data-slot="skeleton"] {
     animation: none !important;
     transition: none !important;
+  }
+  /* 上面的全局 0.15s 降级会把 5s 长周期压缩成高频抖动，必须整段停用 */
+  .reminder-bell-nudge {
+    animation: none !important;
   }
 }
 
