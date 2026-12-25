@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import {
-  User,
   UserRound,
   Plus,
   Minus,
@@ -21,20 +20,18 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Collapse } from "@/components/ui/collapse";
 import { SelectField } from "@/components/ui/select-field";
-import { SearchSelect } from "@/components/ui/search-select";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { maskPhone } from "@/components/layout/member-lookup-row";
 import { usePosCart, lineBaseUnitCents, lineFinalUnitCents } from "@/stores/pos-cart";
 import type { BoardingDraft } from "@/stores/pos-cart";
 import { formatCents } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
-  searchMembers,
   getMemberPackages,
   listPosStaff,
   listMemberCheckedInBoardings,
 } from "@/app/(app)/pos/actions";
 import type {
-  PosMember,
   PosPackage,
   PosStaff,
   MemberCheckedInBoarding,
@@ -801,124 +798,87 @@ function LinePriceButton({
   );
 }
 
+// 收银台会员区：只读展示当前开单会员 / 散客状态。
+// 换人统一走全局查档面板（顶栏 Ctrl+K 或「载入收银台」）；
+// 会员卡右上角 × 走既有清空确认逻辑转散客（FR-08 / FR-09 / FR-10）。
 function MemberPicker() {
   const member = usePosCart((s) => s.member);
   const resetForMemberChange = usePosCart((s) => s.resetForMemberChange);
   const boardingDrafts = usePosCart((s) => s.boardingDrafts);
   const pendingOrderId = usePosCart((s) => s.pendingOrderId);
   const items = usePosCart((s) => s.items);
-  // 待确认的会员变动（null 表示清空会员）
-  const [pendingChange, setPendingChange] = useState<{
-    member: PosMember | null;
-  } | null>(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
 
-  // 会员变动：清空收银台已有信息（清单行、支付分配、抹零、寄养待离店草稿、已载入待结算单）
-  const handleChange = (m: PosMember | null) => {
-    const nextId = m?.id ?? null;
-    const curId = member?.id ?? null;
-    if (nextId === curId) return;
-    // 已有内容时先确认，避免误清正在开的单
+  const handleClear = () => {
     if (items.length > 0 || boardingDrafts.length > 0 || pendingOrderId) {
-      setPendingChange({ member: m });
-      setConfirmOpen(true);
+      setClearOpen(true);
       return;
     }
-    resetForMemberChange(m);
-  };
-
-  const confirmChange = () => {
-    if (pendingChange) resetForMemberChange(pendingChange.member);
-    setConfirmOpen(false);
-    setPendingChange(null);
-  };
-
-  const cancelChange = () => {
-    setConfirmOpen(false);
-    setPendingChange(null);
+    resetForMemberChange(null);
   };
 
   return (
     <>
-      <SearchSelect<PosMember>
-        value={member}
-        onValueChange={handleChange}
-        search={searchMembers}
-        getKey={(m) => m.id}
-        placeholder="姓名/宠物名/手机号（可散客开单）"
-        emptyText="没有匹配的会员"
-        className="shrink-0 rounded-xl border border-border/60 bg-card p-3 shadow-card"
-        selectedClassName="shrink-0 rounded-xl border border-border/60 bg-card p-3 shadow-card"
-        contentClassName="max-h-52"
-        renderOption={(m) => (
-          <div className="flex w-full items-center justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-body">{m.name}</div>
-              <div className="truncate text-caption text-muted-foreground">
-                {m.phone}
-              </div>
-              {m.petNames.length > 0 && (
-                <div className="truncate text-caption text-muted-foreground">
-                  宠物：{m.petNames.join("、")}
-                </div>
-              )}
-            </div>
-            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-              <Badge
-                variant="secondary"
-                className="rounded-md px-2 py-0.5 text-[11px]"
-              >
-                {m.levelLabel}
-              </Badge>
-              {m.benefitStatus !== "ACTIVE" && (
-                <span className="text-caption text-warning">无折扣</span>
-              )}
-              <span className="tabular text-caption text-muted-foreground">
-                余额 ¥{m.balance.toFixed(2)}
-              </span>
-            </div>
+      <div className="shrink-0 rounded-xl border border-border/60 bg-card p-3 shadow-card">
+        <div className="flex items-center gap-3">
+          <div
+            className={cn(
+              "flex h-9 w-9 items-center justify-center rounded-full",
+              member ? "bg-primary-soft text-primary-ink" : "bg-secondary text-muted-foreground"
+            )}
+          >
+            <UserRound className="h-4 w-4" />
           </div>
-        )}
-        renderValue={(m) => (
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-soft text-primary-ink">
-              <User className="h-4 w-4" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="truncate text-body font-semibold">
-                  {m.name}
-                </span>
-                <Badge
-                  variant="secondary"
-                  className="rounded-md px-2 py-0.5 text-[11px]"
-                >
-                  {m.levelLabel}
-                </Badge>
-              </div>
-              <div className="text-caption text-muted-foreground">
-                {m.phone} · 余额 ¥{m.balance.toFixed(2)}
-                {m.giftBalance > 0 && ` · 赠送 ¥${m.giftBalance.toFixed(2)}`}
-              </div>
-              {m.benefitStatus !== "ACTIVE" && m.benefitReason && (
-                <div className="mt-1 text-caption text-warning">
-                  {m.benefitReason}
+          <div className="min-w-0 flex-1">
+            {member ? (
+              <>
+                <div className="flex items-center gap-2">
+                  <span className="truncate text-body font-semibold">{member.name}</span>
+                  <Badge variant="secondary" className="rounded-md px-2 py-0.5 text-[11px]">
+                    {member.levelLabel}
+                  </Badge>
                 </div>
-              )}
-            </div>
+                <div className="text-caption text-muted-foreground">
+                  {maskPhone(member.phone)} · 余额 ¥{member.balance.toFixed(2)}
+                  {member.giftBalance > 0 && ` · 赠送 ¥${member.giftBalance.toFixed(2)}`}
+                </div>
+                {member.petNames.length > 0 && (
+                  <div className="mt-0.5 text-caption text-muted-foreground">
+                    宠物：{member.petNames.join("、")}
+                  </div>
+                )}
+                {member.benefitStatus !== "ACTIVE" && member.benefitReason && (
+                  <div className="mt-1 text-caption text-warning">{member.benefitReason}</div>
+                )}
+              </>
+            ) : (
+              <div className="text-body font-medium text-muted-foreground">散客开单</div>
+            )}
           </div>
-        )}
-      />
+          {member && (
+            <button
+              type="button"
+              onClick={handleClear}
+              aria-label="转散客并清空该会员（收银台已有内容时需确认）"
+              title="转散客（换会员用顶栏 Ctrl+K）"
+              className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
       <ConfirmDialog
-        open={confirmOpen}
-        onOpenChange={(v) => {
-          if (!v) cancelChange();
-        }}
-        title="清空收银台"
-        description="会员信息变动后，当前收银台信息将会清空。"
+        open={clearOpen}
+        onOpenChange={setClearOpen}
+        title="转散客并清空收银台？"
+        description="当前会员信息变动后，收银台清单与草稿将被清空。"
         tone="destructive"
         confirmLabel="确认清空"
-        onConfirm={confirmChange}
+        onConfirm={() => {
+          resetForMemberChange(null);
+          setClearOpen(false);
+        }}
       />
     </>
   );

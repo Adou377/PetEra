@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Home, CalendarRange, History, Plus, Dog } from "lucide-react";
 import { toast } from "sonner";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -13,6 +13,7 @@ import { CheckInDialog } from "./check-in-dialog";
 import { BoardingDetailSheet } from "./boarding-detail-sheet";
 import { CheckOutDialog } from "./check-out-dialog";
 import type { CageView } from "@/app/(app)/boarding/actions";
+import { consumeLookupPreset } from "@/lib/member-lookup-preset";
 
 export function BoardingPage() {
   const [tab, setTab] = useState<"board" | "weekly" | "records">("board");
@@ -21,6 +22,26 @@ export function BoardingPage() {
     cageId?: string;
     dailyRateCents?: number;
   } | null>(null);
+  const [checkInMemberPreset, setCheckInMemberPreset] = useState<{
+    memberId: string;
+    memberName: string;
+  } | null>(null);
+
+  // 全局查档面板「寄养入住」带入会员（异步回调中执行 setState，避免级联渲染）
+  useEffect(() => {
+    let alive = true;
+    queueMicrotask(() => {
+      if (!alive) return;
+      const preset = consumeLookupPreset("boarding_checkin");
+      if (!preset) return;
+      setCheckInMemberPreset({ memberId: preset.memberId, memberName: preset.memberName });
+      setCheckInPreset(null);
+      setCheckInOpen(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [manageOpen, setManageOpen] = useState(false);
   const [editingCage, setEditingCage] = useState<CageView | null>(null);
   const [detailCage, setDetailCage] = useState<CageView | null>(null);
@@ -38,6 +59,7 @@ export function BoardingPage() {
         return;
       }
       setCheckInPreset({ cageId: cage.id, dailyRateCents: cage.dailyRateCents });
+      setCheckInMemberPreset(null);
       setCheckInOpen(true);
     } else if (cage.status === "OCCUPIED" && cage.occupant) {
       setDetailCage(cage);
@@ -97,7 +119,7 @@ export function BoardingPage() {
                   <Plus className="h-4 w-4" />
                   新增笼位
                 </Button>
-                <Button onClick={() => { setCheckInPreset(null); setCheckInOpen(true); }}>
+                <Button onClick={() => { setCheckInPreset(null); setCheckInMemberPreset(null); setCheckInOpen(true); }}>
                   <Dog className="h-4 w-4" />
                   入住登记
                 </Button>
@@ -135,9 +157,11 @@ export function BoardingPage() {
         open={checkInOpen}
         onOpenChange={setCheckInOpen}
         preset={checkInPreset}
+        memberPreset={checkInMemberPreset}
         onCreated={() => {
           setCheckInOpen(false);
           setCheckInPreset(null);
+          setCheckInMemberPreset(null);
           setRefreshKey((k) => k + 1);
         }}
       />

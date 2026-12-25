@@ -16,7 +16,8 @@ import {
 import { useAuth } from "@/providers/auth-provider";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { SearchPalette } from "@/components/layout/search-palette";
+import { useMemberLookup } from "@/providers/member-lookup-provider";
+import { MEMBER_LOOKUP_HINT } from "@/lib/contract/member-lookup";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { NewMemberDialog } from "@/components/members/new-member-dialog";
 import { listReminders } from "@/app/(app)/reminders/actions";
@@ -24,12 +25,14 @@ import { listReminders } from "@/app/(app)/reminders/actions";
 export function Topbar() {
   const router = useRouter();
   const { user, signOut } = useAuth();
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const { open: openLookup } = useMemberLookup();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [newMemberOpen, setNewMemberOpen] = useState(false);
 
   const name = user?.name || "老板";
+  const isMac =
+    typeof window !== "undefined" && window.desktop?.platform === "darwin";
 
   const handleSignOut = async () => {
     await signOut();
@@ -43,17 +46,17 @@ export function Topbar() {
     <header className="material z-30 flex h-16 shrink-0 items-center gap-4 border-b border-border/50 pl-[var(--gutter)] pr-[var(--gutter-end)]">
       <button
         type="button"
-        onClick={() => setPaletteOpen(true)}
-        className="flex h-9 max-w-xl flex-1 items-center gap-2 rounded-full border-none bg-secondary/70 px-4 text-left text-body text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+        onClick={() => openLookup()}
+        aria-label={`搜索会员 / 宠物：${MEMBER_LOOKUP_HINT}`}
+        className="flex h-9 flex-1 max-w-xl items-center gap-2 rounded-full bg-secondary/70 px-4 text-left text-body text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
       >
-        <Search className="h-4 w-4 shrink-0" />
-        <span className="flex-1 truncate">搜索会员 / 订单 / 商品</span>
+        <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="flex-1 truncate">搜索会员 / 宠物</span>
         <kbd className="shrink-0 rounded-full bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-          ⌘K
+          {isMac ? "⌘K" : "Ctrl K"}
         </kbd>
       </button>
 
-      <SearchPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <NewMemberDialog open={newMemberOpen} onOpenChange={setNewMemberOpen} />
 
       <div className="ml-auto flex shrink-0 items-center gap-3">

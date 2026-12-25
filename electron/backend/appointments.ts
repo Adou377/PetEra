@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { checkInAppointmentLogic } from "@/lib/appointment";
+import { queryMemberDirectory } from "./member-lookup";
 import type { Ctx } from "../src/ipc";
 import type {
   AppointmentView,
@@ -89,19 +90,14 @@ export async function searchAppointmentMembers(
   args: { query: string },
   _ctx: Ctx
 ): Promise<AppointmentMember[]> {
-  const q = args?.query.trim();
-  if (!q) return [];
-  const members = await prisma.member.findMany({
-    where: {
-      OR: [
-        { name: { contains: q } },
-        { phone: { contains: q } },
-      ],
-    },
-    take: 6,
-    include: { pets: { select: { id: true, name: true } } },
-  });
-  return members.map((m) => ({ id: m.id, name: m.name, phone: m.phone, pets: m.pets }));
+  // 统一复用会员查档唯一实现（姓名 → 宠物名 → 手机号 → 微信号）
+  const rows = await queryMemberDirectory(args?.query ?? "");
+  return rows.map((m) => ({
+    id: m.id,
+    name: m.name,
+    phone: m.phone,
+    pets: m.pets.map((p) => ({ id: p.id, name: p.name })),
+  }));
 }
 
 // ============ 新建预约 ============

@@ -25,6 +25,7 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatYuan } from "@/lib/format";
+import { searchMemberDirectory } from "@/lib/member-lookup";
 import {
   listCouponTemplates,
   createCouponTemplate,
@@ -33,7 +34,6 @@ import {
   listCoupons,
   cancelCoupon,
 } from "@/app/(app)/marketing/actions";
-import { listMembers } from "@/app/(app)/members/actions";
 import { Th, Td } from "@/components/ui/table";
 import type {
   CouponTemplateView,
@@ -156,7 +156,7 @@ export function MarketingPage() {
                     setCouponKeyword(e.target.value);
                     setCouponPage(1);
                   }}
-                  placeholder="搜索券码 / 会员姓名 / 手机号"
+                  placeholder="搜索券码 / 姓名 / 手机号"
                   className="h-8 w-56"
                 />
                 <SelectField
@@ -709,19 +709,14 @@ function MemberPicker({
       startTransition(() => setResults([]));
       return;
     }
-    const q = query.trim().toLowerCase();
-    void listMembers().then((list) =>
-      setResults(
-        list
-          .filter((m) => m.name.toLowerCase().includes(q) || m.phone.includes(q))
-          .slice(0, 6)
-      )
-    );
+    void searchMemberDirectory(query.trim())
+      .then((list) => setResults(list.slice(0, 6)))
+      .catch(() => setResults([]));
   }, [query]);
 
   return (
     <div className="space-y-2">
-      <Input value={query} onChange={(e) => onQuery(e.target.value)} placeholder="搜索会员（姓名 / 手机号）" />
+      <Input value={query} onChange={(e) => onQuery(e.target.value)} placeholder="搜索会员：姓名 / 宠物名 / 手机号 / 微信号" />
       <div className="max-h-40 space-y-1 overflow-y-auto">
         {results.map((m) => (
           <button

@@ -27,24 +27,34 @@ export function NewAppointmentDialog({
   open,
   onOpenChange,
   onCreated,
+  memberPreset = null,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onCreated: () => void;
+  memberPreset?: { memberId: string; memberName: string } | null;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="wide">
-        {open && <AppointmentForm onCreated={onCreated} onOpenChange={onOpenChange} />}
+        {open && (
+          <AppointmentForm
+            memberPreset={memberPreset}
+            onCreated={onCreated}
+            onOpenChange={onOpenChange}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
 }
 
 function AppointmentForm({
+  memberPreset,
   onCreated,
   onOpenChange,
 }: {
+  memberPreset?: { memberId: string; memberName: string } | null;
   onCreated: () => void;
   onOpenChange: (v: boolean) => void;
 }) {
@@ -70,6 +80,22 @@ function AppointmentForm({
   useEffect(() => {
     getAppointmentFormData().then(setFormData).catch(() => setFormData(null));
   }, []);
+
+  useEffect(() => {
+    if (!memberPreset) return;
+    let alive = true;
+    searchAppointmentMembers(memberPreset.memberName)
+      .then((list) => {
+        const m = list.find((x) => x.id === memberPreset.memberId) ?? list[0];
+        if (!alive || !m) return;
+        setSelectedMember(m);
+        setPetId(m.pets[0]?.id ?? "");
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [memberPreset]);
 
   // 选中 / 清空会员时同步重置宠物
   const handleMemberChange = (m: AppointmentMember | null) => {
@@ -139,7 +165,7 @@ function AppointmentForm({
             onValueChange={handleMemberChange}
             search={searchAppointmentMembers}
             getKey={(m) => m.id}
-            placeholder="搜索会员（选填，可散客预约）"
+            placeholder="搜索会员：姓名 / 宠物名 / 手机号 / 微信号（选填，可散客预约）"
             selectedClassName="rounded-lg bg-secondary/60 px-3 py-2"
             renderOption={(m) => (
               <SearchSelectOption

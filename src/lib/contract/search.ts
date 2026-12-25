@@ -7,8 +7,8 @@ export type SearchHit = {
   href: string;
 };
 
+// 会员检索已由 member-lookup 契约统一承载，此处仅保留订单/商品检索
 export type SearchResults = {
-  members: SearchHit[];
   orders: SearchHit[];
   products: SearchHit[];
 };

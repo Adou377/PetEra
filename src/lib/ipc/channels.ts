@@ -13,6 +13,7 @@ export const Channel = {
   authOpenResetFolder: "auth:openResetFolder",
 
   // 会员
+  memberLookup: "member:lookup",
   memberList: "member:list",
   memberDetail: "member:detail",
   memberCreate: "member:create",

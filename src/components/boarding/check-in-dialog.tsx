@@ -35,17 +35,27 @@ export function CheckInDialog({
   onOpenChange,
   onCreated,
   preset = null,
+  memberPreset = null,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onCreated: () => void;
   // 从空闲笼位卡片调起时带入，锁定笼位与挂牌日价
   preset?: { cageId?: string; dailyRateCents?: number } | null;
+  // 从全局查档面板「寄养入住」带入的会员
+  memberPreset?: { memberId: string; memberName: string } | null;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="wide">
-        {open && <CheckInForm preset={preset} onCreated={onCreated} onOpenChange={onOpenChange} />}
+        {open && (
+          <CheckInForm
+            preset={preset}
+            memberPreset={memberPreset}
+            onCreated={onCreated}
+            onOpenChange={onOpenChange}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -53,10 +63,12 @@ export function CheckInDialog({
 
 function CheckInForm({
   preset,
+  memberPreset,
   onCreated,
   onOpenChange,
 }: {
   preset: { cageId?: string; dailyRateCents?: number } | null;
+  memberPreset?: { memberId: string; memberName: string } | null;
   onCreated: () => void;
   onOpenChange: (v: boolean) => void;
 }) {
@@ -91,6 +103,22 @@ function CheckInForm({
   const [feedingNotes, setFeedingNotes] = useState("");
   const [emergencyContact, setEmergencyContact] = useState("");
   const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (!memberPreset) return;
+    let alive = true;
+    searchBoardingMembers(memberPreset.memberName)
+      .then((list) => {
+        const m = list.find((x) => x.id === memberPreset.memberId) ?? list[0];
+        if (!alive || !m) return;
+        setSelectedMember(m);
+        setPetId(m.pets[0]?.id ?? "");
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [memberPreset]);
 
   useEffect(() => {
     getCheckInFormData().then((d) => {
@@ -210,7 +238,7 @@ function CheckInForm({
             onValueChange={handleMemberChange}
             search={searchBoardingMembers}
             getKey={(m) => m.id}
-            placeholder="搜索会员"
+            placeholder="搜索会员：姓名 / 宠物名 / 手机号 / 微信号"
             selectedClassName="rounded-lg bg-secondary/60 px-3 py-2"
             renderOption={(m) => (
               <SearchSelectOption

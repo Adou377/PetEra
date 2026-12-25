@@ -3,10 +3,11 @@
 // WS3/WS5：挂单与预约签到统一为 PENDING Order，结算统一走 settleOrder（传 orderId）。
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { settleOrder as runSettle, resolveMemberBenefit, generateNo } from "@/lib/ledger";
+import { settleOrder as runSettle, generateNo } from "@/lib/ledger";
 import { settleWithBoardings as runSettleWithBoardings } from "@/lib/boarding";
 // 寄养计费天数：与渲染层、服务端共用同一实现（当天入住当天离店 = 1 天）
 import { boardingDays } from "@/lib/boarding-days";
+import { queryMemberDirectory, toPosMember } from "./member-lookup";
 import type { Ctx } from "../src/ipc";
 import type {
   PosCatalog,
@@ -127,86 +128,18 @@ export async function getPosCatalog(_args: unknown, _ctx: Ctx): Promise<PosCatal
   };
 }
 
-// ============ 会员搜索与折扣 ============
-
-// 由会员记录 + 门店规则构建收银台会员视图（权益状态与折扣由服务端统一判定）
-function toPosMember(
-  m: {
-    id: string;
-    name: string;
-    phone: string;
-    memberLevel: string;
-    memberExpiresAt: Date | null;
-    balance: unknown;
-    giftBalance: unknown;
-    pets?: { name: string }[];
-  },
-  settings:
-    | { suspendBenefitOnZeroBalance: boolean; requireFullBalancePay: boolean }
-    | null
-    | undefined,
-  orderTotalCents?: number
-): PosMember {
-  const benefit = resolveMemberBenefit(m, settings, orderTotalCents);
-  return {
-    id: m.id,
-    name: m.name,
-    phone: m.phone,
-    petNames: (m.pets ?? []).map((p) => p.name),
-    memberLevel: m.memberLevel,
-    // 提示“充值后恢复 X 价”时仍需展示已获得等级
-    levelLabel: benefit.level.label,
-    memberExpiresAt: m.memberExpiresAt ? m.memberExpiresAt.toISOString() : null,
-    benefitStatus: benefit.status,
-    benefitReason: benefit.reason,
-    balance: Number(m.balance),
-    giftBalance: Number(m.giftBalance),
-    serviceDiscount: benefit.serviceDiscount,
-    productDiscount: benefit.productDiscount,
-    boardingDiscount: benefit.boardingDiscount,
-  };
-}
+// ============ 会员搜索与折扣（统一委托 member-lookup 单一实现） ============
 
 export async function searchMembers(args: { query?: string }, _ctx: Ctx): Promise<PosMember[]> {
-  const q = (args?.query ?? "").trim();
-  if (!q) return [];
-
-  const [members, settings] = await Promise.all([
-    prisma.member.findMany({
-      where: {
-        OR: [
-          { name: { contains: q } },
-          { phone: { contains: q } },
-          { wechat: { contains: q } },
-          { pets: { some: { name: { contains: q } } } },
-        ],
-      },
-      include: { pets: { select: { name: true }, orderBy: { createdAt: "asc" } } },
-      take: 8,
-    }),
+  const [rows, settings] = await Promise.all([
+    queryMemberDirectory(args?.query ?? ""),
     prisma.storeSettings.findUnique({ where: { id: 1 } }),
   ]);
-
-  return members.map((m) => toPosMember(m, settings));
+  return rows.map((m) => toPosMember(m, settings));
 }
 
 // 按 id 获取收银台会员视图（寄养页「跳转收银台结账」带入草稿时设置会员用）
-export async function getPosMemberById(
-  args: { memberId?: string },
-  _ctx: Ctx
-): Promise<PosMember | null> {
-  const memberId = args?.memberId;
-  if (!memberId) return null;
-  const [m, settings] = await Promise.all([
-    prisma.member.findUnique({
-      where: { id: memberId },
-      include: { pets: { select: { name: true }, orderBy: { createdAt: "asc" } } },
-    }),
-    prisma.storeSettings.findUnique({ where: { id: 1 } }),
-  ]);
-  if (!m) return null;
-  return toPosMember(m, settings);
-}
+export { getMemberDirectoryById as getPosMemberById } from "./member-lookup";
 
 // 会员名下在住寄养（收银台「在住寄养」卡片；仅 CHECKED_IN）
 export async function listMemberCheckedInBoardings(

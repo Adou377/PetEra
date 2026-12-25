@@ -170,7 +170,7 @@ export function MemberList({
           <div className="relative w-72 max-w-full">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              placeholder="搜索姓名 / 手机号 / 微信 / 宠物"
+              placeholder="搜索姓名 / 宠物名 / 手机号 / 微信号"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="pl-9"

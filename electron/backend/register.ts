@@ -5,6 +5,7 @@ import { registerChannel, setupIpc } from "../src/ipc";
 import { Channel } from "@/lib/ipc/channels";
 import * as authService from "./auth-service";
 import * as pos from "./pos";
+import * as memberLookup from "./member-lookup";
 import * as members from "./members";
 import * as inventory from "./inventory";
 import * as services from "./services";
@@ -62,6 +63,7 @@ export function registerAll(): void {
   registerChannel(Channel.posPendingCancel, pos.cancelPendingOrder);
 
   // ===== 会员 =====
+  registerChannel(Channel.memberLookup, memberLookup.searchMemberDirectory);
   registerChannel(Channel.memberList, members.listMembers);
   registerChannel(Channel.memberDetail, members.getMemberDetail);
   registerChannel(Channel.memberCreate, members.createMember);

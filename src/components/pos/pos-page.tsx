@@ -6,18 +6,18 @@ import { Catalog, type PosCatalog } from "./catalog";
 import { CartPanel } from "./cart-panel";
 import { Settlement } from "./settlement";
 import { resolveLoadPendingAction } from "./load-pending-policy";
+import { toPendingLines } from "@/lib/pos-pending-lines";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "sonner";
 import { usePosCart } from "@/stores/pos-cart";
-import type { CartItem } from "@/stores/pos-cart";
 import {
   listPendingOrders,
   getPendingOrder,
   createPendingOrder,
   cancelPendingOrder,
 } from "@/app/(app)/pos/actions";
-import type { PendingOrderView, SettleLineInput } from "@/app/(app)/pos/actions";
+import type { PendingOrderView } from "@/app/(app)/pos/actions";
 
 function formatPendingTime(iso: string): string {
   const d = new Date(iso);
@@ -32,24 +32,6 @@ const SOURCE_LABEL: Record<PendingOrderView["source"], string> = {
   APPOINTMENT: "预约",
   BOARDING: "寄养",
 };
-
-// 购物车行 → 挂单明细：改原价后的金额作为本次原价快照，折扣/指定价一并带走
-function toPendingLines(items: CartItem[]): SettleLineInput[] {
-  return items.map((i) => ({
-    kind: i.kind,
-    refId: i.refId,
-    name: i.name,
-    unitPriceCents: i.customUnitPriceCents ?? i.unitPriceCents,
-    quantity: i.quantity,
-    discount: i.discount,
-    ...(i.redeemKind ? { redeemKind: i.redeemKind } : {}),
-    ...(i.manualDiscount != null ? { manualDiscount: i.manualDiscount } : {}),
-    ...(i.finalPriceCents != null ? { finalPriceCents: i.finalPriceCents } : {}),
-    ...(i.staffId ? { staffId: i.staffId } : {}),
-    ...(i.skuId ? { skuId: i.skuId } : {}),
-    ...(i.skuName ? { skuName: i.skuName } : {}),
-  }));
-}
 
 export function PosPage({ catalog }: { catalog: PosCatalog }) {
   const loadPendingOrder = usePosCart((s) => s.loadPendingOrder);
@@ -81,6 +63,17 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
         if (seq === reloadSeqRef.current) setPendingOrders([]);
       });
   }, []);
+
+  // 跨页「载入收银台」落点：目标页挂载后才消费暂存会员，避免未保存守卫取消时提前改状态
+  const consumePendingBringMember = usePosCart((s) => s.consumePendingBringMember);
+  const resetForMemberChange = usePosCart((s) => s.resetForMemberChange);
+  useEffect(() => {
+    const target = consumePendingBringMember();
+    if (target) {
+      resetForMemberChange(target);
+      toast.success(`已载入会员 ${target.name}`);
+    }
+  }, [consumePendingBringMember, resetForMemberChange]);
 
   // 进入收银台即拉取待结算数量（不再等首次展开下拉），并在驻留期间保持同步：
   // 预约签到 / 寄养登记离店 / 订单中心取消等跨页面变更，回到窗口或轮询后会即时反映到角标

@@ -171,7 +171,7 @@ export function OrdersPage() {
                   setPage(1);
                 }}
                 onKeyDown={(e) => e.key === "Enter" && handleKeyword()}
-                placeholder="单号 / 会员姓名 / 手机号"
+                placeholder="单号 / 姓名 / 手机号"
                 className="h-9 w-64 rounded-lg border border-input bg-card pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/30"
               />
             </div>

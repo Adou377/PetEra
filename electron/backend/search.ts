@@ -4,7 +4,8 @@ import { prisma } from "@/lib/prisma";
 import type { Ctx } from "../src/ipc";
 import type { SearchResults } from "@/lib/contract/search";
 
-const EMPTY: SearchResults = { members: [], orders: [], products: [] };
+// 会员检索已统一收敛至 electron/backend/member-lookup.ts；本 handler 仅保留订单/商品检索。
+const EMPTY: SearchResults = { orders: [], products: [] };
 const LIMIT = 5;
 
 export async function globalSearch(args: { query: string }, _ctx: Ctx): Promise<SearchResults> {
@@ -13,13 +14,7 @@ export async function globalSearch(args: { query: string }, _ctx: Ctx): Promise<
 
   const contains = { contains: q };
 
-  const [members, orders, products] = await Promise.all([
-    prisma.member.findMany({
-      where: { OR: [{ name: contains }, { phone: contains }, { wechat: contains }] },
-      take: LIMIT,
-      orderBy: { createdAt: "desc" },
-      select: { id: true, name: true, phone: true, wechat: true },
-    }),
+  const [orders, products] = await Promise.all([
     prisma.order.findMany({
       where: {
         OR: [
@@ -59,12 +54,6 @@ export async function globalSearch(args: { query: string }, _ctx: Ctx): Promise<
   ]);
 
   return {
-    members: members.map((m) => ({
-      id: m.id,
-      label: m.name,
-      sublabel: m.phone + (m.wechat ? ` · 微信 ${m.wechat}` : ""),
-      href: `/members?member=${m.id}`,
-    })),
     orders: orders.map((o) => ({
       id: o.id,
       label: o.orderNo,

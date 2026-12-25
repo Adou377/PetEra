@@ -417,7 +417,7 @@ Prisma 模型（`prisma/schema.prisma`，SQLite）：
 
 ### 6.17 全局搜索
 
-- 入口：顶栏搜索框（`/` 或 `Ctrl/Cmd+K`，`search-palette.tsx`）。
+- 入口：顶栏「查会员 / 宠物」胶囊（`Ctrl+K` / `⌘K`，`src/providers/member-lookup-provider.tsx`，全站唯一查档实现 `electron/backend/member-lookup.ts`）。
 
 - 能力：搜会员 / 订单 / 商品，跳转对应页面。
 

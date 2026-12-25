@@ -1,7 +1,9 @@
 "use client";
 
 import { create } from "zustand";
-import type { MemberBenefitStatus } from "@/lib/contract/members";
+import type { PosMember } from "@/lib/contract/pos";
+
+export type { PosMember };
 
 // 收银台购物车（Zustand）
 // 金额一律用分（Int），避免浮点误差
@@ -35,23 +37,6 @@ export type CartItem = {
   // P0-4：商品规格（有规格的商品同 refId 不同规格视为不同行）
   skuId?: string | null;
   skuName?: string | null;
-};
-
-export type PosMember = {
-  id: string;
-  name: string;
-  phone: string;
-  petNames: string[];
-  memberLevel: string;
-  levelLabel: string;
-  memberExpiresAt: string | null;
-  benefitStatus: MemberBenefitStatus;
-  benefitReason: string | null;
-  balance: number;
-  giftBalance: number;
-  serviceDiscount: number;
-  productDiscount: number;
-  boardingDiscount: number;
 };
 
 export type PaymentEntry = {
@@ -107,6 +92,11 @@ type PosCartState = {
   boardingDrafts: BoardingDraft[];
   addBoardingDraft: (draft: BoardingDraft) => void;
   removeBoardingDraft: (boardingId: string) => void;
+
+  // 跨页「载入收银台」暂存：等待目标页挂载后再消费，避免未保存守卫取消时提前改状态
+  pendingBringMember: { member: PosMember; at: number } | null;
+  setPendingBringMember: (m: PosMember) => void;
+  consumePendingBringMember: () => PosMember | null;
 
   // 会员
   setMember: (m: PosMember | null) => void;
@@ -167,7 +157,7 @@ const lineKey = (
   return skuId ? `${base}:${skuId}` : base;
 };
 
-export const usePosCart = create<PosCartState>((set) => ({
+export const usePosCart = create<PosCartState>((set, get) => ({
   member: null,
   items: [],
   payments: [],
@@ -180,6 +170,15 @@ export const usePosCart = create<PosCartState>((set) => ({
   autoLoadOrderId: null,
   setAutoLoadOrderId: (id) => set({ autoLoadOrderId: id }),
   boardingDrafts: [],
+  pendingBringMember: null,
+  setPendingBringMember: (m) => set({ pendingBringMember: { member: m, at: Date.now() } }),
+  consumePendingBringMember: () => {
+    const pending = get().pendingBringMember;
+    set({ pendingBringMember: null });
+    // 超过 10 秒视为失效，避免用户取消导航后手动进收银台被旧意图带入
+    if (!pending || Date.now() - pending.at > 10_000) return null;
+    return pending.member;
+  },
 
   addBoardingDraft: (draft) =>
     set((s) => {

@@ -8,6 +8,7 @@ import {
   previewBoardingFee as runPreviewBoardingFee,
   registerBoardingCheckOut as runRegisterBoardingCheckOut,
 } from "@/lib/boarding";
+import { queryMemberDirectory } from "./member-lookup";
 import type { Ctx } from "../src/ipc";
 import type {
   CageView,
@@ -197,19 +198,14 @@ export async function searchBoardingMembers(
   args: { query: string },
   _ctx: Ctx
 ): Promise<BoardingMember[]> {
-  const q = args?.query.trim();
-  if (!q) return [];
-  const members = await prisma.member.findMany({
-    where: {
-      OR: [
-        { name: { contains: q } },
-        { phone: { contains: q } },
-      ],
-    },
-    take: 6,
-    include: { pets: { select: { id: true, name: true, breed: true } } },
-  });
-  return members.map((m) => ({ id: m.id, name: m.name, phone: m.phone, pets: m.pets }));
+  // 统一复用会员查档唯一实现（姓名 → 宠物名 → 手机号 → 微信号）
+  const rows = await queryMemberDirectory(args?.query ?? "");
+  return rows.map((m) => ({
+    id: m.id,
+    name: m.name,
+    phone: m.phone,
+    pets: m.pets.map((p) => ({ id: p.id, name: p.name, breed: p.breed })),
+  }));
 }
 
 // ============ 入住登记 ============

@@ -16,6 +16,7 @@ import {
 } from "@/app/(app)/appointments/actions";
 import type { AppointmentView } from "@/app/(app)/appointments/actions";
 import { NewAppointmentDialog } from "./new-appointment-dialog";
+import { consumeLookupPreset } from "@/lib/member-lookup-preset";
 
 const STATUS_META: Record<
   AppointmentView["status"],
@@ -35,7 +36,26 @@ export function AppointmentsPage() {
   const [weekStart, setWeekStart] = useState<Date>(() => startOfWeek(new Date()));
   const [appointments, setAppointments] = useState<AppointmentView[] | null>(null);
   const [newOpen, setNewOpen] = useState(false);
+  const [newMemberPreset, setNewMemberPreset] = useState<{
+    memberId: string;
+    memberName: string;
+  } | null>(null);
   const [, startTransition] = useTransition();
+
+  // 全局查档面板「新建预约」带入会员（异步回调中执行 setState，避免级联渲染）
+  useEffect(() => {
+    let alive = true;
+    queueMicrotask(() => {
+      if (!alive) return;
+      const preset = consumeLookupPreset("new_appointment");
+      if (!preset) return;
+      setNewMemberPreset({ memberId: preset.memberId, memberName: preset.memberName });
+      setNewOpen(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const load = useCallback(() => {
     startTransition(async () => {
@@ -122,7 +142,7 @@ export function AppointmentsPage() {
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
-          <Button onClick={() => setNewOpen(true)}>
+          <Button onClick={() => { setNewMemberPreset(null); setNewOpen(true); }}>
             <Plus className="h-4 w-4" />
             新建预约
           </Button>
@@ -158,8 +178,10 @@ export function AppointmentsPage() {
       <NewAppointmentDialog
         open={newOpen}
         onOpenChange={setNewOpen}
+        memberPreset={newMemberPreset}
         onCreated={() => {
           setNewOpen(false);
+          setNewMemberPreset(null);
           load();
         }}
       />
