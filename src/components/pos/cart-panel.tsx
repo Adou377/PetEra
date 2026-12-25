@@ -78,13 +78,6 @@ export function CartPanel() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="mb-3 flex shrink-0 items-center justify-between">
-        <h2 className="text-title">已选清单</h2>
-        <span className="text-caption text-muted-foreground">
-          {items.length} 项
-        </span>
-      </div>
-
       {pendingOrderNo && (
         <div className="mb-2 flex shrink-0 items-center justify-between rounded-lg bg-warning/10 px-3 py-2 text-caption text-warning">
           <span>
@@ -102,7 +95,10 @@ export function CartPanel() {
 
       <MemberPicker />
 
-      <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto pb-2">
+      <div
+        aria-label="已选清单"
+        className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto pb-2"
+      >
         {items.length === 0 ? (
           <EmptyCart />
         ) : (

@@ -518,7 +518,6 @@ function NewTemplateDialog({ onCreated }: { onCreated: () => void }) {
 function IssueDialog({ template, onDone }: { template: CouponTemplateView; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [count, setCount] = useState("1");
-  const [bindMode, setBindMode] = useState<"none" | "member">("none");
   const [memberQuery, setMemberQuery] = useState("");
   const [memberId, setMemberId] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -527,11 +526,12 @@ function IssueDialog({ template, onDone }: { template: CouponTemplateView; onDon
   const submit = async () => {
     const n = parseInt(count);
     if (Number.isNaN(n) || n < 1) return toast.error("请输入正确的发券数量");
+    if (!memberId) return toast.error("请选择归属会员");
     setPending(true);
     const r = await issueCoupon({
       templateId: template.id,
       count: n,
-      memberId: bindMode === "member" ? memberId : null,
+      memberId,
     });
     setPending(false);
     if (r.ok) {
@@ -560,7 +560,7 @@ function IssueDialog({ template, onDone }: { template: CouponTemplateView; onDon
       <Dialog open={open} onOpenChange={(v) => !v && close()}>
         <DialogContent size="form">
           <DialogHeader>
-            <DialogTitle hint="按模板生成券码，可复制发给会员；绑定会员发券时会校验每人限领">
+            <DialogTitle hint="按模板生成券码并绑定指定会员，收银台选中该会员即可一键用券；发放时校验每人限领">
               发放券 · {template.name}
             </DialogTitle>
           </DialogHeader>
@@ -637,47 +637,20 @@ function IssueDialog({ template, onDone }: { template: CouponTemplateView; onDon
                 <Input type="number" min={1} max={100} value={count} onChange={(e) => setCount(e.target.value)} />
               </div>
               <div>
-                <Label>归属</Label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBindMode("none");
-                      setMemberId(null);
-                    }}
-                    className={cn(
-                      "rounded-lg border px-3 py-2 text-body",
-                      bindMode === "none" ? "border-primary bg-primary-soft" : "border-input"
-                    )}
-                  >
-                    不绑定（会员可领）
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBindMode("member")}
-                    className={cn(
-                      "rounded-lg border px-3 py-2 text-body",
-                      bindMode === "member" ? "border-primary bg-primary-soft" : "border-input"
-                    )}
-                  >
-                    指定会员
-                  </button>
-                </div>
-              </div>
-              {bindMode === "member" && (
+                <Label>归属会员</Label>
                 <MemberPicker
                   query={memberQuery}
                   onQuery={setMemberQuery}
                   onPick={setMemberId}
                   selectedId={memberId}
                 />
-              )}
+              </div>
               <div className="flex justify-end gap-2 pt-1">
                 <Button variant="outline" onClick={close}>
                   <X className="h-4 w-4" />
                   取消
                 </Button>
-                <Button onClick={() => void submit()} disabled={pending || (bindMode === "member" && !memberId)}>
+                <Button onClick={() => void submit()} disabled={pending || !memberId}>
                   <Send className="h-4 w-4" />
                   {pending ? "发放中…" : "发放"}
                 </Button>

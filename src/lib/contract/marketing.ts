@@ -31,7 +31,7 @@ export type ActionResult = { ok: true; id?: string } | { ok: false; error: strin
 export type IssueCouponInput = {
   templateId: string;
   count: number; // 生成张数
-  memberId?: string | null; // 归属会员（空=不绑定，会员可领券）
+  memberId: string; // 归属会员（必选，券直接绑定到该会员）
 };
 
 export type IssueCouponResult =

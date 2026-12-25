@@ -181,7 +181,8 @@ export function registerAll(): void {
   registerChannel(Channel.commissionVoidPeriod, commission.voidCommissionPeriod);
   registerChannel(Channel.commissionResetPeriod, commission.resetCommissionPeriod);
 
-  // ===== P1-D：营销 =====  registerChannel(Channel.marketingListTemplates, marketing.listCouponTemplates);
+  // ===== P1-D：营销 =====
+  registerChannel(Channel.marketingListTemplates, marketing.listCouponTemplates);
   registerChannel(Channel.marketingCreateTemplate, marketing.createCouponTemplate);
   registerChannel(Channel.marketingToggleTemplate, marketing.toggleCouponTemplate);
   registerChannel(Channel.marketingIssueCoupon, marketing.issueCoupon);

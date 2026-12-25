@@ -124,7 +124,7 @@ export async function issueCoupon(args: IssueCouponInput, _ctx: Ctx): Promise<Is
     .object({
       templateId: z.string().min(1),
       count: z.number().int().min(1, "发券数量至少 1").max(100, "单次最多 100 张"),
-      memberId: z.string().nullable().optional(),
+      memberId: z.string().min(1, "请选择归属会员"),
     })
     .safeParse(args);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
@@ -143,14 +143,12 @@ export async function issueCoupon(args: IssueCouponInput, _ctx: Ctx): Promise<Is
         throw new Error(`超出发行量（已发 ${issued} / 限 ${template.totalCount}）`);
       }
 
-      // 每人限领校验（指定会员时）
-      if (parsed.data.memberId) {
-        const held = await tx.coupon.count({
-          where: { templateId: template.id, memberId: parsed.data.memberId },
-        });
-        if (held + parsed.data.count > template.perMemberLimit) {
-          throw new Error(`该会员限领 ${template.perMemberLimit} 张（已领 ${held}）`);
-        }
+      // 每人限领校验
+      const held = await tx.coupon.count({
+        where: { templateId: template.id, memberId: parsed.data.memberId },
+      });
+      if (held + parsed.data.count > template.perMemberLimit) {
+        throw new Error(`该会员限领 ${template.perMemberLimit} 张（已领 ${held}）`);
       }
 
       const codes: string[] = [];
@@ -170,7 +168,7 @@ export async function issueCoupon(args: IssueCouponInput, _ctx: Ctx): Promise<Is
           data: {
             templateId: template.id,
             code,
-            memberId: parsed.data.memberId ?? null,
+            memberId: parsed.data.memberId,
             status: "AVAILABLE",
             issuedAt: now,
             expiresAt: template.endAt,
