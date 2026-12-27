@@ -32,7 +32,7 @@ export function LetterDialog({ open, onOpenChange, onViewManual }: LetterDialogP
           <div className="flex items-center gap-3">
             <BrandIcon className="h-9 w-9 shrink-0" />
             <div>
-              <DialogTitle hint="写在开始使用之前，来自宠纪 PetEra 开发者">致用户的一封信</DialogTitle>
+              <DialogTitle>致用户的一封信</DialogTitle>
             </div>
           </div>
         </DialogHeader>

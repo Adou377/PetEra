@@ -27,9 +27,9 @@ type SwitchKey = "reminder";
 type SwitchStatus = { tone: "pending" | "saved" | "error"; text: string };
 
 const RATE_FIELDS = [
-  { key: "small", id: "cashier-small-rate", label: "小笼预设日价（元）", hint: "新增小笼时自动预填，可单笼修改；留空表示未设置。" },
-  { key: "medium", id: "cashier-medium-rate", label: "中笼预设日价（元）", hint: "新增中笼时自动预填，可单笼修改；留空表示未设置。" },
-  { key: "large", id: "cashier-large-rate", label: "大笼预设日价（元）", hint: "新增大笼时自动预填，可单笼修改；留空表示未设置。" },
+  { key: "small", id: "cashier-small-rate", label: "小笼预设日价（元）" },
+  { key: "medium", id: "cashier-medium-rate", label: "中笼预设日价（元）" },
+  { key: "large", id: "cashier-large-rate", label: "大笼预设日价（元）" },
 ] as const;
 
 type RateKey = (typeof RATE_FIELDS)[number]["key"];
@@ -188,12 +188,12 @@ function CashierForm() {
     <SettingsSection>
       <SettingsCard
         title="收银台偏好"
-        description="以下开关切换后立即生效并自动保存，不需要再点保存。"
+        description="切换即生效并自动保存"
       >
         <div className="divide-y divide-border/50">
           <SwitchField
             label="智能提醒"
-            description="启动时自动扫描会员生日、疫苗到期、寄养到期、寄养待结算超 1 天与会员权益到期。关闭后不再生成新提醒，已有提醒保留。"
+            description="关闭后不再生成新提醒，已有提醒保留"
             checked={reminderEnabled}
             onCheckedChange={(next) => toggle("reminder", next)}
             disabled={pendingKey === "reminder"}
@@ -204,7 +204,7 @@ function CashierForm() {
 
       <SettingsFormCard
         title="寄养默认计费参数"
-        description="新建寄养单时自动带出的押金，以及新增笼位时按规格预填的日价。修改预设价只影响后续新增笼位，不会改动已有笼位价格与在住订单；调整单个笼位请在笼位管理中编辑。"
+        description="预设价只影响后续新增笼位"
         dirty={dirty}
         pending={pending}
         outcome={outcome}
@@ -222,7 +222,7 @@ function CashierForm() {
           <SettingsField
             id="cashier-deposit"
             label="默认押金（元）"
-            hint="新建寄养单时自动带出，可手动调整；填 0 表示默认不收取押金。"
+            hint="填 0 表示不收押金"
             error={errors.deposit}
           >
             <Input
@@ -243,7 +243,6 @@ function CashierForm() {
               key={field.key}
               id={field.id}
               label={field.label}
-              hint={field.hint}
               error={errors[field.key]}
             >
               <Input

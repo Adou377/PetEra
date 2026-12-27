@@ -12,6 +12,7 @@ import {
 import { cn } from "@/lib/utils";
 import { formatYuan } from "@/lib/format";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Hint } from "@/components/ui/hint";
 import { Sparkline } from "./sparkline";
 import type {
   CustomerHealth,
@@ -32,14 +33,14 @@ import type {
 function PanelShell({
   icon,
   title,
-  subtitle,
+  hint,
   right,
   children,
   className,
 }: {
   icon: React.ReactNode;
   title: string;
-  subtitle: string;
+  hint?: string;
   right?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
@@ -55,9 +56,9 @@ function PanelShell({
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary-ink">
           {icon}
         </span>
-        <div className="min-w-0">
+        <div className="relative min-w-0 pr-5">
           <div className="text-title font-semibold">{title}</div>
-          <div className="text-caption text-muted-foreground">{subtitle}</div>
+          {hint ? <Hint>{hint}</Hint> : null}
         </div>
         {right && <div className="ml-auto shrink-0">{right}</div>}
       </div>
@@ -114,8 +115,9 @@ function KVRow({
 }) {
   return (
     <div className="flex items-baseline justify-between gap-3 py-2">
-      <span className="text-body text-muted-foreground" title={hint}>
+      <span className="relative inline-block pr-5 text-body text-muted-foreground">
         {label}
+        {hint ? <Hint>{hint}</Hint> : null}
       </span>
       <span
         className={cn(
@@ -144,10 +146,8 @@ function KVRow({
  */
 export function StorageHealthPanel({
   health,
-  rangeLabel,
 }: {
   health: StorageHealth;
-  rangeLabel: string;
 }) {
   const scissorsTone =
     health.scissors > 0 ? "ok" : health.scissors < 0 ? "warn" : "default";
@@ -182,12 +182,11 @@ export function StorageHealthPanel({
       <PanelShell
         icon={<Wallet className="h-4 w-4" />}
         title="储值健康度"
-        subtitle="会员储值总余额 · 剪刀差 · 在收未结负债"
         className="lg:col-span-3"
       >
         <EmptyState
           title="还没有储值业务"
-          hint="会员一次都没充值、卡内余额与押金都是 0，所以这一区暂时是空的。等开卡充值后，这里会显示余额走势、剪刀差与未结负债。"
+          hint="开卡充值后显示余额走势与负债"
           icon={<Wallet className="h-5 w-5" />}
         />
       </PanelShell>
@@ -198,7 +197,6 @@ export function StorageHealthPanel({
     <PanelShell
       icon={<Wallet className="h-4 w-4" />}
       title="储值健康度"
-      subtitle="会员储值总余额 · 剪刀差 · 在收未结负债"
       className="lg:col-span-3"
     >
       <div className="grid gap-3 md:grid-cols-3">
@@ -261,14 +259,6 @@ export function StorageHealthPanel({
               />
             </div>
           )}
-          <p className="mt-2 text-[10.5px] leading-relaxed text-muted-foreground">
-            余额高不是坏事（钱已到手、服务待兑现），但要盯住核销节奏。
-            {health.balanceDeltaPct !== null && health.balanceDeltaPct > 0
-              ? "余额在涨 —— 卖卡多、兑现慢。"
-              : health.balanceDeltaPct !== null && health.balanceDeltaPct < 0
-                ? "余额在跌 —— 正在吃往期预收。"
-                : ""}
-          </p>
         </div>
 
         {/* 剪刀差 */}
@@ -290,15 +280,10 @@ export function StorageHealthPanel({
             <KVRow
               label="其中赠送金"
               value={`¥${formatYuan(health.rechargeGift)}`}
-              hint="赠送金不是现金流入，是负债的一部分"
+              hint="赠送金不是现金流入"
             />
             <KVRow label="储值消耗" value={`−¥${formatYuan(health.consume)}`} />
           </div>
-          <p className="mt-2 text-[10.5px] leading-relaxed text-muted-foreground">
-            {health.scissors < 0
-              ? "消耗大于预收，正在吃往期存的储值 —— 营业额好看，但账户没进新的钱。"
-              : "预收大于消耗，收的是未来的钱 —— 注意别让储值成为流水。"}
-          </p>
         </div>
 
         {/* 在收未结负债 */}
@@ -331,9 +316,6 @@ export function StorageHealthPanel({
                 : `${(health.consumeRate * 100).toFixed(1)}%`}
             </span>
           </div>
-          <p className="mt-2 text-[10.5px] leading-relaxed text-muted-foreground">
-            {rangeLabel}欠会员的钱。超过 3 个月固定支出说明预收过多、服务兑现压力大。
-          </p>
         </div>
       </div>
     </PanelShell>
@@ -348,11 +330,9 @@ export function StorageHealthPanel({
 export function CustomerHealthPanel({
   customer,
   packages,
-  rangeLabel,
 }: {
   customer: CustomerHealth;
   packages: PackageBalance;
-  rangeLabel: string;
 }) {
   const repeatPct =
     customer.repeatRate === null ? null : (customer.repeatRate * 100).toFixed(1);
@@ -376,7 +356,7 @@ export function CustomerHealthPanel({
       <PanelShell
         icon={<Users className="h-4 w-4" />}
         title="客户健康"
-        subtitle={`${rangeLabel}复购率 · 老客占比 · 新客`}
+        hint={`复购指 ${customer.repeatWindowDays} 天内曾成交的老客`}
       >
         <div className="grid grid-cols-2 gap-2.5">
           <MiniMetric
@@ -417,25 +397,6 @@ export function CustomerHealthPanel({
           />
         </div>
 
-        {hasSample ? (
-          <div className="mt-4 border-t border-border/60 pt-3.5">
-            <p className="text-[11.5px] leading-relaxed text-muted-foreground">
-              <b className="font-medium text-foreground">复购 ≠ 老客</b>：
-              老客是「历史上买过」，复购是「最近还在买」。
-              一个会员三个月前买过一次、今天又来 —— 是老客，但不是复购。
-              复购率持续偏低，说明客户在流失。
-            </p>
-          </div>
-        ) : (
-          /* 没有样本时讲「复购率持续偏低说明流失」是空谈 —— 先说清现在缺什么 */
-          <div className="mt-4 border-t border-border/60 pt-3.5">
-            <p className="text-[11.5px] leading-relaxed text-muted-foreground">
-              本期还没有会员成交，复购率与老客占比暂时无法计算。
-              在收银台把订单绑定到会员，这里就会给出客户留存情况。
-            </p>
-          </div>
-        )}
-
         {packages.remainingValue > 0 && (
           <div className="mt-3 rounded-xl border border-warning/25 bg-warning/10 px-3.5 py-2.5 text-[12.5px] leading-relaxed">
             <span className="mr-1.5">⚑</span>
@@ -448,13 +409,12 @@ export function CustomerHealthPanel({
       <PanelShell
         icon={<TrendingUp className="h-4 w-4" />}
         title="会员贡献 Top"
-        subtitle={`${rangeLabel}按净实收排序`}
       >
         {customer.topContributors.length === 0 ? (
           <EmptyState
             compact
             title="本期没有会员成交"
-            hint="这一区的贡献榜只统计会员订单 —— 本区间全是散客单，所以排不出名次。"
+            hint="订单绑定会员后显示贡献排名"
           />
         ) : (
           <ol className="space-y-2">
@@ -491,10 +451,8 @@ export function CustomerHealthPanel({
 /** S6 人效：人均产值 / 提成占比 */
 export function StaffEfficiencyPanel({
   efficiency,
-  rangeLabel,
 }: {
   efficiency: StaffEfficiency;
-  rangeLabel: string;
 }) {
   const commissionPct =
     efficiency.commissionRatio === null
@@ -519,7 +477,7 @@ export function StaffEfficiencyPanel({
     <PanelShell
       icon={<Coins className="h-4 w-4" />}
       title="人效"
-      subtitle={`${rangeLabel}人均产值 · 人力成本占比`}
+      hint="只统计有成交的员工"
     >
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         <MiniMetric
@@ -556,22 +514,6 @@ export function StaffEfficiencyPanel({
           tone={commissionTone}
         />
       </div>
-      <p className="mt-3 text-[11.5px] leading-relaxed text-muted-foreground">
-        只统计<b className="font-medium text-foreground">有成交</b>的员工 ——
-        在岗但没开单的拉低了平均值，那是排班问题不是人效问题。
-        {efficiency.staffCount === 0 && (
-          <>
-            {" "}
-            当前没有任何员工开单，所以人均值显示「—」而不是 0。
-          </>
-        )}
-        {commissionPct !== null && (
-          <>
-            {" "}
-            提成占服务实收的行业常见区间是 15%~25%，超过 30% 才需要复核提成规则。
-          </>
-        )}
-      </p>
     </PanelShell>
   );
 }
@@ -592,7 +534,7 @@ export function OpsHealthPanel({
     <PanelShell
       icon={<PackageCheck className="h-4 w-4" />}
       title="运营健康"
-      subtitle={`${rangeLabel}库存占压 · 滞销商品`}
+      hint="滞销 = 有库存但本期零销量"
     >
       <div className="grid grid-cols-2 gap-2.5">
         <MiniMetric
@@ -632,10 +574,6 @@ export function OpsHealthPanel({
               </div>
             ))}
           </div>
-          <p className="mt-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
-            滞销 = 有库存但<b className="font-medium text-foreground">本期一件没卖</b>。
-            这批货占着现金却不动，是最该先清的一笔。
-          </p>
         </div>
       ) : ops.stockSkuCount === 0 ? (
         /* ⚠️ 区分两种「没有滞销」：

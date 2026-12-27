@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { AlertCircle, Check, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
@@ -46,16 +47,17 @@ export function SettingsCard({
     >
       <div className="p-6">
         {title ? (
-          <div className="mb-3 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className={cn("text-body font-medium", tone === "danger" && "text-destructive")}>
-                {title}
-              </h2>
-              {badge}
-            </div>
-            {description ? (
-              <p className="text-caption leading-relaxed text-muted-foreground">{description}</p>
-            ) : null}
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <h2
+              className={cn(
+                "relative text-body font-medium pr-5",
+                tone === "danger" && "text-destructive"
+              )}
+            >
+              {title}
+              {description ? <Hint>{description}</Hint> : null}
+            </h2>
+            {badge}
           </div>
         ) : null}
         {children}
@@ -82,11 +84,11 @@ export function SettingsField({
 }) {
   return (
     <div className="space-y-0">
-      <Label htmlFor={id}>{label}</Label>
+      <div className="relative inline-block pr-5">
+        <Label htmlFor={id}>{label}</Label>
+        {hint && !error ? <Hint>{hint}</Hint> : null}
+      </div>
       {children}
-      {hint && !error ? (
-        <p className="mt-1 text-caption leading-relaxed text-muted-foreground">{hint}</p>
-      ) : null}
       {error ? (
         <p id={`${id}-error`} className="mt-1 text-caption text-destructive">
           {error}

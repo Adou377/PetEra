@@ -227,7 +227,6 @@ export function ServicesPage() {
         open={categoryOpen}
         onOpenChange={setCategoryOpen}
         title="新建服务分类"
-        description="分类用于在服务列表页快速筛选服务项目"
         label="分类名称"
         placeholder="如：洗护美容"
         onSubmit={async (name) => {

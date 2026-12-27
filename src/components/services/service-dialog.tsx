@@ -105,7 +105,7 @@ function ServiceForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle hint={service ? "修改名称、价格、时长或提成设置" : "创建后默认上架，收银台立即可选"}>
+        <DialogTitle>
           {service ? "编辑服务" : "新建服务"}
         </DialogTitle>
       </DialogHeader>

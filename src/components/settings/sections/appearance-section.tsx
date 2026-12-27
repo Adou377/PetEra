@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Hint } from "@/components/ui/hint";
 import { cn } from "@/lib/utils";
 import { useTheme, flushThemeWrite } from "@/providers/theme-provider";
 import {
@@ -110,19 +111,19 @@ function Card({
   children,
 }: {
   title: string;
-  description: string;
+  description?: string;
   aside?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <section className="rounded-xl bg-card ring-1 ring-foreground/10">
       <div className="p-6">
-        <div className="mb-3 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-body font-medium">{title}</h2>
-            {aside ? <div className="ml-auto">{aside}</div> : null}
-          </div>
-          <p className="text-caption leading-relaxed text-muted-foreground">{description}</p>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <h2 className="relative text-body font-medium pr-5">
+            {title}
+            {description ? <Hint>{description}</Hint> : null}
+          </h2>
+          {aside ? <div className="ml-auto">{aside}</div> : null}
         </div>
         {children}
       </div>
@@ -152,7 +153,7 @@ function ModeCard() {
   };
 
   return (
-    <Card title="明暗模式" description="选择界面的明暗外观。跟随系统会随你的电脑设置自动切换。">
+    <Card title="明暗模式">
       <div
         role="radiogroup"
         aria-label="明暗模式"
@@ -235,10 +236,7 @@ function ColorCard() {
   };
 
   return (
-    <Card
-      title="主题色"
-      description="选择一个预设，或拖动色相环微调。系统会自动匹配文字明暗，保证清晰可读。"
-    >
+    <Card title="主题色">
       <PresetPalette matched={matchedPreset} onPick={applyPreset} />
 
       <div className="mt-5 grid items-start gap-5 sm:grid-cols-[200px_minmax(0,1fr)] sm:gap-6">
@@ -305,9 +303,6 @@ function ColorCard() {
         </div>
       </div>
 
-      <p className="mt-4 text-caption leading-relaxed text-muted-foreground">
-        为保证文字清晰，系统会自动微调颜色明暗；上方预览即为最终效果。
-      </p>
     </Card>
   );
 }
@@ -626,7 +621,6 @@ function PreviewCard() {
   return (
     <Card
       title="实时预览"
-      description="预览即最终效果。切换明暗或拖动色相环，这里立刻同步。"
       aside={
         <span className={cn("flex shrink-0 items-center gap-1.5 whitespace-nowrap text-caption", current.label)}>
           <span

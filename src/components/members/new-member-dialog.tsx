@@ -124,7 +124,7 @@ export function NewMemberDialog({
       open={open}
       onOpenChange={handleOpenChange}
       title="新建会员"
-      hint="左侧填写会员档案；右侧可同时录入多只宠物，也可稍后在会员详情中补录"
+      hint="可同时录入多只宠物"
       size="wide"
       formId="new-member-form"
       onSubmit={handleSubmit}
@@ -187,11 +187,7 @@ export function NewMemberDialog({
             添加宠物
           </Button>
         </div>
-        {petCards.length === 0 ? (
-          <p className="border-t border-border/60 px-4 py-3 text-caption text-muted-foreground">
-            暂不添加宠物，仅创建会员档案；稍后可在会员详情中补充。
-          </p>
-        ) : (
+        {petCards.length > 0 && (
           <div className="space-y-3 border-t border-border/60 p-4">
             {petCards.map((pet, index) => (
               <div

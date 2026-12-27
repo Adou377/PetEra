@@ -401,7 +401,7 @@ export function StocktakePanel({
         open={createOpen}
         onOpenChange={setCreateOpen}
         title="新建盘点单"
-        description="将快照当前启售商品的账面库存，后续可录入实盘数"
+        description="仅快照启售商品的账面库存"
         label="盘点备注"
         placeholder="选填，如：月末全盘"
         maxLength={100}

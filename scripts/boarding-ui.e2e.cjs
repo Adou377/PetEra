@@ -195,13 +195,15 @@ async function main() {
           small: val('cashier-small-rate'),
           medium: val('cashier-medium-rate'),
           large: val('cashier-large-rate'),
-          note: document.body.innerText.includes('修改预设价只影响后续新增笼位'),
+          hint: Array.from(document.querySelectorAll('[data-slot="hint-trigger"]')).some(
+            (el) => el.closest('section')?.innerText.includes('寄养默认计费参数')
+          ),
         };
       })()
     `);
-    assert.check("设置页展示「寄养默认计费参数」与优先级说明", () => {
+    assert.check("设置页展示「寄养默认计费参数」与说明图标", () => {
       assert.eq(settingsUi.title, true);
-      assert.eq(settingsUi.note, true);
+      assert.eq(settingsUi.hint, true);
     });
     assert.check("押金与三档预设价回填为 200 / 58 / 68 / 88", () => {
       assert.eq(settingsUi.deposit, "200");

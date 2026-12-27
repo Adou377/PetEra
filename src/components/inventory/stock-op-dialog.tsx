@@ -18,9 +18,9 @@ import {
 import type { ProductView } from "@/app/(app)/inventory/actions";
 
 const KIND_META = {
-  in: { title: "入库", desc: "采购到货，库存增加", fn: recordStockIn },
-  out: { title: "出库", desc: "销售 / 领用出库", fn: recordStockOut },
-  wastage: { title: "报损", desc: "破损、过期等损失", fn: recordWastage },
+  in: { title: "入库", fn: recordStockIn },
+  out: { title: "出库", fn: recordStockOut },
+  wastage: { title: "报损", fn: recordWastage },
 } as const;
 
 export function StockOpDialog({
@@ -88,7 +88,7 @@ export function StockOpDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="confirm">
         <DialogHeader>
-          <DialogTitle hint={meta.desc}>{meta.title} · {product.name}</DialogTitle>
+          <DialogTitle>{meta.title} · {product.name}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <p className="text-caption text-muted-foreground">
@@ -208,7 +208,7 @@ export function ThresholdDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="confirm">
         <DialogHeader>
-          <DialogTitle hint="库存低于或等于该值时，在看板与商品列表高亮，并生成库存预警提醒；设为 0 表示不提醒">
+          <DialogTitle hint="设为 0 表示不提醒">
             预警阈值 · {product.name}
           </DialogTitle>
         </DialogHeader>

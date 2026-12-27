@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Hint } from "@/components/ui/hint";
 import { SettingsSection } from "@/components/settings/settings-form";
 import { toast } from "sonner";
 import {
@@ -224,13 +225,13 @@ export function StoragePanel() {
       <div className="rounded-xl bg-card p-6 ring-1 ring-foreground/10">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-title font-semibold">
+            <div className="flex items-center gap-1.5 text-title font-semibold">
               <Database className="h-4 w-4 text-muted-foreground" />
-              本地数据库
+              <span className="relative inline-block pr-5">
+                本地数据库
+                <Hint>数据仅存本机，建议定期备份</Hint>
+              </span>
             </div>
-            <p className="mt-1 text-caption text-muted-foreground">
-              全部业务数据保存在本机，断网也能正常使用。建议定期备份到外部磁盘。
-            </p>
           </div>
           <span className="shrink-0 rounded-md bg-primary-soft px-2 py-0.5 text-caption font-medium text-primary-ink">
             本地模式
@@ -278,17 +279,17 @@ export function StoragePanel() {
 
       <div className="rounded-xl bg-card p-6 ring-1 ring-foreground/10">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-body font-medium">
+          <div className="flex items-center gap-1.5 text-body font-medium">
             <FolderCog className="h-4 w-4 text-muted-foreground" />
-            备份目录
+            <span className="relative inline-block pr-5">
+              备份目录
+              <Hint>切换目录后旧备份不迁移、不删除</Hint>
+            </span>
           </div>
           <span className="rounded-md bg-secondary px-2 py-0.5 text-caption text-muted-foreground">
             {info.backupDirIsDefault ? "默认目录" : "自定义目录"}
           </span>
         </div>
-        <p className="mt-1 text-caption text-muted-foreground">
-          备份文件写入此目录。切换目录后，新备份写入新目录；旧目录中的备份不会迁移、不会删除，仍保留在原处。
-        </p>
         <p className="mt-3 break-all font-mono text-caption">{info.backupDir}</p>
 
         {dirIssue ? (
@@ -339,17 +340,16 @@ export function StoragePanel() {
       </div>
 
       <div className="rounded-xl bg-card p-6 ring-1 ring-foreground/10">
-        <div className="flex items-center gap-2 text-body font-medium">
+        <div className="flex items-center gap-1.5 text-body font-medium">
           <HardDrive className="h-4 w-4 text-muted-foreground" />
-          备份记录
+          <span className="relative inline-block pr-5">
+            备份记录
+            <Hint>恢复会覆盖当前数据并自动重启</Hint>
+          </span>
         </div>
-        <p className="mt-1 text-caption text-muted-foreground">
-          备份为 SQLite 一致性快照；恢复会覆盖当前数据并自动重启应用，恢复前也会自动备份当前库。
-        </p>
         <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-caption text-muted-foreground">
           <span>当前备份目录：</span>
           <span className="break-all font-mono">{info.backupDir}</span>
-          <span>（列表只读取此目录，不会跨目录扫描）</span>
         </div>
 
         {dirIssue ? (

@@ -4,6 +4,7 @@ import { TrendingUp, Wallet } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { formatYuan } from "@/lib/format";
+import { Hint } from "@/components/ui/hint";
 import { HorizontalBars, MiniBars, WaterfallChart } from "./charts";
 import type { DashboardFinance } from "@/lib/contract/dashboard";
 
@@ -34,13 +35,13 @@ const EXPENSE_COLORS = [
 function PanelShell({
   icon,
   title,
-  subtitle,
+  hint,
   right,
   children,
 }: {
   icon: React.ReactNode;
   title: string;
-  subtitle: string;
+  hint?: string;
   right?: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -50,9 +51,9 @@ function PanelShell({
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary-ink">
           {icon}
         </span>
-        <div className="min-w-0">
+        <div className="relative min-w-0 pr-5">
           <div className="text-title font-semibold">{title}</div>
-          <div className="text-caption text-muted-foreground">{subtitle}</div>
+          {hint ? <Hint>{hint}</Hint> : null}
         </div>
         {right && <div className="ml-auto shrink-0">{right}</div>}
       </div>
@@ -82,7 +83,10 @@ function ServiceRatioMeter({ ratio, hasNonService }: { ratio: number; hasNonServ
   return (
     <div>
       <div className="mb-1.5 flex items-baseline justify-between">
-        <span className="text-body text-muted-foreground">服务化率</span>
+        <span className="relative inline-block pr-5 text-body text-muted-foreground">
+          服务化率
+          <Hint>服务化率 =（服务 + 寄养 + 套餐）÷ 营业额</Hint>
+        </span>
         <span className="tabular text-title font-semibold">
           {pct.toFixed(1)}%
           <span className={cn("ml-2 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold", toneClass)}>
@@ -114,22 +118,6 @@ function ServiceRatioMeter({ ratio, hasNonService }: { ratio: number; hasNonServ
         <span>45% 健康线</span>
         <span>100%</span>
       </div>
-      <p className="mt-2 text-[11.5px] leading-relaxed text-muted-foreground">
-        服务化率 =（服务 + 寄养 + 套餐）÷ 营业额。
-        {!hasNonService ? (
-          <>
-            本期只有服务收入，所以服务化率是 100% ——
-            这说明<b className="font-medium text-foreground">业务结构单一</b>，
-            不是坪效健康。
-          </>
-        ) : (
-          <>
-            <b className="font-medium text-foreground">
-              行业经验：低于 30% 增长基本停滞，高于 45% 坪效普遍高 1.6 倍。
-            </b>
-          </>
-        )}
-      </p>
     </div>
   );
 }
@@ -156,13 +144,13 @@ export function RevenueStructurePanel({
     <PanelShell
       icon={<TrendingUp className="h-4 w-4" />}
       title={`${rangeLabel}收入构成`}
-      subtitle="按行级实付净额归因 · 四项之和恒等于营业额"
+      hint="按行级实付净额归因"
     >
       <HorizontalBars
         data={mix}
         formatValue={(v) => `¥${formatYuan(v)}`}
         emptyTitle="本期没有成交"
-        emptyHint="收入构成按行级实付净额归因 —— 本区间还没有已支付的订单，所以拆不出服务 / 商品 / 寄养的占比。"
+        emptyHint="本期没有已支付订单，拆不出收入占比"
       />
 
       <div className="mt-5 border-t border-border/60 pt-4">
@@ -174,12 +162,10 @@ export function RevenueStructurePanel({
 
       {finance.unitPrices.length > 0 && (
         <div className="mt-5 border-t border-border/60 pt-4">
-          <div className="mb-2.5 text-body font-medium">分项均价</div>
-          <p className="mb-3 text-[11.5px] leading-relaxed text-muted-foreground">
-            客单价必须
-            <b className="font-medium text-foreground">分项目</b>
-            看 —— 洗护 / 用品 / 寄养混在一起看不出问题。
-          </p>
+          <div className="relative mb-2.5 inline-block pr-5 text-body font-medium">
+            分项均价
+            <Hint>客单价按项目分开看</Hint>
+          </div>
           <div className="space-y-2.5">
             {finance.unitPrices.map((u) => (
               <div key={u.key} className="flex items-center gap-3">
@@ -231,7 +217,7 @@ export function ProfitBreakdownPanel({
     <PanelShell
       icon={<Wallet className="h-4 w-4" />}
       title="成本与利润"
-      subtitle="利润瀑布 · 费用结构 · 保本线"
+      hint="采购类费用不计入利润"
     >
       <WaterfallChart
         data={finance.waterfall}

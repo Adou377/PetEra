@@ -136,7 +136,7 @@ function PackageForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle hint="定义次卡或组合套餐；售出后自动挂到会员名下，在收银台核销">
+        <DialogTitle hint="售出后自动挂到会员名下">
           新建套餐
         </DialogTitle>
       </DialogHeader>

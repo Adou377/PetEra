@@ -123,7 +123,7 @@ export function ReceiptDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent size="confirm" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle hint="可截图或复制文本发送给顾客">电子小票</DialogTitle>
+          <DialogTitle>电子小票</DialogTitle>
         </DialogHeader>
 
         {receipt && (

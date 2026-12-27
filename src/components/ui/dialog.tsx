@@ -2,11 +2,11 @@
 
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
-import { Tooltip } from "@base-ui/react/tooltip"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { InfoIcon, XIcon } from "lucide-react"
+import { Hint } from "@/components/ui/hint"
+import { XIcon } from "lucide-react"
 
 function Dialog({
   disablePointerDismissal = true,
@@ -178,40 +178,7 @@ function DialogFooter({
   )
 }
 
-/**
- * 标题旁的说明图标：箭头式的副标题统一收进 Tooltip，避免每个弹窗都占一行。
- * 提示内容需与弹窗当前用途一致（功能变更时同步更新文案）。
- */
-function DialogHint({
-  className,
-  children,
-  ...props
-}: React.ComponentProps<"button">) {
-  return (
-    <Tooltip.Root>
-      <Tooltip.Trigger
-        delay={120}
-        data-slot="dialog-hint"
-        aria-label="查看说明"
-        className={cn(
-          "inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
-          className
-        )}
-        {...props}
-      >
-        <InfoIcon className="h-3.5 w-3.5" />
-      </Tooltip.Trigger>
-      <Tooltip.Portal>
-        <Tooltip.Positioner sideOffset={6} className="z-[70]">
-          <Tooltip.Popup className="max-w-64 rounded-lg bg-foreground px-2.5 py-1.5 text-caption leading-relaxed text-background shadow-md">
-            {children}
-          </Tooltip.Popup>
-        </Tooltip.Positioner>
-      </Tooltip.Portal>
-    </Tooltip.Root>
-  )
-}
-
+/** 标题旁的说明统一走 Hint（小图标 + hover 提示），每个弹窗标题最多一条。 */
 function DialogTitle({
   className,
   hint,
@@ -219,18 +186,20 @@ function DialogTitle({
   ...props
 }: DialogPrimitive.Title.Props & { hint?: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 items-start gap-1.5">
-      <DialogPrimitive.Title
-        data-slot="dialog-title"
-        className={cn(
-          "font-heading text-base leading-none font-medium",
-          className
-        )}
-        {...props}
-      >
-        {children}
-      </DialogPrimitive.Title>
-      {hint ? <DialogHint>{hint}</DialogHint> : null}
+    <div className="flex min-w-0 items-start">
+      <div className="relative min-w-0 pr-5">
+        <DialogPrimitive.Title
+          data-slot="dialog-title"
+          className={cn(
+            "font-heading text-base leading-none font-medium",
+            className
+          )}
+          {...props}
+        >
+          {children}
+        </DialogPrimitive.Title>
+        {hint ? <Hint>{hint}</Hint> : null}
+      </div>
     </div>
   )
 }

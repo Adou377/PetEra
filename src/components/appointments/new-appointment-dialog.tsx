@@ -139,7 +139,7 @@ function AppointmentForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle hint="选择会员、项目与时间段；创建后的预约默认待确认">新建预约</DialogTitle>
+        <DialogTitle hint="创建后默认待确认">新建预约</DialogTitle>
       </DialogHeader>
 
       <div className="space-y-4">

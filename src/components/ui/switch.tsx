@@ -1,6 +1,7 @@
 "use client";
 
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
+import { Hint } from "@/components/ui/hint";
 import { cn } from "@/lib/utils";
 
 type SwitchProps = {
@@ -77,10 +78,10 @@ export function SwitchField({
   return (
     <div className="flex items-start justify-between gap-6 py-3">
       <div className="min-w-0 space-y-1">
-        <div className="text-body font-medium">{label}</div>
-        {description ? (
-          <p className="text-caption leading-relaxed text-muted-foreground">{description}</p>
-        ) : null}
+        <div className="relative inline-block pr-5">
+          <span className="text-body font-medium">{label}</span>
+          {description ? <Hint>{description}</Hint> : null}
+        </div>
         {status ? (
           <p
             className={cn(

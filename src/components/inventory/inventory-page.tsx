@@ -314,7 +314,6 @@ export function InventoryPage() {
         open={categoryOpen}
         onOpenChange={setCategoryOpen}
         title="新建商品分类"
-        description="分类用于在库存列表页快速筛选商品"
         label="分类名称"
         placeholder="如：主粮"
         onSubmit={async (name) => {

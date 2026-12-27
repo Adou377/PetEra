@@ -10,6 +10,7 @@ import {
 } from "react";
 import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import { useUnsavedGuard } from "@/components/settings/unsaved-guard";
 import { LevelBadge } from "@/components/members/level-badge";
@@ -463,11 +464,7 @@ export function MemberLevelsEditor({
   return (
     <div className="rounded-xl bg-card p-6 ring-1 ring-foreground/10">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-xl text-caption leading-relaxed text-muted-foreground">
-          一行一个等级，按充值门槛从低到高生效；保存后自动按门槛重排，等级标识保持不变。门槛需唯一且按数值递增，新增等级后直接改门槛即可落到目标位置。
-          点行内「完成」即校验整表并立即保存；「取消」只回滚本行。删除等级需二次确认，仍有会员占用时将无法删除。
-          折扣率填 0-1 之间的小数，1 表示无折扣，0.95 表示 9.5 折。
-        </p>
+        <Hint inline label="等级规则说明">门槛需唯一，保存后按门槛从低到高重排</Hint>
         <Button
           type="button"
           variant="outline"

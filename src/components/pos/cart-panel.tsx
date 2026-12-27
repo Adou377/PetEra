@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Popover } from "@base-ui/react/popover";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Collapse } from "@/components/ui/collapse";
@@ -515,18 +516,16 @@ function LineDiscountButton({
         >
           <Popover.Popup className="w-[260px] max-w-[calc(100vw-16px)] rounded-xl border border-border/60 bg-card p-3 shadow-popover outline-none">
             <div className="flex items-center justify-between gap-2">
-              <Popover.Title className="text-caption font-medium">
-                手动折扣
-              </Popover.Title>
+              <div className="relative pr-5">
+                <Popover.Title className="text-caption font-medium">
+                  手动折扣
+                </Popover.Title>
+                <Hint>确认时生效，覆盖会员折扣</Hint>
+              </div>
               <span className="shrink-0 text-[11px] text-muted-foreground">
                 {rate != null ? `当前 ${toText(rate)} 折` : "未设置"}
               </span>
             </div>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
-              {rate != null
-                ? "可修改或清除；清除后回到会员折扣或原价"
-                : "设置后覆盖会员折扣，确认时生效"}
-            </p>
 
             <div className="mt-2 flex items-center gap-1.5">
               {["9.5", "9", "8.5"].map((zhe) => (

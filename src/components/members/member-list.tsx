@@ -227,7 +227,7 @@ export function MemberList({
               <EmptyState
                 icon={<PawPrint className="h-5 w-5" />}
                 title="还没有会员档案"
-                hint="点击顶部栏「新建会员」录入第一位会员，之后可在这里查看等级、宠物与余额。"
+                hint="点击「新建会员」录入第一位会员"
                 action={
                   <Button size="md" onClick={() => setNewMemberOpen(true)}>
                     新建会员
@@ -240,7 +240,7 @@ export function MemberList({
               <EmptyState
                 icon={<PawPrint className="h-5 w-5" />}
                 title="没有匹配的会员"
-                hint="当前搜索词或等级条件没有命中记录。清空搜索词，或把等级切回「全部等级」再试。"
+                hint="清空搜索词或切回「全部等级」"
                 action={
                   <Button
                     variant="outline"

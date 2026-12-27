@@ -86,7 +86,7 @@ function StaffRoster() {
     <>
       <SettingsCard
         title="员工名册"
-        description="员工仅作为业务人员档案：开单选人、预约 / 寄养指派与提成统计，不创建登录账号。员工只停用、不删除，历史订单仍可显示姓名。"
+        description="员工不创建登录账号，只停用不删除"
       >
         <div className="mb-4 flex items-center justify-between gap-3">
           <span className="text-caption text-muted-foreground">
@@ -293,7 +293,7 @@ function StaffFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="formWide">
         <DialogHeader>
-          <DialogTitle hint="员工仅用于业务指派与提成统计，不创建登录账号；底薪仅录入展示，本期不做工资核算">
+          <DialogTitle hint="员工不创建登录账号">
             {staff ? "编辑员工" : "新增员工"}
           </DialogTitle>
         </DialogHeader>

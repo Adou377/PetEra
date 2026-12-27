@@ -75,7 +75,7 @@ export function MasterDataDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="formWide">
         <DialogHeader>
-          <DialogTitle hint="维护品牌与供应商后，新建商品时可直接从下拉中选择">品牌 / 供应商</DialogTitle>
+          <DialogTitle>品牌 / 供应商</DialogTitle>
         </DialogHeader>
 
         <Tabs defaultValue="brand">

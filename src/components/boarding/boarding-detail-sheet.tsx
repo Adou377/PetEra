@@ -114,7 +114,7 @@ export function BoardingDetailSheet({
 
             <div className="flex items-center gap-2 text-caption text-muted-foreground">
               <Badge className="rounded-md bg-success/10 text-success">在住</Badge>
-              <span>离店登记将关单、释放笼位并生成待结算单，结算统一在收银台完成。</span>
+              <span>离店登记将释放笼位并生成待结算单</span>
             </div>
           </div>
         )}

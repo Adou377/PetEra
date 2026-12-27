@@ -252,7 +252,7 @@ function MemberRulesForm() {
     <SettingsSection>
       <SettingsFormCard
         title="有效期与提醒"
-        description="会员权益从充值成功当日起算；修改后需点下方「保存有效期设置」才生效。"
+        description="充值成功当日起算"
         dirty={dirty.validity}
         pending={pendingCard === "validity"}
         outcome={outcomes.validity}
@@ -265,7 +265,6 @@ function MemberRulesForm() {
           <SettingsField
             id="member-valid-months"
             label="会员有效期（月）"
-            hint="充值后按此月数计算权益到期日。"
             error={errors["member-valid-months"]}
           >
             <Input
@@ -285,7 +284,6 @@ function MemberRulesForm() {
           <SettingsField
             id="member-reminder-days"
             label="到期提醒提前天数"
-            hint="到期前多少天开始提示续充。"
             error={errors["member-reminder-days"]}
           >
             <Input
@@ -306,7 +304,6 @@ function MemberRulesForm() {
 
       <SettingsFormCard
         title="权益判定"
-        description="决定余额不足或有效期临近时，本单是否仍享会员价；以下开关修改后需保存才生效。"
         dirty={dirty.benefit}
         pending={pendingCard === "benefit"}
         outcome={outcomes.benefit}
@@ -318,21 +315,20 @@ function MemberRulesForm() {
         <div className="divide-y divide-border/50">
           <SwitchField
             label="余额为 0 时暂停权益"
-            description="余额归零仅暂停会员价，不降级；充值后立即恢复。"
+            description="仅暂停会员价，不降级"
             checked={form.suspendOnZero}
             onCheckedChange={(next) => updateForm("benefit", { suspendOnZero: next })}
             disabled={pendingCard === "benefit"}
           />
           <SwitchField
             label="仅余额全额支付才享权益"
-            description="开启后，余额不足以覆盖整单时，本单不享会员价。"
             checked={form.requireFullPay}
             onCheckedChange={(next) => updateForm("benefit", { requireFullPay: next })}
             disabled={pendingCard === "benefit"}
           />
           <SwitchField
             label="续费需满足等级门槛"
-            description="开启后，有效期内充值本金不足当前等级门槛时，按本次金额重新评定等级。"
+            description="按本次充值本金重新评定等级"
             checked={form.renewRequireThreshold}
             onCheckedChange={(next) => updateForm("benefit", { renewRequireThreshold: next })}
             disabled={pendingCard === "benefit"}
@@ -342,7 +338,6 @@ function MemberRulesForm() {
 
       <SettingsFormCard
         title="退卡规则"
-        description="退卡时按此规则计算可退金额，修改后会用于之后发起的退卡；以下开关与费率需保存后生效。"
         tone="danger"
         dirty={dirty.refund}
         pending={pendingCard === "refund"}
@@ -355,14 +350,14 @@ function MemberRulesForm() {
         <div className="divide-y divide-border/50">
           <SwitchField
             label="仅退本金"
-            description="赠送金不退还，从可退基数中全额扣除。"
+            description="赠送金不退还"
             checked={form.refundPrincipalOnly}
             onCheckedChange={(next) => updateForm("refund", { refundPrincipalOnly: next })}
             disabled={pendingCard === "refund"}
           />
           <SwitchField
             label="扣回已享折扣"
-            description="按会员累计已享折扣金额扣减，扣减不超过可退基数。"
+            description="按累计已享折扣扣减"
             checked={form.refundDeductDiscount}
             onCheckedChange={(next) => updateForm("refund", { refundDeductDiscount: next })}
             disabled={pendingCard === "refund"}
@@ -371,7 +366,7 @@ function MemberRulesForm() {
             <SettingsField
               id="member-refund-fee"
               label="退卡手续费率（%）"
-              hint="按可退基数计收，0 表示不收取，上限 20%。"
+              hint="0 表示不收取，上限 20%"
               error={errors["member-refund-fee"]}
             >
               <Input

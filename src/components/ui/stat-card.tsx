@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { Hint } from "@/components/ui/hint";
 import { cn } from "@/lib/utils";
 
 /** 数字卡色调：与语义色 token 对应，不绑定任何业务含义 */
@@ -45,7 +46,7 @@ export type StatCardProps = {
   value: React.ReactNode;
   /** 数值右侧的单位 / 附注（同行展示） */
   unit?: React.ReactNode;
-  /** 数值下方的补充说明 */
+  /** 标题旁的说明（小图标 + hover 提示） */
   hint?: React.ReactNode;
   tone?: StatCardTone;
   size?: StatCardSize;
@@ -67,7 +68,10 @@ export function StatCard({
   const meta = SIZE_CLASS[size];
   return (
     <div className={cn(meta.container, className)}>
-      <div className="text-caption text-muted-foreground">{label}</div>
+      <div className="relative inline-block pr-5 text-caption text-muted-foreground">
+        {label}
+        {hint != null && hint !== "" ? <Hint>{hint}</Hint> : null}
+      </div>
       <div className={cn("flex items-baseline", meta.row)}>
         <span
           className={cn(
@@ -83,9 +87,6 @@ export function StatCard({
           <span className="text-caption text-muted-foreground">{unit}</span>
         )}
       </div>
-      {hint != null && hint !== "" && (
-        <div className="mt-1.5 text-caption text-muted-foreground">{hint}</div>
-      )}
     </div>
   );
 }

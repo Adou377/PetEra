@@ -221,8 +221,8 @@ export function CheckOutDialog({
               <DialogTitle
                 hint={
                   mode === "pos"
-                    ? "确认离店日期与金额后加入收银清单；仅加入草稿，结算收银成功才正式离店并释放笼位"
-                    : "跳转收银台结账仅把寄养加入收银清单（结算收银才正式离店）；登记离店（稍后结）将立即离店并转入收银台待结算"
+                    ? "结算收银成功才正式离店并释放笼位"
+                    : "登记离店立即释放笼位并转入待结算"
                 }
               >
                 {mode === "pos" ? "寄养离店 · 加入清单" : "离店登记"}
@@ -340,9 +340,6 @@ export function CheckOutDialog({
                           : "已结清"}
                       </span>
                     </div>
-                    <p className="pt-1 text-caption text-muted-foreground">
-                      附加消费与用券请在收银台结算时操作（不支持在寄养页选券）。
-                    </p>
                   </>
                 )}
               </div>

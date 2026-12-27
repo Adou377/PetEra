@@ -21,6 +21,7 @@ import { useBackend } from "@/lib/ipc/use-backend";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import { StatCard } from "@/components/ui/stat-card";
 import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -116,12 +117,15 @@ function Section({
   title,
   icon: Icon,
   hint,
+  badge,
   children,
   className,
 }: {
   title: string;
   icon: React.ComponentType<{ className?: string }>;
   hint?: string;
+  /** 右侧数据标签（如合计金额），不是解释提示 */
+  badge?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
 }) {
@@ -132,10 +136,13 @@ function Section({
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-soft text-primary-ink">
             <Icon className="h-4 w-4" />
           </span>
-          {title}
-          {hint && (
+          <span className="relative pr-5">
+            {title}
+            {hint ? <Hint>{hint}</Hint> : null}
+          </span>
+          {badge && (
             <span className="ml-auto text-caption font-normal text-muted-foreground">
-              {hint}
+              {badge}
             </span>
           )}
         </CardTitle>
@@ -704,11 +711,9 @@ export function DashboardPage() {
                   <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-soft text-primary-ink">
                     <span className="text-[13px]">☀</span>
                   </span>
-                  <div>
+                  <div className="relative pr-5">
                     <div className="text-title font-semibold">今日实时</div>
-                    <div className="text-caption text-muted-foreground">
-                      只看今天，不随所选周期变化
-                    </div>
+                    <Hint>不随所选周期变化</Hint>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -754,13 +759,12 @@ export function DashboardPage() {
             {/* ============ 客户：储值健康度 + 客户健康 + 会员结构 ============ */}
             <section id="customer" className="scroll-mt-6 space-y-4">
               {/* S5-0 储值健康度：余额是存量指标，与首屏的流量指标分开 */}
-              <StorageHealthPanel health={data.storageHealth} rangeLabel={data.range.label} />
+              <StorageHealthPanel health={data.storageHealth} />
 
               {/* S5 客户健康：复购率 / 次卡余量 / 会员贡献 */}
               <CustomerHealthPanel
                 customer={data.customerHealth}
                 packages={data.packageBalance}
-                rangeLabel={data.range.label}
               />
 
               {/* ⚠️ items-start：卡片按自身内容高度排布。
@@ -779,7 +783,7 @@ export function DashboardPage() {
                       <EmptyState
                         compact
                         title="还没有会员等级数据"
-                        hint="在会员中心给会员设置等级后，这里会显示各等级的分布。"
+                        hint="设置会员等级后显示分布"
                       />
                     ) : (
                       <div className="space-y-2">
@@ -807,7 +811,7 @@ export function DashboardPage() {
                   </div>
                 </Section>
 
-                <Section title="服务销量 Top5" icon={Trophy} hint={data.range.label}>
+                <Section title="服务销量 Top5" icon={Trophy}>
                   <RankList
                     items={data.serviceRanking.map((s) => ({
                       name: s.name,
@@ -818,7 +822,7 @@ export function DashboardPage() {
                   />
                 </Section>
 
-                <Section title="商品销量 Top5" icon={Star} hint={data.range.label}>
+                <Section title="商品销量 Top5" icon={Star}>
                   <RankList
                     items={data.productRanking.map((s) => ({
                       name: s.name,
@@ -831,7 +835,7 @@ export function DashboardPage() {
               </div>
 
               <div className="grid items-start gap-4 lg:grid-cols-2">
-                <Section title="储值金额 Top10" icon={TrendingUp} hint="累计">
+                <Section title="储值金额 Top10" icon={TrendingUp}>
                   <RankList
                     items={data.topStored.map((m) => ({
                       name: `${m.name}${m.phone ? ` · ${m.phone.slice(-4)}` : ""}`,
@@ -842,13 +846,13 @@ export function DashboardPage() {
                   />
                 </Section>
 
-                <Section title="套餐核销率" icon={PackageCheck} hint="累计">
+                <Section title="套餐核销率" icon={PackageCheck}>
                   <div className="space-y-3">
                     {data.packageRates.length === 0 ? (
                       <EmptyState
                         compact
                         title="还没有已售套餐"
-                        hint="在套餐管理里上架套餐、并在收银台卖出后，这里会显示每种套餐的核销进度。"
+                        hint="上架并售出套餐后显示核销进度"
                       />
                     ) : (
                       data.packageRates.map((p) => (
@@ -874,16 +878,13 @@ export function DashboardPage() {
             {/* ============ 人效 + 员工提成 ============ */}
             <section id="staff" className="scroll-mt-6 space-y-4">
               {/* S6 人效 */}
-              <StaffEfficiencyPanel
-                efficiency={data.staffEfficiency}
-                rangeLabel={data.range.label}
-              />
+              <StaffEfficiencyPanel efficiency={data.staffEfficiency} />
 
               {data.commission.length > 0 && (
                 <Section
                   title={`员工提成（${data.range.label}）`}
                   icon={Coins}
-                  hint={`合计 ¥${data.commissionTotal.toLocaleString("zh-CN")}`}
+                  badge={`合计 ¥${data.commissionTotal.toLocaleString("zh-CN")}`}
                 >
                   <div className="space-y-2.5">
                     {data.commission.map((c) => (

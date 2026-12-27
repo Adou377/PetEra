@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
@@ -193,7 +194,7 @@ function ProductForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle hint="录入进销存基础信息，支持品牌、供应商与多规格 SKU">新建商品</DialogTitle>
+        <DialogTitle>新建商品</DialogTitle>
       </DialogHeader>
 
       <div className="space-y-4">
@@ -258,9 +259,9 @@ function ProductForm({
         <div className="rounded-lg border border-border/60 bg-secondary/30 p-3">
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-body font-medium">多规格（选填）</div>
-              <div className="text-caption text-muted-foreground">
-                如 2kg / 5kg；添加规格后价格与库存按规格维护
+              <div className="relative inline-block pr-5">
+                <span className="text-body font-medium">多规格（选填）</span>
+                <Hint>添加后价格与库存按规格维护</Hint>
               </div>
             </div>
             <Button
@@ -437,7 +438,6 @@ function ProductForm({
           if (!v) setQuickKind(null);
         }}
         title={quickKind === "supplier" ? "新建供应商" : "新建品牌"}
-        description={quickKind === "supplier" ? "新建后可在供应商下拉中直接选择" : "新建后可在品牌下拉中直接选择"}
         label={quickKind === "supplier" ? "供应商名称" : "品牌名称"}
         placeholder={quickKind === "supplier" ? "如：华南宠物用品" : "如：皇家"}
         onSubmit={quickCreate}

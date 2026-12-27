@@ -378,7 +378,7 @@ function CageForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle hint="笼位编号需唯一；规格用于看板分组，日价可单独覆盖预设价">
+        <DialogTitle hint="笼位编号需唯一">
           {cage ? `编辑笼位 ${cage.code}` : "新增笼位"}
         </DialogTitle>
       </DialogHeader>

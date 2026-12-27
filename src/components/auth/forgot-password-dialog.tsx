@@ -148,17 +148,13 @@ function ForgotPasswordForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle hint="单机版通过本机数据目录验证身份：重置码会写入数据目录文件，打开并读取它即可重设密码">
+        <DialogTitle hint="重置码写入本机数据目录 petera-password-reset.txt">
           忘记密码
         </DialogTitle>
       </DialogHeader>
 
       {challenge === null ? (
         <div className="space-y-4">
-          <p className="text-caption leading-relaxed text-muted-foreground">
-            单机版没有短信或邮箱验证。生成重置码后，系统会在本机数据目录写入
-            「petera-password-reset.txt」，打开该文件读取 6 位数字，即可设置新密码。
-          </p>
           <div>
             <Label htmlFor="forgot-account">登录账号</Label>
             <Input

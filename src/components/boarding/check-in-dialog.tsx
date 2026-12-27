@@ -211,7 +211,7 @@ function CheckInForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle hint="选择会员与宠物、分配笼位；登记成功后笼位变为占用">入住登记</DialogTitle>
+        <DialogTitle hint="登记后笼位变为占用">入住登记</DialogTitle>
       </DialogHeader>
 
       <div className="space-y-4">

@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -554,10 +555,10 @@ function OrderDetailSheet({
               {/* 待结算订单：取消（PENDING → CANCELLED，无库存 / 资金副作用） */}
               {detail.status === "PENDING" && (
                 <div className="rounded-xl border border-warning/30 bg-warning/5 p-4">
-                  <div className="text-body font-medium">待结算订单</div>
-                  <p className="mt-1 text-caption text-muted-foreground">
-                    该订单尚未收款。可在收银台取单结算，或在此取消；取消后订单标记为「已取消」，不产生库存与资金副作用。
-                  </p>
+                  <div className="relative inline-block pr-5">
+                    <span className="text-body font-medium">待结算订单</span>
+                    <Hint>取消后不产生库存与资金变动</Hint>
+                  </div>
                   <Button
                     variant="text" danger
                     size="md"
@@ -574,9 +575,9 @@ function OrderDetailSheet({
               {detail.status === "PAID" && !detail.memberName && (
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary-soft/40 p-4">
                   <div>
-                    <div className="text-body font-medium">散客订单</div>
-                    <div className="mt-0.5 text-caption text-muted-foreground">
-                      补建会员档案并关联本单，方便后续复购与储值；手机号已是会员则直接关联
+                    <div className="relative inline-block pr-5">
+                      <span className="text-body font-medium">散客订单</span>
+                      <Hint>手机号已是会员则直接关联</Hint>
                     </div>
                   </div>
                   <Button
@@ -595,9 +596,9 @@ function OrderDetailSheet({
                 <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <div className="text-body font-medium text-destructive">退款 / 退货</div>
-                      <div className="mt-0.5 text-caption text-muted-foreground">
-                        按明细行退款：可只退洗护 / 只退商品；商品按退款数量精确回库；储值 / 押金抵充部分按比例退回余额，其余由店员线下退还；整单退完才恢复券、作废套餐
+                      <div className="relative inline-block pr-5">
+                        <span className="text-body font-medium text-destructive">退款 / 退货</span>
+                        <Hint>商品按退款数量回库</Hint>
                       </div>
                     </div>
                     <Button
@@ -758,7 +759,7 @@ function RefundDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="form">
         <DialogHeader>
-          <DialogTitle hint="勾选要退的明细行，可单独退洗护或只退商品；商品按退款数量精确回库，储值/押金抵充部分按比例退回余额">
+          <DialogTitle hint="储值 / 押金抵充按比例退回余额">
             退款 · {detail.orderNo}
           </DialogTitle>
         </DialogHeader>
@@ -865,10 +866,6 @@ function RefundDialog({
               placeholder="如：洗护损伤协商退款 / 商品未拆封退回"
             />
           </div>
-
-          <p className="text-caption text-muted-foreground">
-            退款金额不超过所选行的实付余额；商品行按退款数量回库；储值 / 押金抵充部分按比例退回会员余额，其余由店员线下退还。
-          </p>
 
           <div className="flex justify-end gap-2 pt-1">
             <Button variant="secondary" onClick={() => onOpenChange(false)}>

@@ -347,7 +347,7 @@ function StorageDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="confirm">
         <DialogHeader>
-          <DialogTitle hint="单笔充值本金决定会员等级；有效期内充值会顺延到期日">
+          <DialogTitle hint="仅充值本金计入等级门槛">
             储值 · {memberName}
           </DialogTitle>
         </DialogHeader>
@@ -465,7 +465,7 @@ function RefundCardDialog({
     >
       <DialogContent size="confirm">
         <DialogHeader>
-          <DialogTitle hint="退卡后余额清零、会员等级注销，操作不可撤销">退卡结算</DialogTitle>
+          <DialogTitle hint="退卡后余额清零且不可撤销">退卡结算</DialogTitle>
         </DialogHeader>
         {error ? (
           <p className="text-caption text-destructive">{error}</p>

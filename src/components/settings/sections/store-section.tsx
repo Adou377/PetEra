@@ -115,7 +115,7 @@ function StoreForm() {
     <SettingsSection>
       <SettingsFormCard
         title="门店信息"
-        description="门店名称会出现在小票、报表与提醒文案中；修改后立即对后续单据生效，历史单据保持不变。"
+        description="仅对后续单据生效"
         dirty={dirty}
         pending={pending}
         outcome={outcome}
@@ -128,7 +128,6 @@ function StoreForm() {
           <SettingsField
             id="store-name"
             label="门店名称"
-            hint="建议使用对外展示的完整店名，不超过 50 个字。"
             error={errors["store-name"]}
           >
             <Input
@@ -141,7 +140,7 @@ function StoreForm() {
             />
           </SettingsField>
 
-          <SettingsField id="store-phone" label="联系电话" hint="选填，用于小票与对外展示。">
+          <SettingsField id="store-phone" label="联系电话">
             <Input
               id="store-phone"
               value={form.phone}

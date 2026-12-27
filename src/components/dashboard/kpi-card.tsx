@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import type { CompareMode, DashboardKpi, KpiComparison } from "@/lib/contract/dashboard";
 import { Sparkline } from "./sparkline";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 
 // 首屏 KPI 卡。
 //
@@ -117,13 +118,9 @@ export function KpiCard({
       )}
     >
       <div className="flex items-start justify-between gap-2">
-        <span className="text-caption text-muted-foreground">{kpi.label}</span>
-        <span
-          className="cursor-help text-[10px] text-muted-foreground"
-          title={kpi.hint}
-          aria-hidden="true"
-        >
-          ⓘ
+        <span className="relative inline-block pr-5 text-caption text-muted-foreground">
+          {kpi.label}
+          <Hint render={<span aria-hidden="true" />}>{kpi.hint}</Hint>
         </span>
       </div>
 

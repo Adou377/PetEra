@@ -82,17 +82,11 @@ export function ConvertMemberDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent size="form">
         <DialogHeader>
-          <DialogTitle hint={`散客订单 ${orderNo} 结算后补建 / 关联会员档案，不追溯会员折扣`}>
+          <DialogTitle hint="仅补建档案并关联本单，不追溯会员折扣">
             转为会员
           </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="rounded-lg border border-primary/25 bg-primary-soft/50 px-3 py-2 text-caption leading-relaxed text-muted-foreground">
-            新建会员档案并关联本单，订单金额与支付记录保持不变；若手机号已是会员，将直接关联现有档案。转化后可在
-            <span className="font-medium text-primary-ink">会员管理</span>
-            中为其储值，开通会员等级与折扣权益。
-          </div>
-
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label htmlFor="cm-name">姓名</Label>
