@@ -15,6 +15,7 @@ import {
 import { DatePicker } from "@/components/ui/date-picker";
 import { FormActions } from "@/components/ui/form-actions";
 import { toLocalDateTimeInput } from "@/lib/date";
+import { MEMBER_LOOKUP_HINT } from "@/lib/contract/member-lookup";
 import { toast } from "sonner";
 import {
   createAppointment,
@@ -166,7 +167,7 @@ function AppointmentForm({
             onValueChange={handleMemberChange}
             search={searchAppointmentMembers}
             getKey={(m) => m.id}
-            placeholder="搜索会员：姓名 / 宠物名 / 手机号 / 微信号（选填，可散客预约）"
+            placeholder={`${MEMBER_LOOKUP_HINT}（选填，可散客预约）`}
             selectedClassName="rounded-lg bg-secondary/60 px-3 py-2"
             renderOption={(m) => (
               <SearchSelectOption

@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
  * 正交维度：variant（视觉层级）× danger（语义色）× size（高度档）× iconOnly × shape × fullWidth
  * 交互状态：loading / success / pressed / expanded（后两者透传原生 aria-* 属性）
  * 内容过渡：默认 / 加载 / 成功三槽常驻 DOM 交叉淡入淡出，stableWidth 锁最宽槽宽防布局抖动
- * 点击反馈：active:translate-y-px（由 globals.css 的 .petera-button 统一控制过渡时长）
+ * 交互反馈：hover 手型光标 + 上浮 1px + 柔和投影；active 下压 1px（均由 globals.css 统一控制过渡）
  */
 /** 复合控件（bareContent）只继承交互基底，不注入按钮排版/视觉类，避免破坏整卡原布局 */
 const bareInteractionBase =
@@ -234,6 +234,10 @@ function Button({
     React.isValidElement(render) &&
     ((render.type as unknown) === "a" ||
       ("href" in (render.props as Record<string, unknown>)));
+  // hover 浮起仅用于自带视觉外壳的按钮；复合控件（bareContent）、链接按钮与
+  // 纯文字操作（text + hoverSurface=false）由调用方控制外观，hover 只变色/下划线
+  const hoverElevation =
+    !bareContent && variant !== "link" && !(variant === "text" && !hoverSurface);
 
   return (
     <ButtonPrimitive
@@ -242,6 +246,7 @@ function Button({
       data-busy={loading ? "true" : undefined}
       data-success={success ? "true" : undefined}
       data-press-feedback={pressFeedback ? undefined : "false"}
+      data-hover-elevation={hoverElevation ? "true" : undefined}
       aria-busy={loading || undefined}
       disabled={disabled || loading || success}
       render={render}

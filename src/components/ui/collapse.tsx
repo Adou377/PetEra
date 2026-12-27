@@ -18,13 +18,14 @@ export function Collapse({ open, className, children }: CollapseProps) {
   return (
     <div
       className={cn(
-        "grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
+        "petera-collapse grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
         open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
         className
       )}
+      data-collapse-open={open ? "true" : "false"}
       inert={!open}
     >
-      <div className="min-h-0 overflow-hidden">{children}</div>
+      <div className="petera-collapse-inner min-h-0">{children}</div>
     </div>
   );
 }

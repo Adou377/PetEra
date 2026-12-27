@@ -15,6 +15,7 @@ import {
 import { DatePicker } from "@/components/ui/date-picker";
 import { FormActions } from "@/components/ui/form-actions";
 import { toLocalDateTimeInput } from "@/lib/date";
+import { MEMBER_LOOKUP_HINT } from "@/lib/contract/member-lookup";
 import { centsToYuanInput, formatCents } from "@/lib/format";
 import { toast } from "sonner";
 import {
@@ -238,7 +239,7 @@ function CheckInForm({
             onValueChange={handleMemberChange}
             search={searchBoardingMembers}
             getKey={(m) => m.id}
-            placeholder="搜索会员：姓名 / 宠物名 / 手机号 / 微信号"
+            placeholder={MEMBER_LOOKUP_HINT}
             selectedClassName="rounded-lg bg-secondary/60 px-3 py-2"
             renderOption={(m) => (
               <SearchSelectOption

@@ -60,11 +60,10 @@ async function main() {
       assert.ok(header, "未找到顶栏查档入口");
       assert.eq(header.text.includes("搜索会员 / 宠物"), true, header.text);
       assert.ok(header.text.includes("Ctrl K"), header.text);
-      // 完整字段提示保留在 aria-label（读屏），不再挤占视觉空间
-      assert.ok(header.aria.includes("姓名 · 宠物名 · 手机号 · 微信号"), header.aria);
+      assert.eq(header.aria, "搜索会员 / 宠物", header.aria);
     });
 
-    // 2. Ctrl+K 唤起查档面板；占位符与空态保留字段说明
+    // 2. Ctrl+K 唤起查档面板；占位符与空态只提示「搜索会员 / 宠物」
     // （先清掉最近查档残留，确保命中的是「空态说明」分支而非「最近查档」）
     await session.eval(`localStorage.removeItem("petera.memberLookup.recent")`);
     await session.send("Input.dispatchKeyEvent", {
@@ -79,12 +78,14 @@ async function main() {
       return await session.eval(`!!document.querySelector('[role="combobox"]')`);
     }, 8000);
     const placeholder = await session.eval(`document.querySelector('[role="combobox"]')?.getAttribute('placeholder') ?? ''`);
-    assert.check("查档面板占位符含统一字段顺序", () => {
-      assert.eq(placeholder, "搜索会员 / 宠物：姓名 · 宠物名 · 手机号 · 微信号");
+    assert.check("查档面板占位符只提示搜索会员 / 宠物", () => {
+      assert.eq(placeholder, "搜索会员 / 宠物");
     });
     const panelText = await session.eval(`document.querySelector('[data-slot="dialog-content"]')?.innerText ?? ''`);
-    assert.check("空态说明检索字段并给出下一步", () => {
-      assert.ok(panelText.includes("姓名 · 宠物名 · 手机号 · 微信号"), `panelText=${JSON.stringify(panelText)}`);
+    assert.check("空态只提示搜索会员 / 宠物并给出下一步", () => {
+      assert.ok(panelText.includes("搜索会员 / 宠物"), `panelText=${JSON.stringify(panelText)}`);
+      assert.eq(panelText.includes("手机号"), false, `panelText=${JSON.stringify(panelText)}`);
+      assert.eq(panelText.includes("微信号"), false, `panelText=${JSON.stringify(panelText)}`);
     });
 
     // 3. 造测试会员（走主进程 IPC，与业务创建完全同源）
@@ -266,11 +267,73 @@ async function main() {
       assert.ok(true);
     });
 
-    // 6. 全站提示顺序
+    // 5.6 最近查档 5 位会员全部可见：造满 5 位，测列表不滚动且第 5 行不被裁切
+    const recentIds = [memberId];
+    for (let i = 2; i <= 5; i++) {
+      const phone = `138${String(Math.floor(Math.random() * 90000000) + 10000000)}`;
+      const createdExtra = await session.eval(`(async () => {
+        const r = await window.desktop.api.invoke("member:create", {
+          args: { name: ${JSON.stringify(`实测查档员${i}`)}, phone: ${JSON.stringify(phone)} },
+          token: localStorage.getItem("pm.token"),
+        });
+        return JSON.stringify(r);
+      })()`);
+      recentIds.push(JSON.parse(createdExtra).memberId);
+    }
+    await session.eval(`localStorage.setItem("petera.memberLookup.recent", ${JSON.stringify(JSON.stringify(recentIds))})`);
+    await session.send("Input.dispatchKeyEvent", {
+      type: "keyDown",
+      modifiers: 2,
+      key: "k",
+      code: "KeyK",
+      windowsVirtualKeyCode: 75,
+    });
+    await session.send("Input.dispatchKeyEvent", { type: "keyUp", modifiers: 2, key: "k", code: "KeyK", windowsVirtualKeyCode: 75 });
+    await waitFor(async () => {
+      return await session.eval(`document.querySelectorAll('[id^="member-lookup-option-"]').length === 5`);
+    }, 10000);
+    const measureRecent = () => session.eval(`(async () => {
+      await document.fonts.ready;
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const list = document.querySelector('#member-lookup-listbox');
+      const opts = [...document.querySelectorAll('[id^="member-lookup-option-"]')];
+      const dlg = document.querySelector('[data-slot="dialog-content"]');
+      const lb = list.getBoundingClientRect();
+      const last = opts[opts.length - 1]?.getBoundingClientRect();
+      const db = dlg.getBoundingClientRect();
+      return {
+        count: opts.length,
+        scrollHeight: list.scrollHeight,
+        clientHeight: list.clientHeight,
+        lastBottom: last?.bottom ?? 0,
+        listBottom: lb.bottom,
+        dlgBottom: db.bottom,
+        winH: window.innerHeight,
+      };
+    })()`);
+    const checkRecentGeometry = (g, label) => {
+      assert.eq(g.count, 5, `${label} 行数`);
+      assert.ok(g.scrollHeight <= g.clientHeight + 1, `${label} 列表无需滚动 ${JSON.stringify(g)}`);
+      assert.ok(g.lastBottom <= g.listBottom + 1, `${label} 第 5 行被裁切 ${JSON.stringify(g)}`);
+      assert.ok(g.dlgBottom <= g.winH - 1, `${label} 弹窗超出视口 ${JSON.stringify(g)}`);
+    };
+    const geomDefault = await measureRecent();
+    assert.check("最近查档 5 位会员完整展示（默认窗口）", () => checkRecentGeometry(geomDefault, "默认窗口"));
+    // 模拟最小允许窗口的 700px 视口高度再测一次，确认最小尺寸下也能完整展示
+    await session.send("Emulation.setDeviceMetricsOverride", {
+      width: 1500, height: 700, deviceScaleFactor: 1, mobile: false,
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    const geomMin = await measureRecent();
+    assert.check("最近查档 5 位会员完整展示（700px 最小视口）", () => checkRecentGeometry(geomMin, "最小视口"));
+    await session.send("Emulation.clearDeviceMetricsOverride");
+    await dispatchKey(session, "Escape", "Escape");
+
+    // 6. 全站提示顺序（只提示搜索会员 / 宠物，四字段检索能力不变）
     for (const [route, expected] of [
-      ["/members", "搜索姓名 / 宠物名 / 手机号 / 微信号"],
-      ["/appointments", "搜索会员：姓名 / 宠物名 / 手机号 / 微信号（选填，可散客预约）"],
-      ["/boarding", "搜索会员：姓名 / 宠物名 / 手机号 / 微信号"],
+      ["/members", "搜索会员 / 宠物"],
+      ["/appointments", "搜索会员 / 宠物（选填，可散客预约）"],
+      ["/boarding", "搜索会员 / 宠物"],
     ]) {
       await session.eval(`location.href = '${route}/'`);
       await waitFor(async () => {

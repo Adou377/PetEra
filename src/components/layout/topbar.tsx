@@ -46,11 +46,11 @@ export function Topbar() {
       <Button variant="text" size="md" bareContent pressFeedback={false}
         type="button"
         onClick={() => openLookup()}
-        aria-label={`搜索会员 / 宠物：${MEMBER_LOOKUP_HINT}`}
+        aria-label={MEMBER_LOOKUP_HINT}
         className="flex h-9 flex-1 max-w-xl items-center gap-2 rounded-full bg-secondary/70 px-4 text-left text-body text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
       >
         <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span className="flex-1 truncate">搜索会员 / 宠物</span>
+        <span className="flex-1 truncate">{MEMBER_LOOKUP_HINT}</span>
         <kbd className="shrink-0 rounded-full bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
           {isMac ? "⌘K" : "Ctrl K"}
         </kbd>
@@ -176,6 +176,7 @@ export function Topbar() {
 // 与 ThemeToggle 同为顶栏「单一图标按钮」（text + iconOnly + 32px），
 // 待处理提醒的跳动动画只作用于铃铛图标（reminder-bell-nudge），
 // 不作用于按钮外壳 —— 外壳的 hover 底色与下压反馈必须与明暗切换按钮完全一致。
+// 角标（.reminder-bell-badge）以按钮本体为包含块外扩定位，铃铛跳动时不遮挡图标。
 function ReminderBell() {
   const router = useRouter();
   const [count, setCount] = useState(0);
@@ -210,10 +211,7 @@ function ReminderBell() {
         aria-hidden="true"
       />
       {count > 0 && (
-        <span
-          aria-hidden="true"
-          className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground"
-        >
+        <span aria-hidden="true" className="reminder-bell-badge">
           {count > 99 ? "99+" : count}
         </span>
       )}

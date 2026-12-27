@@ -331,18 +331,20 @@ export function MemberLookupProvider({ children }: { children: ReactNode }) {
         {open && (
         <DialogContent
           showCloseButton={false}
-          bodyClassName="gap-0 p-0"
-          className="top-[12vh] max-h-[72vh] -translate-y-0 overflow-hidden sm:max-w-[600px]"
+          // 高度按内容自然撑开、上限贴近视口：5 条最近查档在最小窗口下也能完整呈现，
+          // 仅当结果超出视口才由列表区滚动（不再用 72vh / 55vh 双重硬上限截掉第 5 行）
+          bodyClassName="gap-0 p-0 max-h-[92dvh] overflow-hidden"
+          className="top-[4vh] max-h-[92dvh] -translate-y-0 overflow-hidden sm:max-w-[600px]"
         >
-          <div onKeyDown={onKeyDown}>
-          <div className="flex items-center gap-2 border-b border-border/60 px-4">
+          <div onKeyDown={onKeyDown} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex shrink-0 items-center gap-2 border-b border-border/60 px-4">
             <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <input
               role="combobox"
               aria-expanded="true"
               aria-controls="member-lookup-listbox"
               aria-activedescendant={items.length > 0 ? `member-lookup-option-${active}` : undefined}
-              aria-label={`搜索会员 / 宠物：${MEMBER_LOOKUP_HINT}`}
+              aria-label={MEMBER_LOOKUP_HINT}
               autoFocus
               type="text"
               value={query}
@@ -353,7 +355,7 @@ export function MemberLookupProvider({ children }: { children: ReactNode }) {
                   setError(false);
                 }
               }}
-              placeholder={`搜索会员 / 宠物：${MEMBER_LOOKUP_HINT}`}
+              placeholder={MEMBER_LOOKUP_HINT}
               className="h-12 w-full bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground"
             />
             {query && (
@@ -375,7 +377,7 @@ export function MemberLookupProvider({ children }: { children: ReactNode }) {
             id="member-lookup-listbox"
             role="listbox"
             aria-label="会员与宠物查档结果"
-            className="max-h-[55vh] overflow-y-auto p-2"
+            className="min-h-0 flex-1 overflow-y-auto p-2"
           >
             {!trimmed ? (
               <>
@@ -392,7 +394,7 @@ export function MemberLookupProvider({ children }: { children: ReactNode }) {
                   </div>
                 ) : recent.length === 0 ? (
                   <div className="px-3 py-8 text-center text-caption text-muted-foreground">
-                    可按「{MEMBER_LOOKUP_HINT}」检索，选中后直接发起业务动作
+                    {MEMBER_LOOKUP_HINT}，选中后直接发起业务动作
                     <br />
                     <span className="text-muted-foreground/70">
                       最近查档的会员会显示在这里，方便快速再次开单
@@ -447,7 +449,7 @@ export function MemberLookupProvider({ children }: { children: ReactNode }) {
                 未找到匹配的会员或宠物
                 <br />
                 <span className="text-muted-foreground/70">
-                  可按「{MEMBER_LOOKUP_HINT}」重试，或在会员中心新建档案
+                  请检查输入，或在会员中心新建档案
                 </span>
                 <div className="mt-2">
                   <Button variant="link" size="sm"
@@ -493,7 +495,7 @@ export function MemberLookupProvider({ children }: { children: ReactNode }) {
           </div>
 
           {items.length > 0 && (
-            <div className="flex items-center gap-4 border-t border-border/60 px-4 py-2 text-[11px] text-muted-foreground">
+            <div className="flex shrink-0 items-center gap-4 border-t border-border/60 px-4 py-2 text-[11px] text-muted-foreground">
               <span>↑↓ 选会员</span>
               <span>Tab 切动作</span>
               <span>↵ 执行</span>

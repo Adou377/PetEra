@@ -41,6 +41,25 @@ async function main() {
   const { session, child } = await launchAndLogin(PORT);
   await session.send("Page.bringToFront");
   const assert = createAssert();
+  // Electron 原生鼠标事件偶发被窗口焦点吞掉，hover 样式用 CDP 强制伪类做确定性校验
+  const forceHover = async (selector) => {
+    await session.send("DOM.enable");
+    await session.send("CSS.enable");
+    const doc = await session.send("DOM.getDocument", { depth: -1 });
+    const { nodeId } = await session.send("DOM.querySelector", {
+      nodeId: doc.root.nodeId,
+      selector,
+    });
+    await session.send("CSS.forcePseudoState", {
+      nodeId,
+      forcedPseudoClasses: ["hover"],
+    });
+    await sleep(350);
+    return nodeId;
+  };
+  const releaseHover = async (nodeId) => {
+    await session.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
+  };
   try {
     // 进入收银台（含结算主按钮与全类型按钮）
     await session.eval(`(() => { location.href = '/pos'; return true; })()`);
@@ -133,6 +152,8 @@ async function main() {
       await sleep(200);
     }
     await session.send(CDP, { type: "mouseReleased", x: pos.x, y: pos.y, button: "left", clickCount: 1 });
+    // 先移开鼠标再量「非 hover 静止态」：否则读到的是 hover 上浮 -1px
+    await session.send(CDP, { type: "mouseMoved", x: 2, y: 2 });
     await sleep(250);
     const idleState = await session.eval(`getComputedStyle(document.querySelector('[data-probe="1"]')).transform`);
 
@@ -145,6 +166,31 @@ async function main() {
     });
     assert.check("松开后位移复位", () => {
       assert.ok(idleState === "none" || idleState.includes("0, 0)") || idleState === "matrix(1, 0, 0, 1, 0, 0)", `idle transform=${idleState}`);
+    });
+
+    // hover 可点击反馈：手型光标 + 上浮 1px + 柔和投影（与 idle 态严格区分）
+    await session.send(CDP, { type: "mouseMoved", x: 2, y: 2 });
+    await sleep(200);
+    const hoverNode = await forceHover('[data-probe="1"]');
+    const hoverState = await session.eval(`(() => {
+      const b = document.querySelector('[data-probe="1"]');
+      const cs = getComputedStyle(b);
+      return { hover: true, cursor: cs.cursor, transform: cs.transform, shadow: cs.boxShadow, elevation: b.getAttribute('data-hover-elevation') };
+    })()`);
+    await releaseHover(hoverNode);
+    await sleep(280);
+    const awayState = await session.eval(`(() => {
+      const cs = getComputedStyle(document.querySelector('[data-probe="1"]'));
+      return { transform: cs.transform, shadow: cs.boxShadow };
+    })()`);
+    console.log("  · hover 态:", JSON.stringify(hoverState), "移开态:", JSON.stringify(awayState));
+    assert.check("按钮 hover 有明确可点击反馈（手型光标 + 上浮 1px + 投影，移开复位）", () => {
+      assert.eq(hoverState.elevation, "true", "data-hover-elevation");
+      assert.eq(hoverState.cursor, "pointer", "cursor");
+      assert.ok(hoverState.transform.includes("1, 0, 0, 1, 0, -1"), `hover transform=${hoverState.transform}`);
+      assert.ok(hoverState.shadow !== "none", "hover 投影");
+      assert.ok(awayState.shadow === "none", `移开后投影应复位，实际=${awayState.shadow}`);
+      assert.ok(awayState.transform === "none" || awayState.transform.includes("0, 0)") || awayState.transform === "matrix(1, 0, 0, 1, 0, 0)", `移开后位移应复位，实际=${awayState.transform}`);
     });
 
     // 禁用态不产生下压
@@ -226,6 +272,8 @@ async function main() {
     assert.check("prefers-reduced-motion 下不下压", () => {
       assert.ok(rmTransform === "none" || !rmTransform.includes("0, 1)"), `reduced transform=${rmTransform}`);
     });
+    // 后续 hover 专项要测上浮位移，恢复默认动效偏好
+    await session.send("Emulation.setEmulatedMedia", { features: [] });
 
     // ---------- 走查反馈专项回归 ----------
     // 1) 支出管理「记录支出」与收银台「结算收银」尺寸一致
@@ -245,7 +293,7 @@ async function main() {
       assert.eq(expenseH, 40, "高度");
     });
 
-    // 2) 新建会员弹窗「取消」按钮 hover 无灰底、无阴影
+    // 2) 新建会员弹窗「取消」按钮为可见实底，hover 有浮起反馈
     await session.eval(`(() => {
       const b = [...document.querySelectorAll('.petera-button')].find(x => x.innerText.trim() === '新建会员');
       if (b) b.click();
@@ -264,20 +312,26 @@ async function main() {
     const cancelPos = await cancelProbe();
     let cancelHover = null;
     if (cancelPos) {
-      await session.send(CDP, { type: "mouseMoved", x: cancelPos.x, y: cancelPos.y });
-      await sleep(250);
-      cancelHover = await session.eval(`(() => {
+      await session.eval(`(() => {
         const b = [...document.querySelectorAll('.petera-button')].find(x => x.innerText.trim() === '取消' && x.getBoundingClientRect().width > 0);
-        const cs = getComputedStyle(b);
-        return { bg: cs.backgroundColor, shadow: cs.boxShadow };
+        if (b) b.setAttribute('data-hover-probe', 'cancel');
+        return true;
       })()`);
-      await session.send(CDP, { type: "mouseMoved", x: 0, y: 0 });
+      const nodeId = await forceHover('[data-hover-probe="cancel"]');
+      cancelHover = await session.eval(`(() => {
+        const b = document.querySelector('[data-hover-probe="cancel"]');
+        const cs = getComputedStyle(b);
+        return { bg: cs.backgroundColor, shadow: cs.boxShadow, transform: cs.transform, cursor: cs.cursor };
+      })()`);
+      await releaseHover(nodeId);
       console.log("  · 取消按钮 hover:", JSON.stringify(cancelHover));
     }
-    assert.check("新建会员弹窗取消按钮为可见实底（secondary）且无阴影", () => {
+    assert.check("新建会员弹窗取消按钮为可见实底（secondary）且 hover 上浮投影", () => {
       assert.ok(cancelHover, "取消按钮");
       assert.ok(!/rgba\(0, 0, 0, 0\)|transparent/.test(cancelHover.bg), `取消按钮应有可见底色，实际=${cancelHover.bg}`);
-      assert.eq(cancelHover.shadow, "none", "boxShadow");
+      assert.ok(cancelHover.shadow !== "none", `hover 应有投影，实际=${cancelHover.shadow}`);
+      assert.ok(cancelHover.transform.includes("1, 0, 0, 1, 0, -1"), `hover transform=${cancelHover.transform}`);
+      assert.eq(cancelHover.cursor, "pointer", "cursor");
     });
 
     // 3) 支付方式「清空 / 全额」hover 无灰底块（纯文本操作）
@@ -291,22 +345,31 @@ async function main() {
     })()`);
     let clearHover = null;
     if (clearPos) {
-      await session.send(CDP, { type: "mouseMoved", x: clearPos.x, y: clearPos.y });
-      await sleep(250);
-      clearHover = await session.eval(`(() => {
+      await session.eval(`(() => {
         const b = [...document.querySelectorAll('.petera-button')].find(x => x.innerText.trim() === '清空');
-        const cs = getComputedStyle(b);
-        return { bg: cs.backgroundColor, shadow: cs.boxShadow, color: cs.color };
+        if (b) b.setAttribute('data-hover-probe', 'clear');
+        return true;
       })()`);
+      const nodeId = await forceHover('[data-hover-probe="clear"]');
+      clearHover = await session.eval(`(() => {
+        const b = document.querySelector('[data-hover-probe="clear"]');
+        const cs = getComputedStyle(b);
+        return { bg: cs.backgroundColor, shadow: cs.boxShadow, color: cs.color, transform: cs.transform };
+      })()`);
+      await releaseHover(nodeId);
       console.log("  · 清空按钮 hover:", JSON.stringify(clearHover));
     }
-    assert.check("支付方式「清空」hover 无灰底块（纯文本操作）", () => {
+    assert.check("支付方式「清空」hover 无灰底块、无浮起（纯文本操作）", () => {
       assert.ok(clearHover, "清空按钮");
       assert.ok(/rgba\(0, 0, 0, 0\)|transparent/.test(clearHover.bg), `hover bg=${clearHover.bg}`);
       assert.eq(clearHover.shadow, "none", "boxShadow");
+      assert.ok(clearHover.transform === "none" || clearHover.transform.includes("0, 0)") || clearHover.transform === "matrix(1, 0, 0, 1, 0, 0)", `纯文字 hover 不应位移，实际=${clearHover.transform}`);
     });
 
     // ---------- 顶栏单一图标按钮一致性（提醒中心 vs 明暗切换） ----------
+    // 先把鼠标移出，避免上一项 hover 残留落在顶栏按钮上造成底色误判
+    await session.send(CDP, { type: "mouseMoved", x: 2, y: 2 });
+    await sleep(250);
     const topIcons = await session.eval(`(() => {
       const pick = (sel) => [...document.querySelectorAll('.petera-button')].find(b => b.querySelector(sel));
       const theme = pick('.lucide-moon, .lucide-sun');
@@ -373,34 +436,142 @@ async function main() {
       assert.eq(lineInfo.inc.kind, "outline", "增加应为 outline");
     });
 
-    // ---------- 提醒中心角标：以按钮本体为包含块（不得缩到图标内遮挡按钮） ----------
+    // ---------- 提醒中心角标：贴近铃铛右上角，跳动峰值不盖笔画 ----------
     const badgeGeo = await session.eval(`(() => {
       const bell = [...document.querySelectorAll('.petera-button')].find(b => b.querySelector('.lucide-bell'));
       if (!bell) return null;
       const slot = bell.querySelector('.petera-button-slot[data-active="true"]');
+      const icon = bell.querySelector('.lucide-bell');
       const s = document.createElement('span');
-      s.id = 'probe-badge';
-      s.className = 'absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground';
+      s.className = 'reminder-bell-badge';
       s.textContent = '3';
       slot.appendChild(s);
       const br = bell.getBoundingClientRect();
       const sr = s.getBoundingClientRect();
+      const paths = [...icon.querySelectorAll('path')];
+      // 只量铃铛实际笔画的包围盒（SVG 矩形含空白角，不能代表遮挡）
+      const strokeOverlapX = () => {
+        const rs = paths.map(p => p.getBoundingClientRect());
+        const left = Math.min(...rs.map(r => r.left));
+        const right = Math.max(...rs.map(r => r.right));
+        return Math.max(0, Math.min(right, sr.right) - Math.max(left, sr.left));
+      };
+      icon.classList.add('reminder-bell-nudge');
+      icon.style.animationDelay = '-2.8s'; // 5s * 56%：translateY(-5px) rotate(-10deg) 峰值
+      icon.style.animationPlayState = 'paused';
+      const peakOverlapX = strokeOverlapX();
+      icon.classList.remove('reminder-bell-nudge');
+      icon.style.animationDelay = '';
+      icon.style.animationPlayState = '';
+      const restOverlapX = strokeOverlapX();
+      const cs = getComputedStyle(s);
       const res = {
-        bellLeft: Math.round(br.left), bellTop: Math.round(br.top), bellW: Math.round(br.width),
+        bellW: Math.round(br.width),
         badgeLeftRel: Math.round(sr.left - br.left), badgeTopRel: Math.round(sr.top - br.top),
-        badgeRightOver: Math.round(sr.right - br.right), badgeW: Math.round(sr.width),
+        badgeRightOver: Math.round(sr.right - br.right), badgeW: Math.round(sr.width), badgeH: Math.round(sr.height),
+        restOverlapX: Math.round(restOverlapX * 10) / 10,
+        peakOverlapX: Math.round(peakOverlapX * 10) / 10,
+        ring: cs.boxShadow,
         slotTransform: getComputedStyle(slot).transform,
       };
       s.remove();
       return res;
     })()`);
     console.log("  · 提醒角标几何:", JSON.stringify(badgeGeo));
-    assert.check("提醒角标相对按钮右上角定位（不缩进图标内遮挡按钮）", () => {
+    assert.check("提醒角标贴近铃铛右上角 + 表面色描边环，跳动不遮挡笔画", () => {
       assert.ok(badgeGeo, "铃铛按钮存在");
       assert.eq(badgeGeo.slotTransform, "none", "激活槽不得有 transform（否则成为包含块）");
-      assert.ok(badgeGeo.badgeLeftRel >= Math.round(badgeGeo.bellW / 2), `角标 left=${badgeGeo.badgeLeftRel} 应位于按钮右半区`);
-      assert.ok(badgeGeo.badgeRightOver >= 0, `角标应贴/溢出按钮右沿，实际=${badgeGeo.badgeRightOver}`);
-      assert.ok(badgeGeo.badgeTopRel <= 0, `角标应贴按钮上沿（top=${badgeGeo.badgeTopRel}）`);
+      assert.eq(badgeGeo.badgeH, 14, "角标高度");
+      assert.ok(badgeGeo.badgeW <= 14, `单位数角标宽度应 ≤14，实际=${badgeGeo.badgeW}`);
+      assert.eq(badgeGeo.badgeLeftRel, badgeGeo.bellW - 10, "角标 left（视觉外扩 4px + 宽 14px）");
+      assert.eq(badgeGeo.badgeRightOver, 4, "角标右溢出");
+      assert.eq(badgeGeo.badgeTopRel, -4, "角标上溢出");
+      assert.eq(badgeGeo.restOverlapX, 0, "静止态角标与铃铛笔画横向重叠");
+      assert.ok(badgeGeo.peakOverlapX <= 1, `跳动峰值笔画包围盒横向重叠应 ≤1px，实际=${badgeGeo.peakOverlapX}`);
+      assert.ok(/2px/.test(badgeGeo.ring), `角标应有 2px 表面色描边环，实际=${badgeGeo.ring}`);
+    });
+
+    // ---------- Collapse 内按钮（收银台「完成分配」）：展开后放开裁剪，hover 投影不被切硬边 ----------
+    await session.eval(`(() => {
+      const b = [...document.querySelectorAll('.petera-button')].find(x => x.innerText.includes('支付方式'));
+      if (b && b.getAttribute('aria-expanded') !== 'true') b.click();
+      return true;
+    })()`);
+    await sleep(450);
+    const assignInfo = await session.eval(`(() => {
+      const b = [...document.querySelectorAll('.petera-button')].find(x => x.innerText.trim() === '完成分配');
+      if (!b) return null;
+      b.setAttribute('data-hover-probe', 'assign');
+      const inner = b.closest('.petera-collapse-inner');
+      return {
+        elevation: b.getAttribute('data-hover-elevation'),
+        collapseOverflow: inner ? getComputedStyle(inner).overflow : null,
+      };
+    })()`);
+    let assignHover = null;
+    if (assignInfo) {
+      const nodeId = await forceHover('[data-hover-probe="assign"]');
+      assignHover = await session.eval(`(() => {
+        const cs = getComputedStyle(document.querySelector('[data-hover-probe="assign"]'));
+        return { shadow: cs.boxShadow, transform: cs.transform, cursor: cs.cursor };
+      })()`);
+      await releaseHover(nodeId);
+    }
+    console.log("  · 完成分配按钮:", JSON.stringify(assignInfo), "hover:", JSON.stringify(assignHover));
+    assert.check("Collapse 展开后放开裁剪，内部「完成分配」按钮 hover 投影完整", () => {
+      assert.ok(assignInfo, "完成分配按钮存在");
+      assert.eq(assignInfo.elevation, "true", "启用 hover 浮起");
+      assert.eq(assignInfo.collapseOverflow, "visible", "Collapse 展开后 overflow");
+      assert.ok(assignHover.shadow !== "none", `hover 投影=${assignHover.shadow}`);
+      assert.ok(assignHover.transform.includes("1, 0, 0, 1, 0, -1"), `hover transform=${assignHover.transform}`);
+    });
+
+    // ---------- 预约卡片「签到」实心成功色按钮：hover 不翻字色，明暗双主题对比度达标 ----------
+    const SIGNIN_CLASSES = "petera-button inline-flex items-center justify-center rounded bg-success px-1 py-px h-auto font-medium text-[9px] text-success-foreground hover:bg-[color-mix(in_oklch,var(--success)_86%,black)] hover:text-success-foreground dark:hover:bg-[color-mix(in_oklch,var(--success)_92%,white)]";
+    await session.eval(`(() => { location.href = '/appointments'; return true; })()`);
+    await sleep(2000);
+    const signinResults = [];
+    for (const mode of ["light", "dark"]) {
+      await switchTheme(session, mode, "/appointments");
+      await sleep(400);
+      await session.eval(`(() => {
+        let b = [...document.querySelectorAll('.petera-button')].find(x => x.innerText.trim() === '签到');
+        if (!b) {
+          // DB 无待确认预约时注入等价最终类集合（与 appointments-page.tsx 保持一致）
+          b = document.createElement('span');
+          b.className = ${JSON.stringify(SIGNIN_CLASSES)};
+          b.textContent = '签到';
+          b.style.cssText = 'position:fixed;left:20px;top:200px;z-index:99999';
+          document.body.appendChild(b);
+        }
+        b.setAttribute('data-signin-probe', '1');
+        return true;
+      })()`);
+      const doc = await session.send("DOM.getDocument", { depth: -1 });
+      const { nodeId } = await session.send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: '[data-signin-probe="1"]' });
+      const readSignin = () => session.eval(`(() => {
+        ${AUDIT_HELPERS}
+        ${OKLCH_PARSE}
+        const b = document.querySelector('[data-signin-probe="1"]');
+        const cs = getComputedStyle(b);
+        const fg = parseColor(cs.color), bg = effectiveBg(b);
+        return { fg: cs.color, ratio: Math.round(ratio(over(fg, bg), bg) * 100) / 100 };
+      })()`);
+      const rest = await readSignin();
+      await session.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["hover"] });
+      await sleep(350);
+      const hover = await readSignin();
+      await session.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
+      signinResults.push({ mode, rest, hover });
+    }
+    console.log("  · 签到按钮对比度:", JSON.stringify(signinResults));
+    assert.check("签到按钮 hover 字色不翻转，明暗双主题静止/hover 对比度均 ≥4.5:1", () => {
+      assert.eq(signinResults.length, 2, "双主题结果");
+      for (const r of signinResults) {
+        assert.eq(r.hover.fg, r.rest.fg, `${r.mode} hover 字色应保持稳定`);
+        assert.ok(r.rest.ratio >= 4.5, `${r.mode} 静止对比度=${r.rest.ratio}`);
+        assert.ok(r.hover.ratio >= 4.5, `${r.mode} hover 对比度=${r.hover.ratio}`);
+      }
     });
 
     console.log(`\n按钮专项实测：${assert.state.passed} 通过，${assert.state.failures.length} 失败`);

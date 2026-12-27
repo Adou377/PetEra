@@ -458,9 +458,9 @@ function AppointmentCard({
           {meta.label}
         </Badge>
         {canCheckIn && (
-          <Button variant="text" size="sm"
+          <Button variant="text" size="sm" hoverSurface={false}
             onClick={handleCheckIn}
-            className="rounded bg-success px-1 py-px text-[9px] font-medium text-white hover:bg-success/90 h-auto"
+            className="rounded bg-success px-1 py-px text-[9px] font-medium text-success-foreground hover:bg-[color-mix(in_oklch,var(--success)_86%,black)] hover:text-success-foreground dark:hover:bg-[color-mix(in_oklch,var(--success)_92%,white)] h-auto"
           >
             签到
           </Button>

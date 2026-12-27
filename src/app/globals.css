@@ -78,6 +78,7 @@
   --color-primary-hover: var(--primary-hover);
   --color-primary-ink: var(--primary-ink);
   --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
   --color-info: var(--info);
 
@@ -135,6 +136,7 @@
   --destructive: #C0392B; /* 暖红，退款/报损/删除 */
   --destructive-foreground: #ffffff;
   --success: #2F7A50; /* 到账/核销/空闲 */
+  --success-foreground: #ffffff; /* 实心成功色底上的文字（白字 5.22:1） */
   --warning: #9A6100; /* 预警/即将过期 */
   --info: #3E5F96; /* 暖蓝，信息/链接 */
   --border: rgba(58, 52, 46, 0.16); /* 暖色分隔线 */
@@ -161,6 +163,7 @@
   --status-danger-surface: #FDECE8;
   --status-warning-surface: #FBF3E0;
   --shadow-card-hover: 0 2px 6px rgba(58, 52, 46, .06), 0 12px 32px rgba(58, 52, 46, .10);
+  --shadow-button-hover: 0 2px 6px rgba(58, 52, 46, .12), 0 6px 16px rgba(58, 52, 46, .08);
   --level-normal-mark: #BDB4AA;
   /* 次级正文：比 muted-foreground 更深，用于卡片数据带的从属数值 */
   --foreground-soft: #5A544E;
@@ -214,6 +217,7 @@
   --destructive: #F27A6A;
   --destructive-foreground: #2A130D;
   --success: #6CC79A;
+  --success-foreground: #14261B; /* 深色成功色为浅绿，文字用深绿黑（约 7.5:1） */
   --warning: #F2BC6B;
   --info: #8FB0DE;
   --border: rgba(245, 239, 233, 0.14);
@@ -241,6 +245,7 @@
   --status-danger-surface: #3A241C;
   --status-warning-surface: #3A2E1C;
   --shadow-card-hover: 0 2px 6px rgba(0, 0, 0, .45), 0 14px 32px rgba(0, 0, 0, .38);
+  --shadow-button-hover: 0 2px 6px rgba(0, 0, 0, .38), 0 6px 16px rgba(0, 0, 0, .28);
   --level-normal-mark: #6B6157;
   /* 次级正文：深色下比 muted-foreground 更亮 */
   --foreground-soft: #CFC4B7;
@@ -437,16 +442,72 @@
   animation: reminder-bell-nudge 5s ease-in-out infinite;
 }
 
+/* 提醒角标：以 32px 按钮本体的 padding box 为包含块（按钮有 0.8px 边框，激活内容槽 transform:none），
+ * 14px + 外扩 5px + 2px 表面色描边环，贴近 16px 铃铛右上角又不盖住跳动峰值的笔画。 */
+.reminder-bell-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  border: 0;
+  box-sizing: border-box;
+  display: flex;
+  min-width: 14px;
+  height: 14px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3px;
+  border-radius: 9999px;
+  background-color: var(--destructive);
+  color: var(--destructive-foreground);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--card);
+  animation: reminder-badge-in 180ms ease-out;
+}
+@keyframes reminder-badge-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ============ Collapse 展开后放开裁剪 ============
+ * 高度过渡期间保持 overflow:hidden（避免 0fr↔1fr 动画中内容溢出）；
+ * 展开完成后延迟 200ms 切为 visible，让内部按钮 hover 投影、浮层不被切出硬边。
+ * 收起时立即恢复 hidden。 */
+.petera-collapse-inner {
+  overflow: hidden;
+}
+.petera-collapse[data-collapse-open="true"] .petera-collapse-inner {
+  overflow: visible;
+  /* steps(1,end) 让离散翻转发生在 200ms 展开动画结束时（默认 50% 会提前溢出） */
+  transition: overflow 200ms steps(1, end) allow-discrete;
+}
+@media (prefers-reduced-motion: reduce) {
+  .petera-collapse[data-collapse-open="true"] .petera-collapse-inner {
+    transition: none;
+  }
+}
+
 /* ============ 按钮交互与内容过渡（全站唯一实现，见 src/components/ui/button.tsx） ============
  * 标准属性 180ms，transform 按下 120ms / 回弹 180ms；一条 transition-all 不混用时长。
- * 点击反馈统一为下压 1px（不叠加缩放）；aria-haspopup 按钮例外，避免弹层瞬间错位。
- * 常量写在顶层 CSS（不依赖 Tailwind 类扫描），保证编译产物必然包含。 */
+ * hover 提供「可点击」反馈：手型光标 + 上浮 1px + 柔和投影（bareContent / link /
+ * text+hoverSurface=false 不带浮起；aria-haspopup 仅投影不位移，避免弹层错位）。
+ * 点击反馈统一为下压 1px（不叠加缩放）；常量写在顶层 CSS（不依赖 Tailwind 类扫描）。 */
+.petera-button:not([disabled]):not([data-disabled]):not([aria-disabled="true"]) {
+  cursor: pointer;
+}
 .petera-button {
   transition-property:
     background-color, color, border-color, box-shadow, width, height, padding,
     border-radius, font-size, opacity, transform, translate, scale;
   transition-duration: 180ms;
   transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+.petera-button[data-hover-elevation="true"]:hover:not([disabled]):not([data-disabled]):not([aria-disabled="true"]):not([data-busy="true"]):not([data-success="true"]) {
+  box-shadow: var(--shadow-button-hover);
+}
+.petera-button[data-hover-elevation="true"]:hover:not([disabled]):not([data-disabled]):not([aria-disabled="true"]):not([data-busy="true"]):not([data-success="true"]):not([aria-haspopup]):not(:active) {
+  transform: translateY(-1px);
 }
 .petera-button:active:not([disabled]):not([data-disabled]):not([aria-disabled="true"]):not([aria-haspopup]):not([data-press-feedback="false"]) {
   transform: translateY(1px);
@@ -518,7 +579,8 @@
   animation: petera-button-content-in 150ms ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
-  .petera-button:active {
+  .petera-button:active,
+  .petera-button[data-hover-elevation="true"]:hover {
     transform: none !important;
   }
   .petera-button-slot {

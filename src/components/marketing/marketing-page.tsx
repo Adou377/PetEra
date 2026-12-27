@@ -25,7 +25,7 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatYuan } from "@/lib/format";
-import { searchMemberDirectory } from "@/lib/member-lookup";
+import { MEMBER_LOOKUP_HINT, searchMemberDirectory } from "@/lib/member-lookup";
 import {
   listCouponTemplates,
   createCouponTemplate,
@@ -689,7 +689,7 @@ function MemberPicker({
 
   return (
     <div className="space-y-2">
-      <Input value={query} onChange={(e) => onQuery(e.target.value)} placeholder="搜索会员：姓名 / 宠物名 / 手机号 / 微信号" />
+      <Input value={query} onChange={(e) => onQuery(e.target.value)} placeholder={MEMBER_LOOKUP_HINT} />
       <div className="max-h-40 space-y-1 overflow-y-auto">
         {results.map((m) => (
           <Button variant="text" size="md" bareContent
