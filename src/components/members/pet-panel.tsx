@@ -170,11 +170,11 @@ function RecordForm({
       </div>
       {error && <p className="text-caption text-destructive">{error}</p>}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+        <Button type="button" variant="secondary" size="md" onClick={onCancel}>
           <X className="h-4 w-4" />
           取消
         </Button>
-        <Button type="submit" size="sm" disabled={saving}>
+        <Button type="submit" size="md" disabled={saving}>
           <Check className="h-4 w-4" />
           {saving ? "保存中…" : initial?.id ? "保存修改" : "添加"}
         </Button>
@@ -220,10 +220,10 @@ function HealthTimeline({
             {r.notes && <div className="text-caption text-muted-foreground">备注：{r.notes}</div>}
           </div>
           <div className="flex items-center gap-1">
-            <button
+            <Button variant="outline" size="sm" iconOnly
               type="button"
               title="编辑"
-              className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              aria-label="编辑档案"
               onClick={() =>
                 onEdit({
                   id: r.id,
@@ -236,15 +236,16 @@ function HealthTimeline({
               }
             >
               <Pencil className="h-3.5 w-3.5" />
-            </button>
-            <button
+            </Button>
+            <Button variant="outline" size="sm" iconOnly
+              danger
               type="button"
               title="删除"
-              className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+              aria-label="删除档案"
               onClick={() => onDelete(r)}
             >
               <Trash2 className="h-3.5 w-3.5" />
-            </button>
+            </Button>
           </div>
         </div>
       ))}
@@ -305,9 +306,9 @@ function HealthSection({
         <span className="text-label text-muted-foreground">
           {isVaccine ? "疫苗记录" : "驱虫记录"}
         </span>
-        <button
+        <Button variant="link" size="sm"
           type="button"
-          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-caption text-primary-ink hover:bg-primary/10"
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-caption text-primary-ink hover:bg-primary/10 h-auto"
           onClick={() => {
             setEditing(null);
             setShowForm((v) => !v);
@@ -315,7 +316,7 @@ function HealthSection({
         >
           {showForm && !editing ? <X className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
           {showForm && !editing ? "取消" : "添加"}
-        </button>
+        </Button>
       </div>
 
       {showForm && !editing ? (
@@ -373,7 +374,7 @@ export function PetPanel({ member }: { member: MemberDetail }) {
       {/* 已有宠物时表单入口常驻（空态时由下方虚线卡片承担），支持连续添加多只 */}
       {member.pets.length > 0 && !showForm && (
         <div className="flex justify-end">
-          <Button variant="outline" size="sm" onClick={() => setShowForm(true)}>
+          <Button variant="outline" size="md" onClick={() => setShowForm(true)}>
             <Plus className="h-4 w-4" />
             添加宠物
           </Button>
@@ -386,7 +387,7 @@ export function PetPanel({ member }: { member: MemberDetail }) {
           <p className="text-body text-muted-foreground">还没有绑定宠物</p>
           <Button
             className="mt-3"
-            size="sm"
+            size="md"
             onClick={() => setShowForm(true)}
           >
             <Plus className="h-4 w-4" />

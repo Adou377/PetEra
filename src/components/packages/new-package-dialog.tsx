@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { Plus, X, Scissors, Boxes } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
@@ -201,22 +202,22 @@ function PackageForm({
             {items.map((item) => (
               <div key={item.clientId} className="flex items-center gap-2 rounded-lg bg-secondary/50 p-2">
                 <div className="flex shrink-0 overflow-hidden rounded-md border border-border/60">
-                  <button
+                  <Button variant="text" size="sm" bareContent
                     type="button"
                     onClick={() => updateItemKind(item.clientId, "SERVICE")}
-                    className={item.kind === "SERVICE" ? "flex items-center gap-1 bg-primary px-2 py-1 text-[11px] font-medium text-primary-foreground" : "flex items-center gap-1 bg-card px-2 py-1 text-[11px] text-muted-foreground"}
+                    className={cn(item.kind === "SERVICE" ? "flex items-center gap-1 bg-primary px-2 py-1 text-[11px] font-medium text-primary-foreground" : "flex items-center gap-1 bg-card px-2 py-1 text-[11px] text-muted-foreground", "h-auto")}
                   >
                     <Scissors className="h-3 w-3" />
                     服务
-                  </button>
-                  <button
+                  </Button>
+                  <Button variant="text" size="sm" bareContent
                     type="button"
                     onClick={() => updateItemKind(item.clientId, "PRODUCT")}
-                    className={item.kind === "PRODUCT" ? "flex items-center gap-1 bg-primary px-2 py-1 text-[11px] font-medium text-primary-foreground" : "flex items-center gap-1 bg-card px-2 py-1 text-[11px] text-muted-foreground"}
+                    className={cn(item.kind === "PRODUCT" ? "flex items-center gap-1 bg-primary px-2 py-1 text-[11px] font-medium text-primary-foreground" : "flex items-center gap-1 bg-card px-2 py-1 text-[11px] text-muted-foreground", "h-auto")}
                   >
                     <Boxes className="h-3 w-3" />
                     商品
-                  </button>
+                  </Button>
                 </div>
 
                 <SelectField
@@ -255,10 +256,12 @@ function PackageForm({
 
                 {kind === "COMBO" && items.length > 1 && (
                   <Button
-                    variant="ghost"
-                    size="icon-xs"
+                    variant="outline"
+                    size="md" iconOnly
+                    danger
+                    title="移除该条目"
+                    aria-label="移除该条目"
                     onClick={() => setItems((prev) => prev.filter((it) => it.clientId !== item.clientId))}
-                    className="text-destructive"
                   >
                     <X className="h-3.5 w-3.5" />
                   </Button>
@@ -270,7 +273,7 @@ function PackageForm({
           {kind === "COMBO" && (
             <Button
               variant="outline"
-              size="sm"
+              size="md"
               className="w-full"
               onClick={() => setItems((prev) => [...prev, { clientId: nextItemId(), kind: "SERVICE", refId: "", quantity: 1 }])}
             >
@@ -304,7 +307,7 @@ function TypeCard({
   onClick: () => void;
 }) {
   return (
-    <button
+    <Button variant="text" size="md" bareContent pressFeedback={false}
       type="button"
       onClick={onClick}
       className={
@@ -315,6 +318,6 @@ function TypeCard({
     >
       <div className="text-body font-semibold">{title}</div>
       <div className="text-caption text-muted-foreground">{desc}</div>
-    </button>
+    </Button>
   );
 }

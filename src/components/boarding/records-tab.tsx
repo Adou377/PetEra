@@ -189,7 +189,7 @@ export function RecordsTab({
                 </Td>
                 <Td className="text-right">
                   {b.status === "CHECKED_IN" ? (
-                    <Button size="sm" variant="outline" onClick={() => setCheckOut(b)}>
+                    <Button size="md" variant="outline" onClick={() => setCheckOut(b)}>
                       <LogOut className="h-3.5 w-3.5" />
                       离店登记
                     </Button>

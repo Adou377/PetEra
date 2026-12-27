@@ -253,7 +253,7 @@ export function ReceiptDialog({
             </Button>
           )}
           <div className="flex gap-2">
-            <Button variant="outline" className="flex-1" onClick={() => handleOpenChange(false)}>
+            <Button variant="secondary" className="flex-1" onClick={() => handleOpenChange(false)}>
               <X className="h-3.5 w-3.5" />
               关闭
             </Button>

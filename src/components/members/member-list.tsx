@@ -228,7 +228,7 @@ export function MemberList({
                 title="还没有会员档案"
                 hint="点击顶部栏「新建会员」录入第一位会员，之后可在这里查看等级、宠物与余额。"
                 action={
-                  <Button size="sm" onClick={() => setNewMemberOpen(true)}>
+                  <Button size="md" onClick={() => setNewMemberOpen(true)}>
                     新建会员
                   </Button>
                 }
@@ -243,7 +243,7 @@ export function MemberList({
                 action={
                   <Button
                     variant="outline"
-                    size="sm"
+                    size="md"
                     onClick={() => {
                       setQuery("");
                       setLevelFilter("ALL");

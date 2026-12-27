@@ -1,7 +1,7 @@
 "use client";
 
 // P1-B：盘点管理面板——盘点单列表 + 详情（差异编辑 / CSV 导入 / 确认 / 取消）
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { ClipboardList, Plus, FileUp, CheckCircle2, XCircle, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -53,6 +53,8 @@ export function StocktakePanel({
   // 取消盘点单的二次确认
   const [cancelOpen, setCancelOpen] = useState(false);
   const [, startTransition] = useTransition();
+  // 「导入 CSV」走 Button 触发隐藏文件选择器（不再用 label 伪装按钮）
+  const csvInputRef = useRef<HTMLInputElement>(null);
 
   const loadList = useCallback(() => {
     startTransition(async () => {
@@ -187,7 +189,7 @@ export function StocktakePanel({
           </SheetHeader>
           <div className="flex min-h-0 flex-1 flex-col gap-3 p-6">
             <div className="flex shrink-0 justify-end">
-              <Button size="sm" onClick={() => setCreateOpen(true)}>
+              <Button size="md" onClick={() => setCreateOpen(true)}>
                 <Plus className="h-3.5 w-3.5" />
                 新建盘点单
               </Button>
@@ -241,7 +243,7 @@ export function StocktakePanel({
                           })}
                         </div>
                       </div>
-                      <Button variant="outline" size="sm" onClick={() => void openDetail(s.id)}>
+                      <Button variant="outline" size="md" onClick={() => void openDetail(s.id)}>
                         <Eye className="h-4 w-4" />
                         详情
                       </Button>
@@ -292,25 +294,33 @@ export function StocktakePanel({
                   </div>
                   {detail.status === "DRAFT" && (
                     <div className="flex items-center gap-2">
-                      <label className="cursor-pointer text-caption text-primary-ink hover:underline">
-                        <FileUp className="mr-1 inline h-3.5 w-3.5" />
+                      <Button
+                        variant="link"
+                        size="md"
+                        className="h-auto gap-1 px-0 text-caption font-medium"
+                        onClick={() => csvInputRef.current?.click()}
+                      >
+                        <FileUp className="h-3.5 w-3.5" />
                         导入 CSV
-                        <input
-                          type="file"
-                          accept=".csv,text/csv"
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) void importCsv(f);
-                            e.target.value = "";
-                          }}
-                        />
-                      </label>
-                      <Button variant="outline" size="sm" onClick={() => setCancelOpen(true)}>
+                      </Button>
+                      <input
+                        ref={csvInputRef}
+                        type="file"
+                        accept=".csv,text/csv"
+                        className="hidden"
+                        aria-hidden="true"
+                        tabIndex={-1}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) void importCsv(f);
+                          e.target.value = "";
+                        }}
+                      />
+                      <Button variant="secondary" size="md" onClick={() => setCancelOpen(true)}>
                         <XCircle className="h-3.5 w-3.5" />
                         取消
                       </Button>
-                      <Button size="sm" onClick={doConfirm}>
+                      <Button size="md" onClick={doConfirm}>
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         确认盘点
                       </Button>

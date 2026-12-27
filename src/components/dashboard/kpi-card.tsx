@@ -3,6 +3,7 @@
 import { cn } from "@/lib/utils";
 import type { CompareMode, DashboardKpi, KpiComparison } from "@/lib/contract/dashboard";
 import { Sparkline } from "./sparkline";
+import { Button } from "@/components/ui/button";
 
 // 首屏 KPI 卡。
 //
@@ -100,7 +101,7 @@ export function KpiCard({
   }`;
 
   return (
-    <button
+    <Button variant="text" size="md" bareContent pressFeedback={false}
       type="button"
       onClick={onToggle}
       aria-expanded={selected}
@@ -169,6 +170,6 @@ export function KpiCard({
       <span id={hintId} className="sr-only">
         {kpi.hint}
       </span>
-    </button>
+    </Button>
   );
 }

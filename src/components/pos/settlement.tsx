@@ -2,17 +2,18 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { motion } from "motion/react";
-import { Wallet, Check, BadgeCheck, Coins, Ticket, X } from "lucide-react";
+import { Wallet, Check, Coins, Ticket, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Collapse } from "@/components/ui/collapse";
 import { toast } from "sonner";
-import { usePosCart, useCartTotals, waiveAmountFor, type PaymentEntry } from "@/stores/pos-cart";
+import { usePosCart, useCartTotals, waiveAmountFor } from "@/stores/pos-cart";
 import { settleOrder } from "@/app/(app)/pos/actions";
 import { memberCoupons, previewCoupon } from "@/app/(app)/marketing/actions";
 import type { CouponView, PreviewCouponResult } from "@/app/(app)/marketing/actions";
 import { ReceiptDialog } from "@/components/orders/receipt-dialog";
 import type { OrderReceipt } from "@/lib/contract/orders";
 import { springSuccess } from "@/lib/design/motion";
+import { paymentCapCents, setPaymentAmount } from "@/lib/payment-allocation";
 import { cn } from "@/lib/utils";
 import { formatCents } from "@/lib/format";
 
@@ -292,23 +293,23 @@ export function Settlement() {
                 <Ticket className="h-3.5 w-3.5" />
                 {coupon.name} − {coupon.type === "FIXED_AMOUNT" ? "满减" : "折扣"}券
               </span>
-              <button
+              <Button variant="text" size="sm" iconOnly
                 type="button"
                 onClick={clearCoupon}
                 className="rounded p-1 text-muted-foreground hover:bg-primary/10 hover:text-primary"
                 title="移除券"
               >
                 <X className="h-3.5 w-3.5" />
-              </button>
+              </Button>
             </div>
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {availableCoupons.map((c) => (
-                <button
+                <Button variant="outline" size="sm"
                   key={c.id}
                   type="button"
                   onClick={() => void applyCoupon(c.code)}
-                  className="rounded-md border border-primary/30 bg-primary-soft px-2 py-1 text-[11px] font-medium text-primary-ink transition-colors hover:border-primary"
+                  className="rounded-md border border-primary/30 bg-primary-soft px-2 py-1 text-[11px] font-medium text-primary-ink transition-colors hover:border-primary h-auto"
                   title={`券码 ${c.code}，有效期至 ${c.expiresAt.slice(0, 10)}`}
                 >
                   {c.templateName} ·{" "}
@@ -316,7 +317,7 @@ export function Settlement() {
                     ? `减 ¥${c.value.toFixed(2)}`
                     : `${(c.value / 10).toFixed(1).replace(/\.0$/, "")}折`}
                   {c.threshold > 0 ? `（满 ¥${c.threshold.toFixed(0)}）` : ""}
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -326,7 +327,7 @@ export function Settlement() {
       {/* 支付方式 */}
       <div className="mt-4">
         <Button
-          variant="ghost"
+          variant="text"
           onClick={() => setEditingPayment(!editingPayment)}
           aria-expanded={editingPayment}
           className="h-auto w-full justify-between gap-3 rounded-xl border border-border/60 bg-card px-3 py-2.5 hover:bg-card hover:border-primary/40"
@@ -364,7 +365,7 @@ export function Settlement() {
             </div>
             <Button
               variant="secondary"
-              size="sm"
+              size="md"
               className="w-full"
               onClick={() => setEditingPayment(false)}
             >
@@ -378,34 +379,22 @@ export function Settlement() {
 
       {/* 结算按钮 */}
       <div className="shrink-0 pt-4">
-        <motion.button
-          whileTap={{ scale: 0.97 }}
-          disabled={!canSettle || pending}
+        <Button
+          variant="primary"
+          size="lg"
+          fullWidth
+          stableWidth
+          loading={pending}
+          loadingLabel="结算中…"
+          success={showSuccess}
+          successLabel="已入账"
+          contentKey={cashDueCents}
+          disabled={!canSettle}
           onClick={handleSettle}
-          className={cn(
-            "relative flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-primary text-[15px] font-semibold text-primary-foreground transition-colors",
-            !canSettle || pending ? "opacity-50" : "hover:bg-primary-hover"
-          )}
         >
-          {showSuccess ? (
-            <motion.span
-              initial={{ scale: 0, rotate: -30 }}
-              animate={{ scale: 1, rotate: 0 }}
-              transition={springSuccess}
-              className="flex items-center gap-1.5"
-            >
-              <BadgeCheck className="h-5 w-5" />
-              已入账
-            </motion.span>
-          ) : pending ? (
-            "结算中…"
-          ) : (
-            <>
-              <Check className="h-4 w-4" />
-              结算收银 ¥{formatCents(cashDueCents)}
-            </>
-          )}
-        </motion.button>
+          <Check className="h-4 w-4" />
+          结算收银 ¥{formatCents(cashDueCents)}
+        </Button>
         <p className="mt-2 text-center text-caption text-muted-foreground">
           散客也可结算，结算后可在小票中转为会员
         </p>
@@ -488,22 +477,22 @@ function WaiveEditor({
           抹零
         </span>
         <div className="flex items-center gap-1.5">
-          <button
+          <Button variant="outline" size="sm"
             type="button"
             onClick={() => onSet(waiveAmountFor(baseCents, "JIAO"))}
-            className="rounded-md border border-border/70 px-1.5 py-0.5 text-[11px] hover:border-primary/50 hover:bg-primary-soft"
+            className="rounded-md border border-border/70 px-1.5 py-0.5 text-[11px] hover:border-primary/50 hover:bg-primary-soft h-auto"
             title="舍去分位，应收保留到 0.1 元（如 12.34 → 12.30）"
           >
             抹到角
-          </button>
-          <button
+          </Button>
+          <Button variant="outline" size="sm"
             type="button"
             onClick={() => onSet(waiveAmountFor(baseCents, "YUAN"))}
-            className="rounded-md border border-border/70 px-1.5 py-0.5 text-[11px] hover:border-primary/50 hover:bg-primary-soft"
+            className="rounded-md border border-border/70 px-1.5 py-0.5 text-[11px] hover:border-primary/50 hover:bg-primary-soft h-auto"
             title="舍去角、分，应收保留到整元（如 12.34 → 12.00）"
           >
             抹到元
-          </button>
+          </Button>
           <input
             type="text"
             inputMode="decimal"
@@ -520,13 +509,13 @@ function WaiveEditor({
             className="tabular h-7 w-20 rounded-md border border-border/60 bg-card px-2 text-right text-caption outline-none focus:border-primary/50"
           />
           {waiveCents > 0 && (
-            <button
+            <Button variant="link" size="sm"
               type="button"
               onClick={() => onSet(0)}
-              className="text-[11px] text-muted-foreground hover:text-destructive"
+              className="text-[11px] text-muted-foreground hover:text-destructive h-auto"
             >
               清除
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -545,28 +534,13 @@ function PaymentMethodPicker({
   const payments = usePosCart((s) => s.payments);
   const setPayments = usePosCart((s) => s.setPayments);
 
-  const setAmount = (method: PayMethod, cents: number) => {
-    const rest = payments.filter((p) => p.method !== method);
-    // 单个支付方式不超过应收；组合支付总额也不超过应收，超出部分从其他方式依次扣减
-    const next = Number.isFinite(cents) ? Math.max(0, Math.min(Math.round(cents), settled)) : 0;
-    let overflow = next + rest.reduce((s, p) => s + p.cents, 0) - settled;
-    const adjusted: PaymentEntry[] = [];
-    for (const p of rest) {
-      if (overflow <= 0) {
-        adjusted.push(p);
-      } else if (p.cents <= overflow) {
-        overflow -= p.cents;
-      } else {
-        adjusted.push({ ...p, cents: p.cents - overflow });
-        overflow = 0;
-      }
-    }
-    setPayments(next > 0 ? [...adjusted, { method, cents: next }] : adjusted);
-  };
+  const maxFor = (method: PayMethod) => paymentCapCents(settled, payments, method);
+
+  const setAmount = (method: PayMethod, cents: number) =>
+    setPayments(setPaymentAmount(settled, payments, method, cents));
 
   const current = (method: PayMethod) =>
     payments.find((p) => p.method === method)?.cents ?? 0;
-  const settledRemaining = settled - payments.reduce((s, p) => s + p.cents, 0);
 
   return (
     <div className="space-y-2">
@@ -580,12 +554,13 @@ function PaymentMethodPicker({
             <span className="w-12 text-body">{m.label}</span>
             <PaymentInput
               cents={val}
-              maxCents={settled}
+              maxCents={maxFor(m.key)}
               onCentsChange={(c) => setAmount(m.key, c)}
             />
             <Button
-              variant="ghost"
-              size="xs"
+              variant="text"
+              size="md"
+              hoverSurface={false}
               onClick={() => setAmount(m.key, 0)}
               className="px-1.5 text-caption text-muted-foreground hover:text-destructive"
             >
@@ -593,15 +568,13 @@ function PaymentMethodPicker({
             </Button>
             {m.key === "BALANCE" && (
               <Button
-                variant="ghost"
-                size="xs"
+                variant="text"
+                size="md"
+                hoverSurface={false}
                 onClick={() =>
-                  setAmount(
-                    "BALANCE",
-                    Math.min(balanceCents, settledRemaining + val)
-                  )
+                  setAmount("BALANCE", Math.min(balanceCents, maxFor("BALANCE")))
                 }
-                className="px-1.5 text-caption text-info hover:text-info"
+                className="px-1.5 text-caption text-info underline-offset-2 hover:underline"
               >
                 全额
               </Button>

@@ -320,8 +320,8 @@ export function Catalog({ catalog }: { catalog: PosCatalog }) {
         />
         {query !== "" && (
           <Button
-            variant="ghost"
-            size="icon-xs"
+            variant="text"
+            size="md" iconOnly
             title="清除搜索"
             onClick={clearQuery}
             className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground"
@@ -585,7 +585,7 @@ export function Catalog({ catalog }: { catalog: PosCatalog }) {
             {skuProduct?.skus.map((s) => {
               const soldOut = s.stock <= 0;
               return (
-                <button
+                <Button variant="text" size="md" bareContent pressFeedback={false}
                   key={s.id}
                   type="button"
                   disabled={soldOut}
@@ -615,7 +615,7 @@ export function Catalog({ catalog }: { catalog: PosCatalog }) {
                       ¥{s.retailPrice.toFixed(2)}
                     </span>
                   </span>
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -683,7 +683,7 @@ function CatalogButton({
   onHover?: () => void;
 }) {
   return (
-    <button
+    <Button variant="text" size="md" bareContent pressFeedback={false}
       onClick={onClick}
       onMouseEnter={onHover}
       disabled={disabled}
@@ -699,7 +699,7 @@ function CatalogButton({
       <div className="tabular mt-2 text-body font-semibold text-primary-ink">
         ¥{price.toFixed(2)}
       </div>
-    </button>
+    </Button>
   );
 }
 
@@ -719,7 +719,7 @@ function PackageCard({
   onHover?: () => void;
 }) {
   return (
-    <button
+    <Button variant="text" size="md" bareContent pressFeedback={false}
       onClick={onClick}
       onMouseEnter={onHover}
       data-selected={selected ? "true" : undefined}
@@ -755,7 +755,7 @@ function PackageCard({
           含「{hitHint}」相关项目
         </div>
       )}
-    </button>
+    </Button>
   );
 }
 
@@ -775,12 +775,14 @@ function EmptyHint({
     <div className="py-12 text-center text-caption text-muted-foreground">
       {message}
       {href && cta && (
-        <Link
-          href={href}
-          className="rounded font-medium text-primary-ink underline-offset-4 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        <Button
+          variant="link"
+          size="sm"
+          className="h-auto px-0 text-caption font-medium"
+          render={<Link href={href} />}
         >
           {cta}
-        </Link>
+        </Button>
       )}
       {suffix}
     </div>

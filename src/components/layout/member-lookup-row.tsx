@@ -4,6 +4,7 @@ import { Home } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { MemberLookupItem } from "@/lib/contract/member-lookup";
+import { Button } from "@/components/ui/button";
 
 export function maskPhone(phone: string): string {
   if (phone.length >= 7) return `${phone.slice(0, 3)}****${phone.slice(-4)}`;
@@ -87,7 +88,7 @@ export function MemberLookupRow({
           {actions.map((a) => {
             const isActive = a.key === activeActionKey;
             return (
-              <button
+              <Button variant="text" size="sm" bareContent
                 key={a.key}
                 type="button"
                 data-active={isActive ? "true" : undefined}
@@ -109,7 +110,7 @@ export function MemberLookupRow({
                     ↵
                   </span>
                 )}
-              </button>
+              </Button>
             );
           })}
         </div>

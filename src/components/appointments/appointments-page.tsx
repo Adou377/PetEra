@@ -124,7 +124,7 @@ export function AppointmentsPage() {
         </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1">
-            <Button variant="outline" size="icon-sm" onClick={() => shiftWeek(mode === "week" ? -7 : -1)}>
+            <Button variant="outline" size="md" iconOnly onClick={() => shiftWeek(mode === "week" ? -7 : -1)}>
               <ChevronLeft className="h-4 w-4" />
             </Button>
             <Button
@@ -138,7 +138,7 @@ export function AppointmentsPage() {
                 ? isSameDate(weekStart, startOfWeek(today)) ? "（本周）" : ""
                 : isSameDate(weekStart, today) ? "（今天）" : ""}
             </Button>
-            <Button variant="outline" size="icon-sm" onClick={() => shiftWeek(mode === "week" ? 7 : 1)}>
+            <Button variant="outline" size="md" iconOnly onClick={() => shiftWeek(mode === "week" ? 7 : 1)}>
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
@@ -458,20 +458,20 @@ function AppointmentCard({
           {meta.label}
         </Badge>
         {canCheckIn && (
-          <button
+          <Button variant="text" size="sm"
             onClick={handleCheckIn}
-            className="rounded bg-success px-1 py-px text-[9px] font-medium text-white hover:bg-success/90"
+            className="rounded bg-success px-1 py-px text-[9px] font-medium text-white hover:bg-success/90 h-auto"
           >
             签到
-          </button>
+          </Button>
         )}
         {appt.status === "PENDING" && (
-          <button
+          <Button variant="text" size="sm"
             onClick={() => handleStatus("CONFIRMED")}
-            className="rounded bg-secondary px-1 py-px text-[9px] text-muted-foreground hover:text-foreground"
+            className="rounded bg-secondary px-1 py-px text-[9px] text-muted-foreground hover:text-foreground h-auto"
           >
             确认
-          </button>
+          </Button>
         )}
       </div>
       {appt.orderId && (

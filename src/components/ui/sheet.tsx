@@ -86,9 +86,9 @@ function SheetContent({
             data-slot="sheet-close"
             render={
               <Button
-                variant="ghost"
+                variant="text"
                 className="absolute top-3.5 right-3 z-20"
-                size="icon-sm"
+                size="md" iconOnly
               />
             }
           >

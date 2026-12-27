@@ -92,7 +92,7 @@ function StaffRoster() {
           <span className="text-caption text-muted-foreground">
             {staff === null ? "正在加载员工…" : `共 ${staff.length} 位员工`}
           </span>
-          <Button size="sm" onClick={() => setEditing("new")}>
+          <Button size="md" onClick={() => setEditing("new")}>
             <Plus className="h-3.5 w-3.5" />
             新增员工
           </Button>
@@ -107,7 +107,7 @@ function StaffRoster() {
                 <p className="text-caption leading-relaxed text-muted-foreground">{listError}</p>
               </div>
             </div>
-            <Button variant="outline" size="sm" className="mt-3" onClick={reload}>
+            <Button variant="outline" size="md" className="mt-3" onClick={reload}>
               <RefreshCw className="h-3.5 w-3.5" />
               重试
             </Button>
@@ -178,13 +178,13 @@ function StaffRoster() {
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <Button variant="ghost" size="xs" onClick={() => setEditing(member)}>
+                          <Button variant="text" size="md" onClick={() => setEditing(member)}>
                             <Pencil className="h-3.5 w-3.5" />
                             编辑
                           </Button>
                           <Button
-                            variant="ghost"
-                            size="xs"
+                            variant="text"
+                            size="md"
                             onClick={() => {
                               if (member.active) setDisableTarget(member);
                               else void setActive(member, true);
@@ -362,7 +362,7 @@ function StaffFormDialog({
             </p>
           ) : null}
           <div className="flex justify-end gap-2 pt-1 sm:col-span-2">
-            <Button variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>
+            <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={pending}>
               <X className="h-4 w-4" />
               取消
             </Button>

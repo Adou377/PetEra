@@ -59,6 +59,28 @@ const eslintConfig = defineConfig([
             "禁止使用原生 window.prompt：请改用 @/components/ui/prompt-dialog 的 PromptDialog 组件。",
         },
       ],
+
+      // 按钮强制复用：全站所有按钮必须使用 @/components/ui/button 的 Button。
+      // 规范与 variant × size × danger × 状态 props 见 docs/组件复用规则.md。
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "JSXOpeningElement[name.name='button']",
+          message:
+            "禁止直接使用原生 <button>：请改用 @/components/ui/button 的 Button（统一 variant / size / 点击反馈 / 内容过渡）。",
+        },
+        {
+          selector:
+            "JSXOpeningElement[name.type='JSXMemberExpression'][name.object.name='motion'][name.property.name='button']",
+          message:
+            "禁止直接使用 motion.button：请使用 Button 的 loading / success / contentKey / stableWidth props 实现过渡。",
+        },
+        {
+          selector: "JSXOpeningElement[name.name='a']",
+          message:
+            "禁止原生 <a>：站内跳转用 next/link 的 Link；按钮外观的跳转用 <Button render={<Link href=... />}>（统一交互与过渡）；句内文字链接可直接用 <Link>。",
+        },
+      ],
     },
   },
   // Override default ignores of eslint-config-next.
@@ -74,6 +96,8 @@ const eslintConfig = defineConfig([
     "src/generated/**",
     // Node CJS 构建脚本（require 合法）
     "scripts/*.cjs",
+    // 历史截图探针临时目录
+    ".screenshots/**",
   ]),
 ]);
 

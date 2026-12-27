@@ -210,7 +210,7 @@ export function StoragePanel() {
               </p>
             </div>
           </div>
-          <Button variant="outline" size="sm" className="mt-4" onClick={reload}>
+          <Button variant="outline" size="md" className="mt-4" onClick={reload}>
             <RefreshCw className="h-3.5 w-3.5" />
             重试
           </Button>
@@ -303,15 +303,15 @@ export function StoragePanel() {
               </div>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" onClick={chooseDir} disabled={dirPending}>
+              <Button variant="outline" size="md" onClick={chooseDir} disabled={dirPending}>
                 重新选择
               </Button>
               {!info.backupDirIsDefault ? (
-                <Button variant="outline" size="sm" onClick={useDefaultDir} disabled={dirPending}>
+                <Button variant="outline" size="md" onClick={useDefaultDir} disabled={dirPending}>
                   使用默认目录
                 </Button>
               ) : null}
-              <Button variant="ghost" size="sm" onClick={reload}>
+              <Button variant="text" size="md" onClick={reload}>
                 重新检测
               </Button>
             </div>
@@ -327,7 +327,7 @@ export function StoragePanel() {
 
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           {!info.backupDirIsDefault ? (
-            <Button variant="ghost" onClick={useDefaultDir} disabled={dirPending}>
+            <Button variant="text" onClick={useDefaultDir} disabled={dirPending}>
               使用默认目录
             </Button>
           ) : null}
@@ -364,15 +364,15 @@ export function StoragePanel() {
               </div>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" onClick={chooseDir} disabled={dirPending}>
+              <Button variant="outline" size="md" onClick={chooseDir} disabled={dirPending}>
                 重新选择
               </Button>
               {!info.backupDirIsDefault ? (
-                <Button variant="outline" size="sm" onClick={useDefaultDir} disabled={dirPending}>
+                <Button variant="outline" size="md" onClick={useDefaultDir} disabled={dirPending}>
                   使用默认目录
                 </Button>
               ) : null}
-              <Button variant="ghost" size="sm" onClick={reload}>
+              <Button variant="text" size="md" onClick={reload}>
                 <RefreshCw className="h-3.5 w-3.5" />
                 重新检测
               </Button>
@@ -386,7 +386,7 @@ export function StoragePanel() {
                 备份列表读取失败：{backupsError}
               </p>
             </div>
-            <Button variant="outline" size="sm" className="mt-3" onClick={reload}>
+            <Button variant="outline" size="md" className="mt-3" onClick={reload}>
               <RefreshCw className="h-3.5 w-3.5" />
               重试
             </Button>
@@ -414,8 +414,8 @@ export function StoragePanel() {
                     <td className="px-3 py-2 tabular">{formatTime(b.createdAt)}</td>
                     <td className="px-3 py-2 text-right">
                       <Button
-                        variant="ghost"
-                        size="xs"
+                        variant="text"
+                        size="md"
                         disabled={pending}
                         onClick={() => setRestoreTarget(b)}
                       >

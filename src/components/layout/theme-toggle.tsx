@@ -27,8 +27,8 @@ export function ThemeToggle() {
 
   return (
     <Button
-      variant="ghost"
-      size="icon"
+      variant="text"
+      size="md" iconOnly
       onClick={toggleMode}
       title={label}
       aria-label={label}

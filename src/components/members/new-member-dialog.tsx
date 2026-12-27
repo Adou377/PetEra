@@ -161,7 +161,7 @@ export function NewMemberDialog({
       }
       footer={
         <>
-          <Button type="button" variant="ghost" onClick={close}>
+          <Button type="button" variant="secondary" onClick={close}>
             <X className="h-4 w-4" />
             取消
           </Button>
@@ -182,7 +182,7 @@ export function NewMemberDialog({
               （可选，可同时添加多只）
             </span>
           </span>
-          <Button type="button" variant="outline" size="sm" onClick={addPetCard}>
+          <Button type="button" variant="outline" size="md" onClick={addPetCard}>
             <Plus className="h-4 w-4" />
             添加宠物
           </Button>
@@ -203,14 +203,15 @@ export function NewMemberDialog({
                   <span className="text-label font-medium text-foreground">
                     宠物 {index + 1}
                   </span>
-                  <button
+                  <Button variant="outline" size="sm" iconOnly
+                    danger
                     type="button"
                     title="移除该宠物"
-                    className="rounded p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                    aria-label="移除该宠物"
                     onClick={() => removePetCard(pet.key)}
                   >
                     <X className="h-4 w-4" />
-                  </button>
+                  </Button>
                 </div>
                 <PetFields idPrefix={`new-pet-${pet.key}`} />
               </div>

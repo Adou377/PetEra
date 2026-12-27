@@ -66,7 +66,7 @@ export function PackagesPage() {
               <TabsTrigger value="redemptions">核销记录</TabsTrigger>
             </TabsList>
             {tab === "types" && (
-              <Button size="sm" onClick={() => setNewOpen(true)}>
+              <Button size="md" onClick={() => setNewOpen(true)}>
                 <Plus className="h-3.5 w-3.5" />
                 新建套餐
               </Button>
@@ -143,7 +143,7 @@ function TypesTab({ onCreate, reloadKey }: { onCreate: () => void; reloadKey: nu
           <DataTableState>
             <div className="mb-1 text-4xl">🎁</div>
             <p>还没有套餐，去创建第一个吧</p>
-            <Button size="sm" className="mt-2" onClick={onCreate}>
+            <Button size="md" className="mt-2" onClick={onCreate}>
               <Plus className="h-3.5 w-3.5" />
               新建套餐
             </Button>
@@ -178,14 +178,14 @@ function TypesTab({ onCreate, reloadKey }: { onCreate: () => void; reloadKey: nu
                       </span>
                     </div>
                   </div>
-                  <button
+                  <Button variant="text" size="sm"
                     onClick={() => handleToggle(t.id, t.status === "ON_SALE" ? "OFF_SALE" : "ON_SALE")}
-                    className={cn(
+                    className={cn(cn(
                       "flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-caption transition-colors",
                       t.status === "ON_SALE"
                         ? "bg-success/10 text-success hover:bg-success/20"
                         : "bg-secondary text-muted-foreground hover:bg-secondary/70"
-                    )}
+                    ), "h-auto")}
                   >
                     {t.status === "ON_SALE" ? (
                       <ToggleRight className="h-3.5 w-3.5" />
@@ -193,7 +193,7 @@ function TypesTab({ onCreate, reloadKey }: { onCreate: () => void; reloadKey: nu
                       <ToggleLeft className="h-3.5 w-3.5" />
                     )}
                     {t.status === "ON_SALE" ? "已上架" : "已下架"}
-                  </button>
+                  </Button>
                 </div>
 
                 <div className="mt-3 space-y-1.5">

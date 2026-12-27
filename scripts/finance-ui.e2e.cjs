@@ -381,6 +381,18 @@ async function main() {
       ok(text.includes("想看利润"), "台账区的看板入口");
     });
 
+    const boardEntry = await session.eval(`(() => {
+      const el = [...document.querySelectorAll('a')].find(a => (a.getAttribute('href') || '').includes('/dashboard') && a.textContent.includes('经营看板') && a.className.includes('petera-button'));
+      if (!el) return null;
+      return { cls: el.className, tag: el.tagName };
+    })()`);
+    check("经营看板入口走 Button（link 变体 + Next Link 渲染）", () => {
+      ok(boardEntry, "经营看板链接");
+      eq(boardEntry.tag, "A", "应渲染为 a");
+      ok(boardEntry.cls.includes("petera-button"), `缺少 petera-button 类: ${boardEntry.cls}`);
+      ok(boardEntry.cls.includes("hover:underline"), "link 变体 hover 下划线");
+    });
+
     check("导出按钮存在（支出流水 + 利润表）", () => {
       ok(text.includes("导出支出流水"), "导出支出流水");
       ok(text.includes("导出利润表"), "导出利润表");

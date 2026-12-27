@@ -38,14 +38,14 @@ export function WeekPicker({
         {weekStart.getMonth() + 1}月{weekStart.getDate()}日 – {weekEnd.getMonth() + 1}月{weekEnd.getDate()}日
       </span>
       <div className="flex items-center gap-1">
-        <Button variant="outline" size="icon-sm" onClick={() => shiftWeek(-7)}>
+        <Button variant="outline" size="md" iconOnly onClick={() => shiftWeek(-7)}>
           <ChevronLeft className="h-4 w-4" />
         </Button>
-        <Button variant="outline" size="sm" onClick={() => onWeekStartChange(startOfWeek(new Date()))} className="min-w-20">
+        <Button variant="outline" size="md" onClick={() => onWeekStartChange(startOfWeek(new Date()))} className="min-w-20">
           <CalendarDays className="h-4 w-4" />
           本周
         </Button>
-        <Button variant="outline" size="icon-sm" onClick={() => shiftWeek(7)}>
+        <Button variant="outline" size="md" iconOnly onClick={() => shiftWeek(7)}>
           <ChevronRight className="h-4 w-4" />
         </Button>
       </div>

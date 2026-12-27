@@ -42,6 +42,7 @@ async function main() {
   const {
     queryMemberDirectory,
     searchMemberDirectory,
+    getMemberDirectoryByIds,
     toMemberDirectoryItem,
     toPosMember,
   } = await import("../electron/backend/member-lookup");
@@ -129,6 +130,26 @@ async function main() {
     check("toPosMember 不含 checkedInBoardingCount", !("checkedInBoardingCount" in posMember));
     const manual = toMemberDirectoryItem(byPet[0], settings, 0);
     check("toMemberDirectoryItem 可独立构造", manual.id === zhang.id);
+
+    // 3b. 最近查档按 id 回查：余额变动后必须拿到实时值，不复用历史快照
+    await prisma.member.update({
+      where: { id: zhang.id },
+      data: { balance: 1888.5, giftBalance: 300 },
+    });
+    const refreshed = await getMemberDirectoryByIds(
+      { ids: [li.id, zhang.id, "missing-id"] },
+      {} as never
+    );
+    check(
+      "按 id 回查保持入参顺序并跳过已删除会员",
+      refreshed.length === 2 && refreshed[0].id === li.id && refreshed[1].id === zhang.id,
+      refreshed.map((m) => m.id)
+    );
+    check(
+      "按 id 回查返回最新余额与赠送金",
+      refreshed[1].balance === 1888.5 && refreshed[1].giftBalance === 300,
+      refreshed[1]
+    );
 
     // 4. 预约 / 寄养复用四字段检索能力
     for (const q of ["球球", "wx_zhangmin", "13800004444", "张敏"]) {

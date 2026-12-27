@@ -47,7 +47,7 @@ export default function MembersPage() {
           <DataTableBody>
             <DataTableState>
               <p>会员列表加载失败：{error}</p>
-              <Button variant="outline" size="sm" onClick={reload}>
+              <Button variant="outline" size="md" onClick={reload}>
                 <RotateCcw className="h-4 w-4" />
                 重试
               </Button>

@@ -14,6 +14,7 @@ import {
 
 import { cn } from "@/lib/utils"
 import { dateKey } from "@/lib/date"
+import { Button } from "@/components/ui/button"
 
 /**
  * DatePicker —— 全站统一的日期 / 日期时间 / 月份 / 时间选择器。
@@ -187,7 +188,7 @@ function buildCalendarGrid(y: number, m: number): DayCell[] {
 
 function NavButton({ className, ...props }: React.ComponentProps<"button">) {
   return (
-    <button
+    <Button variant="text" size="sm" bareContent pressFeedback={false}
       type="button"
       className={cn(
         "flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors outline-none",
@@ -207,7 +208,7 @@ function FooterButton({
   ...props
 }: React.ComponentProps<"button">) {
   return (
-    <button
+    <Button variant="text" size="sm" bareContent pressFeedback={false}
       type="button"
       className={cn(
         "shrink-0 rounded-lg px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors outline-none",
@@ -288,7 +289,7 @@ function TimeColumn({
           {items.map((item) => {
             const selected = item === value
             return (
-              <button
+              <Button variant="text" size="sm" bareContent pressFeedback={false}
                 key={item}
                 type="button"
                 role="option"
@@ -303,7 +304,7 @@ function TimeColumn({
                 )}
               >
                 {item}
-              </button>
+              </Button>
             )
           })}
         </div>
@@ -642,14 +643,14 @@ export function DatePicker({
           {yearPageStart}年 - {yearPageStart + 11}年
         </span>
       ) : (
-        <button
+        <Button variant="text" size="sm" bareContent pressFeedback={false}
           type="button"
           onClick={handleTitleClick}
           className="inline-flex h-7 items-center gap-0.5 rounded-lg px-2 text-sm font-semibold tabular text-foreground transition-colors outline-none hover:bg-secondary focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           {viewMode === "day" ? `${viewYear}年${viewMonth}月` : `${viewYear}年`}
           <ChevronDownIcon className="size-3.5 text-muted-foreground" />
-        </button>
+        </Button>
       )}
       <NavButton aria-label={navNextLabel} onClick={handleNext}>
         <ChevronRightIcon />
@@ -683,7 +684,7 @@ export function DatePicker({
               const isToday = cell.key === todayKey
               const cellDisabled = isDayDisabled(cell.key)
               return (
-                <button
+                <Button variant="text" size="sm" bareContent pressFeedback={false}
                   key={cell.key}
                   ref={(el) => {
                     if (el) dayRefs.current.set(cell.key, el)
@@ -711,7 +712,7 @@ export function DatePicker({
                   )}
                 >
                   {cell.day}
-                </button>
+                </Button>
               )
             })}
           </div>
@@ -764,7 +765,7 @@ export function DatePicker({
           const selected = isMonthSelected(viewYear, m)
           const current = `${viewYear}-${pad2(m)}` === todayMonthKey
           return (
-            <button
+            <Button variant="text" size="sm" bareContent pressFeedback={false}
               key={m}
               type="button"
               disabled={disabled}
@@ -780,7 +781,7 @@ export function DatePicker({
               )}
             >
               <span className="tabular">{m}月</span>
-            </button>
+            </Button>
           )
         })}
       </div>
@@ -796,7 +797,7 @@ export function DatePicker({
           const selected = isYearSelected(y)
           const current = y === todayYear
           return (
-            <button
+            <Button variant="text" size="sm" bareContent pressFeedback={false}
               key={y}
               type="button"
               disabled={disabled}
@@ -812,7 +813,7 @@ export function DatePicker({
               )}
             >
               <span className="tabular">{y}</span>
-            </button>
+            </Button>
           )
         })}
       </div>
@@ -970,7 +971,7 @@ export function DatePicker({
         </Popover.Portal>
       </Popover.Root>
       {showClear && (
-        <button
+        <Button variant="text" size="sm" bareContent pressFeedback={false}
           type="button"
           tabIndex={-1}
           aria-label="清除"
@@ -981,7 +982,7 @@ export function DatePicker({
           )}
         >
           <XIcon className={size === "sm" ? "size-3" : "size-3.5"} />
-        </button>
+        </Button>
       )}
       {name && (
         <input type="hidden" name={name} value={currentValue} disabled={disabled} />

@@ -149,7 +149,7 @@ export function MemberEditForm({
       {error && <p className="text-sm text-destructive">{error}</p>}
 
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onDone}>
+        <Button type="button" variant="secondary" onClick={onDone}>
           <X className="h-4 w-4" />
           取消
         </Button>

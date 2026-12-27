@@ -233,7 +233,7 @@ function ProductForm({
                 placeholder="不指定"
                 options={brands.map((b) => ({ value: b.id, label: b.name }))}
               />
-              <Button size="icon-sm" title="新建品牌" onClick={() => setQuickKind("brand")}>
+              <Button size="md" iconOnly title="新建品牌" onClick={() => setQuickKind("brand")}>
                 <Plus className="h-3.5 w-3.5" />
               </Button>
             </div>
@@ -247,7 +247,7 @@ function ProductForm({
                 placeholder="不指定"
                 options={suppliers.map((s) => ({ value: s.id, label: s.name }))}
               />
-              <Button size="icon-sm" title="新建供应商" onClick={() => setQuickKind("supplier")}>
+              <Button size="md" iconOnly title="新建供应商" onClick={() => setQuickKind("supplier")}>
                 <Plus className="h-3.5 w-3.5" />
               </Button>
             </div>
@@ -265,7 +265,7 @@ function ProductForm({
             </div>
             <Button
               variant="outline"
-              size="sm"
+              size="md"
               onClick={() => setSkus((prev) => [...prev, emptySku()])}
               disabled={skus.length >= 20}
             >
@@ -339,14 +339,16 @@ function ProductForm({
                         className="tabular h-8 min-w-0 text-sm"
                       />
                     </SkuField>
-                    <button
+                    <Button variant="outline" size="sm" iconOnly
+                      danger
                       type="button"
                       title="删除规格"
+                      aria-label="删除规格"
                       onClick={() => setSkus((prev) => prev.filter((_, i) => i !== idx))}
-                      className="justify-self-end rounded p-1 text-muted-foreground hover:text-destructive md:justify-self-auto"
+                      className="justify-self-end md:justify-self-auto"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ))}

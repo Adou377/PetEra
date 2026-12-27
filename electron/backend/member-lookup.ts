@@ -137,6 +137,14 @@ async function countCheckedIn(memberIds: string[]): Promise<Map<string, number>>
   return map;
 }
 
+async function toLookupItems(
+  rows: MemberViewSource[],
+  settings: BenefitSettings
+): Promise<MemberLookupItem[]> {
+  const counts = await countCheckedIn(rows.map((r) => r.id));
+  return rows.map((m) => toMemberDirectoryItem(m, settings, counts.get(m.id) ?? 0));
+}
+
 /** 顶栏查档 / 收银台换人共用的查档 handler */
 export async function searchMemberDirectory(
   args: { query?: string },
@@ -146,19 +154,23 @@ export async function searchMemberDirectory(
     queryMemberDirectory(args?.query ?? ""),
     loadSettings(),
   ]);
-  const counts = await countCheckedIn(rows.map((r) => r.id));
-  return rows.map((m) => toMemberDirectoryItem(m, settings, counts.get(m.id) ?? 0));
+  return toLookupItems(rows, settings);
 }
 
-export async function getMemberDirectoryById(
-  args: { memberId?: string },
+/**
+ * 按 id 批量取最新会员档案：最近查档只存 id，展示与带入前都通过本 handler 回查，
+ * 避免 localStorage 里的余额 / 赠送金 / 权益 / 在住寄养数快照过期。
+ * 返回顺序与入参一致，已删除的 id 自动跳过。
+ */
+export async function getMemberDirectoryByIds(
+  args: { ids?: string[] },
   _ctx: Ctx
-): Promise<MemberLookupItem | null> {
-  const memberId = args?.memberId;
-  if (!memberId) return null;
-  const [m, settings] = await Promise.all([
-    prisma.member.findUnique({
-      where: { id: memberId },
+): Promise<MemberLookupItem[]> {
+  const ids = (args?.ids ?? []).filter((id): id is string => typeof id === "string" && id.length > 0);
+  if (ids.length === 0) return [];
+  const [rows, settings] = await Promise.all([
+    prisma.member.findMany({
+      where: { id: { in: ids } },
       include: {
         pets: {
           select: { id: true, name: true, breed: true },
@@ -168,7 +180,17 @@ export async function getMemberDirectoryById(
     }),
     loadSettings(),
   ]);
-  if (!m) return null;
-  const counts = await countCheckedIn([m.id]);
-  return toMemberDirectoryItem(m, settings, counts.get(m.id) ?? 0);
+  const byId = new Map<string, MemberViewSource>(rows.map((r) => [r.id, r]));
+  const ordered = ids.map((id) => byId.get(id)).filter((r): r is MemberViewSource => !!r);
+  return toLookupItems(ordered, settings);
+}
+
+export async function getMemberDirectoryById(
+  args: { memberId?: string },
+  ctx: Ctx
+): Promise<MemberLookupItem | null> {
+  const memberId = args?.memberId;
+  if (!memberId) return null;
+  const items = await getMemberDirectoryByIds({ ids: [memberId] }, ctx);
+  return items[0] ?? null;
 }

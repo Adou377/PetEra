@@ -5,6 +5,7 @@ import { SearchIcon, XIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Input } from "@/components/ui/input"
+import { Button } from "@/components/ui/button"
 
 /**
  * SearchSelect —— 异步搜索选择器（Combobox 模式）。
@@ -149,30 +150,26 @@ export function SearchSelect<T>({
       >
         <div className="min-w-0 flex-1">{renderValue(value)}</div>
         {clearable && !disabled && (
-          <span
-            role="button"
-            tabIndex={0}
+          <Button
+            variant="text"
+            size="sm" iconOnly
+            hoverSurface={false}
+            pressFeedback={false}
             aria-label="清空选择"
             title="清空选择"
             onPointerDown={handleClear}
             onClick={handleClear}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault()
-                handleClear(e)
-              }
-            }}
             className={cn(
-              "pointer-events-none absolute right-2.5 top-1/2 z-10 flex size-5 -translate-y-1/2 scale-50 items-center justify-center rounded text-muted-foreground opacity-0 transition duration-150 ease-out",
+              "pointer-events-none absolute right-2.5 top-1/2 z-10 size-5 -translate-y-1/2 scale-50 rounded text-muted-foreground opacity-0",
               "group-hover/search-select:pointer-events-auto group-hover/search-select:scale-100 group-hover/search-select:opacity-100",
               "group-focus-visible/search-select:pointer-events-auto group-focus-visible/search-select:scale-100 group-focus-visible/search-select:opacity-100",
               "focus-visible:pointer-events-auto focus-visible:scale-100 focus-visible:opacity-100",
               "[@media(hover:none)]:pointer-events-auto [@media(hover:none)]:scale-100 [@media(hover:none)]:opacity-100",
-              "hover:bg-muted hover:text-foreground"
+              "hover:text-foreground"
             )}
           >
             <XIcon className="size-3.5" />
-          </span>
+          </Button>
         )}
       </div>
     )
@@ -206,14 +203,14 @@ export function SearchSelect<T>({
           >
             {showResults ? (
               results.map((item) => (
-                <button
+                <Button variant="text" size="md" bareContent pressFeedback={false}
                   key={getKey(item)}
                   type="button"
                   onClick={() => handleSelect(item)}
                   className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left hover:bg-secondary"
                 >
                   {renderOption(item)}
-                </button>
+                </Button>
               ))
             ) : (
               <div className="px-2 py-3 text-center text-caption text-muted-foreground">

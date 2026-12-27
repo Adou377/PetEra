@@ -25,6 +25,8 @@ export type FormActionsProps = {
   cancelIcon?: React.ReactNode;
   /** 提交按钮样式变体 */
   submitVariant?: React.ComponentProps<typeof Button>["variant"];
+  /** 提交按钮危险语义色（与 submitVariant 正交） */
+  submitDanger?: boolean;
   /** 额外禁用提交按钮（如条件未满足） */
   submitDisabled?: boolean;
   /** 额外禁用取消按钮 */
@@ -43,7 +45,8 @@ export function FormActions({
   pendingLabel,
   submitIcon,
   cancelIcon,
-  submitVariant = "default",
+  submitVariant = "primary",
+  submitDanger = false,
   submitDisabled = false,
   cancelDisabled = false,
   className,
@@ -52,7 +55,7 @@ export function FormActions({
     <div className={cn("flex justify-end gap-2 pt-2", className)}>
       <Button
         type="button"
-        variant="outline"
+        variant="secondary"
         onClick={onCancel}
         disabled={pending || cancelDisabled}
       >
@@ -62,11 +65,14 @@ export function FormActions({
       <Button
         type="button"
         variant={submitVariant}
+        danger={submitDanger}
+        loading={pending}
+        loadingLabel={pendingLabel}
         onClick={onSubmit}
-        disabled={pending || submitDisabled}
+        disabled={submitDisabled}
       >
         {submitIcon === undefined ? <Check className="h-4 w-4" /> : submitIcon}
-        {pending ? (pendingLabel ?? submitLabel) : submitLabel}
+        {submitLabel}
       </Button>
     </div>
   );

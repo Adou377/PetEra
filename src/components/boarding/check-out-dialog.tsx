@@ -349,7 +349,7 @@ export function CheckOutDialog({
             </div>
 
             <DialogFooter>
-              <Button variant="outline" onClick={() => onOpenChange(false)}>
+              <Button variant="secondary" onClick={() => onOpenChange(false)}>
                 <X className="h-4 w-4" />
                 取消
               </Button>

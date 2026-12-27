@@ -64,7 +64,7 @@ export function MemberAssets({ member }: { member: MemberDetail }) {
           ? `含赠送金 ¥${member.giftBalance.toFixed(2)}，消费时优先扣减`
           : "余额永久可用，退款按门店规则结算",
       action: (
-        <Button size="xs" variant="outline" onClick={() => setStorageOpen(true)}>
+        <Button size="md" variant="outline" onClick={() => setStorageOpen(true)}>
           <Wallet className="h-3 w-3" />
           储值
         </Button>
@@ -178,7 +178,7 @@ export function MemberAssets({ member }: { member: MemberDetail }) {
         {member.balance > 0 && (
           <div className="mt-4 flex justify-end">
             <Button
-              size="xs"
+              size="md"
               variant="outline"
               className="text-destructive hover:text-destructive"
               onClick={() => setRefundOpen(true)}
@@ -274,8 +274,8 @@ function MemberCoupons({ coupons }: { coupons: MemberDetail["coupons"] }) {
                     </div>
                     {c.status === "AVAILABLE" ? (
                       <Button
-                        variant="ghost"
-                        size="xs"
+                        variant="text"
+                        size="md"
                         onClick={() => {
                           void navigator.clipboard.writeText(c.code);
                           toast.success(`已复制券码 ${c.code}`);
@@ -515,7 +515,7 @@ function RefundCardDialog({
               onCancel={() => onOpenChange(false)}
               onSubmit={submit}
               pending={pending}
-              submitVariant="destructive"
+              submitDanger
               submitLabel="确认退卡"
               pendingLabel="处理中…"
               submitDisabled={preview.refundCents < 0}

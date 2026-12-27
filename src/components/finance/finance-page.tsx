@@ -15,6 +15,7 @@
 // 周期口径与经营看板**完全一致**（同一个 resolveRange），保证同区间可对账。
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { Plus, Trash2, Download, FileSpreadsheet, Wallet, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,7 +37,6 @@ import {
   ListPageToolbar,
 } from "@/components/layout/list-page";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
 import { dateKey, formatPeriodSummary } from "@/lib/date";
 import { formatYuan } from "@/lib/format";
 import {
@@ -307,11 +307,11 @@ export function FinancePage() {
           />
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" disabled={exporting} onClick={() => void handleExportExpenses()}>
+            <Button variant="outline" size="md" disabled={exporting} onClick={() => void handleExportExpenses()}>
               <Download className="h-4 w-4" />
               导出支出流水
             </Button>
-            <Button variant="outline" size="sm" disabled={exporting} onClick={() => void handleExportProfit()}>
+            <Button variant="outline" size="md" disabled={exporting} onClick={() => void handleExportProfit()}>
               <FileSpreadsheet className="h-4 w-4" />
               导出利润表
             </Button>
@@ -390,7 +390,7 @@ export function FinancePage() {
                   placeholder="如 9月电费"
                 />
               </div>
-              <Button type="submit" className="w-full">
+              <Button type="submit" size="lg" className="w-full">
                 <Plus className="h-3.5 w-3.5" />
                 记录支出
               </Button>
@@ -533,14 +533,15 @@ export function FinancePage() {
                           {e.staffName && <span className="shrink-0">· {e.staffName}</span>}
                         </div>
                       </div>
-                      <button
+                      <Button variant="outline" size="sm" iconOnly
+                        danger
                         type="button"
                         title="删除"
+                        aria-label="删除支出记录"
                         onClick={() => setDeleteTarget(e)}
-                        className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      </Button>
                     </div>
                   ))}
                 </div>
@@ -564,15 +565,15 @@ export function FinancePage() {
             <span className="text-muted-foreground">
               想看利润、毛利率、费用率？去经营看板。
             </span>
-            <a
-              href="/dashboard"
-              className={cn(
-                "inline-flex shrink-0 items-center gap-1 font-medium text-primary-ink hover:underline"
-              )}
+            <Button
+              variant="link"
+              size="md"
+              className="h-auto shrink-0 gap-1 px-0 font-medium"
+              render={<Link href="/dashboard" />}
             >
               经营看板
               <ArrowRight className="h-3 w-3" />
-            </a>
+            </Button>
           </div>
         </div>
       </div>

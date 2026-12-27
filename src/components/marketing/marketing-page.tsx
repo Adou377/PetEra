@@ -234,7 +234,7 @@ export function MarketingPage() {
                         <IssueDialog template={t} onDone={reloadAll} />
                         <Button
                           variant="outline"
-                          size="sm"
+                          size="md"
                           onClick={async () => {
                             const r = await toggleCouponTemplate(t.id, t.status === "ON_SALE" ? "OFF_SALE" : "ON_SALE");
                             if (r.ok) {
@@ -315,8 +315,8 @@ export function MarketingPage() {
                           <Td className="text-right">
                             <div className="flex items-center justify-end gap-1">
                               <Button
-                                variant="ghost"
-                                size="xs"
+                                variant="text"
+                                size="md"
                                 onClick={() => {
                                   void navigator.clipboard.writeText(c.code);
                                   toast.success(`已复制券码 ${c.code}`);
@@ -327,8 +327,8 @@ export function MarketingPage() {
                               </Button>
                               {c.status === "AVAILABLE" && (
                                 <Button
-                                  variant="ghost"
-                                  size="xs"
+                                  variant="text"
+                                  size="md"
                                   className="text-muted-foreground hover:text-destructive"
                                   onClick={() => setCancelCouponTarget(c)}
                                 >
@@ -428,7 +428,7 @@ function NewTemplateDialog({ onCreated }: { onCreated: () => void }) {
 
   return (
     <>
-      <Button size="sm" onClick={() => setOpen(true)}>
+      <Button size="md" onClick={() => setOpen(true)}>
         <Plus className="h-3.5 w-3.5" />
         新建模板
       </Button>
@@ -497,7 +497,7 @@ function NewTemplateDialog({ onCreated }: { onCreated: () => void }) {
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-1">
-              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+              <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
                 <X className="h-4 w-4" />
                 取消
               </Button>
@@ -553,7 +553,7 @@ function IssueDialog({ template, onDone }: { template: CouponTemplateView; onDon
 
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+      <Button variant="outline" size="md" onClick={() => setOpen(true)}>
         <Send className="h-3.5 w-3.5" />
         发券
       </Button>
@@ -576,7 +576,7 @@ function IssueDialog({ template, onDone }: { template: CouponTemplateView; onDon
                 <span>券码已生成，可复制发给会员：</span>
                 <Button
                   variant="outline"
-                  size="xs"
+                  size="md"
                   onClick={() => {
                     void navigator.clipboard.writeText(resultCodes.join("\n"));
                     toast.success(`已复制 ${resultCodes.length} 个券码`);
@@ -591,8 +591,8 @@ function IssueDialog({ template, onDone }: { template: CouponTemplateView; onDon
                   <div key={c} className="flex items-center justify-between rounded-lg bg-card px-3 py-1.5">
                     <span className="font-mono text-sm font-semibold">{c}</span>
                     <Button
-                      variant="ghost"
-                      size="xs"
+                      variant="text"
+                      size="md"
                       onClick={() => {
                         void navigator.clipboard.writeText(c);
                         toast.success("已复制： " + c);
@@ -646,7 +646,7 @@ function IssueDialog({ template, onDone }: { template: CouponTemplateView; onDon
                 />
               </div>
               <div className="flex justify-end gap-2 pt-1">
-                <Button variant="outline" onClick={close}>
+                <Button variant="secondary" onClick={close}>
                   <X className="h-4 w-4" />
                   取消
                 </Button>
@@ -692,7 +692,7 @@ function MemberPicker({
       <Input value={query} onChange={(e) => onQuery(e.target.value)} placeholder="搜索会员：姓名 / 宠物名 / 手机号 / 微信号" />
       <div className="max-h-40 space-y-1 overflow-y-auto">
         {results.map((m) => (
-          <button
+          <Button variant="text" size="md" bareContent
             key={m.id}
             type="button"
             onClick={() => onPick(m.id)}
@@ -703,7 +703,7 @@ function MemberPicker({
           >
             <span>{m.name}</span>
             <span className="text-caption text-muted-foreground">{m.phone}</span>
-          </button>
+          </Button>
         ))}
       </div>
     </div>

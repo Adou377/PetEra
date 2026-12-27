@@ -13,10 +13,15 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 import { Search, X } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { MemberLookupRow } from "@/components/layout/member-lookup-row";
-import { searchMemberDirectory, type MemberLookupItem } from "@/lib/member-lookup";
+import {
+  loadMemberDirectoryByIds,
+  searchMemberDirectory,
+  type MemberLookupItem,
+} from "@/lib/member-lookup";
 import { MEMBER_LOOKUP_HINT } from "@/lib/contract/member-lookup";
 import { stageLookupPreset } from "@/lib/member-lookup-preset";
 import { guardNavigate } from "@/lib/navigation-guard";
@@ -53,24 +58,37 @@ export function useMemberLookup(): MemberLookupContextValue {
   return ctx;
 }
 
-function loadRecent(): MemberLookupItem[] {
+// 最近查档只存会员 id：余额 / 赠送金 / 权益 / 在住寄养数都是易变数据，
+// 快照进 localStorage 会过期，展示与带入前必须回查主进程最新档案。
+// 兼容旧版本把完整 MemberLookupItem[] 写进 recent 的历史数据。
+function loadRecentIds(): string[] {
   try {
     const raw = localStorage.getItem(RECENT_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? (parsed as MemberLookupItem[]).slice(0, RECENT_LIMIT) : [];
+    if (!Array.isArray(parsed)) return [];
+    const ids = parsed.map((item) =>
+      typeof item === "string"
+        ? item
+        : item && typeof item === "object"
+          ? (item as { id?: unknown }).id
+          : null
+    );
+    return [...new Set(ids.filter((id): id is string => typeof id === "string" && id.length > 0))].slice(
+      0,
+      RECENT_LIMIT
+    );
   } catch {
     return [];
   }
 }
 
-function saveRecent(member: MemberLookupItem): MemberLookupItem[] {
-  const next = [member, ...loadRecent().filter((m) => m.id !== member.id)].slice(0, RECENT_LIMIT);
+function saveRecentId(id: string): void {
+  const next = [id, ...loadRecentIds().filter((x) => x !== id)].slice(0, RECENT_LIMIT);
   try {
     localStorage.setItem(RECENT_KEY, JSON.stringify(next));
   } catch {
     /* ignore */
   }
-  return next;
 }
 
 function toPosMember(item: MemberLookupItem): PosMember {
@@ -102,11 +120,39 @@ export function MemberLookupProvider({ children }: { children: ReactNode }) {
   const [active, setActive] = useState(0);
   const [activeAction, setActiveAction] = useState(0);
   const [recent, setRecent] = useState<MemberLookupItem[]>([]);
+  const [recentLoading, setRecentLoading] = useState(false);
   const [overwriteTarget, setOverwriteTarget] = useState<MemberLookupItem | null>(null);
   const seqRef = useRef(0);
+  const recentSeqRef = useRef(0);
 
   const resetForMemberChange = usePosCart((s) => s.resetForMemberChange);
   const setPendingBringMember = usePosCart((s) => s.setPendingBringMember);
+
+  // 打开面板时按 id 回查最近查档，保证余额等信息实时
+  const refreshRecent = useCallback(() => {
+    const ids = loadRecentIds();
+    if (ids.length === 0) {
+      recentSeqRef.current += 1;
+      setRecent([]);
+      setRecentLoading(false);
+      return;
+    }
+    const seq = ++recentSeqRef.current;
+    setRecentLoading(true);
+    loadMemberDirectoryByIds(ids)
+      .then((items) => {
+        if (seq !== recentSeqRef.current) return;
+        const byId = new Map(items.map((m) => [m.id, m]));
+        setRecent(ids.map((id) => byId.get(id)).filter((m): m is MemberLookupItem => !!m));
+      })
+      .catch(() => {
+        if (seq !== recentSeqRef.current) return;
+        setRecent([]);
+      })
+      .finally(() => {
+        if (seq === recentSeqRef.current) setRecentLoading(false);
+      });
+  }, []);
 
   const openLookup = useCallback(() => {
     focusToRestore = document.activeElement as HTMLElement | null;
@@ -115,9 +161,9 @@ export function MemberLookupProvider({ children }: { children: ReactNode }) {
     setError(false);
     setActive(0);
     setActiveAction(0);
-    setRecent(loadRecent());
+    refreshRecent();
     setOpen(true);
-  }, []);
+  }, [refreshRecent]);
 
   const closeLookup = useCallback(() => {
     setOpen(false);
@@ -224,18 +270,24 @@ export function MemberLookupProvider({ children }: { children: ReactNode }) {
   const runAction = useCallback(
     (member: MemberLookupItem, action: ActionKey) => {
       closeLookup();
-      setRecent(saveRecent(member));
-      if (action === "bring_to_pos") {
-        runBringToPos(member);
-      } else if (action === "view_profile") {
-        guardNavigate(`/members?member=${member.id}`, (href) => router.push(href));
-      } else if (action === "boarding_checkin") {
-        stageLookupPreset("boarding_checkin", member);
-        guardNavigate("/boarding", () => router.push("/boarding"));
-      } else if (action === "new_appointment") {
-        stageLookupPreset("new_appointment", member);
-        guardNavigate("/appointments", () => router.push("/appointments"));
-      }
+      saveRecentId(member.id);
+      const dispatch = (target: MemberLookupItem) => {
+        if (action === "bring_to_pos") {
+          runBringToPos(target);
+        } else if (action === "view_profile") {
+          guardNavigate(`/members?member=${target.id}`, (href) => router.push(href));
+        } else if (action === "boarding_checkin") {
+          stageLookupPreset("boarding_checkin", target);
+          guardNavigate("/boarding", () => router.push("/boarding"));
+        } else if (action === "new_appointment") {
+          stageLookupPreset("new_appointment", target);
+          guardNavigate("/appointments", () => router.push("/appointments"));
+        }
+      };
+      // 动作执行前再回查一次最新档案，杜绝带入旧余额 / 旧权益
+      void loadMemberDirectoryByIds([member.id])
+        .then(([latest]) => dispatch(latest ?? member))
+        .catch(() => dispatch(member));
     },
     [closeLookup, runBringToPos, router]
   );
@@ -305,14 +357,14 @@ export function MemberLookupProvider({ children }: { children: ReactNode }) {
               className="h-12 w-full bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground"
             />
             {query && (
-              <button
+              <Button variant="text" size="sm" iconOnly
                 type="button"
                 onClick={() => setQuery("")}
                 aria-label="清空输入"
                 className="rounded p-1 text-muted-foreground hover:text-foreground"
               >
                 <X className="h-3.5 w-3.5" />
-              </button>
+              </Button>
             )}
             <kbd className="shrink-0 rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] text-muted-foreground">
               Esc
@@ -328,9 +380,17 @@ export function MemberLookupProvider({ children }: { children: ReactNode }) {
             {!trimmed ? (
               <>
                 <div className="px-3 py-1.5 text-label text-muted-foreground">
-                  {recent.length > 0 ? "最近查档" : "输入会员或宠物信息"}
+                  {recentLoading
+                    ? "读取最近查档…"
+                    : recent.length > 0
+                      ? "最近查档"
+                      : "输入会员或宠物信息"}
                 </div>
-                {recent.length === 0 ? (
+                {recentLoading ? (
+                  <div className="px-3 py-8 text-center text-caption text-muted-foreground" aria-busy="true">
+                    正在刷新余额与会员信息…
+                  </div>
+                ) : recent.length === 0 ? (
                   <div className="px-3 py-8 text-center text-caption text-muted-foreground">
                     可按「{MEMBER_LOOKUP_HINT}」检索，选中后直接发起业务动作
                     <br />
@@ -369,13 +429,13 @@ export function MemberLookupProvider({ children }: { children: ReactNode }) {
               <div role="alert" className="px-3 py-10 text-center text-caption text-destructive">
                 查询失败，请重试
                 <div className="mt-2">
-                  <button
+                  <Button variant="link" size="sm"
                     type="button"
                     onClick={() => guardNavigate("/members", (href) => router.push(href))}
-                    className="underline underline-offset-2"
+                    className="underline underline-offset-2 h-auto"
                   >
                     前往会员中心
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : !current ? (
@@ -390,13 +450,13 @@ export function MemberLookupProvider({ children }: { children: ReactNode }) {
                   可按「{MEMBER_LOOKUP_HINT}」重试，或在会员中心新建档案
                 </span>
                 <div className="mt-2">
-                  <button
+                  <Button variant="link" size="sm"
                     type="button"
                     onClick={() => guardNavigate("/members", (href) => router.push(href))}
-                    className="text-foreground underline underline-offset-2"
+                    className="text-foreground underline underline-offset-2 h-auto"
                   >
                     前往会员中心
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : (

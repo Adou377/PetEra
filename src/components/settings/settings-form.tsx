@@ -184,10 +184,10 @@ export function SettingsCardFooter({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        <Button variant="ghost" size="sm" onClick={onReset} disabled={!dirty || pending}>
+        <Button variant="text" size="md" onClick={onReset} disabled={!dirty || pending}>
           撤销修改
         </Button>
-        <Button size="sm" className="min-w-[7.5rem]" onClick={onSave} disabled={!dirty || pending}>
+        <Button size="md" className="min-w-[7.5rem]" onClick={onSave} disabled={!dirty || pending}>
           {display === "saving" ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : display === "error" ? (

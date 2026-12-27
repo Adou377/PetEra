@@ -102,7 +102,7 @@ export function SettingsDataGate({ children }: { children: ReactNode }) {
             </p>
           </div>
         </div>
-        <Button variant="outline" size="sm" className="mt-4" onClick={reload}>
+        <Button variant="outline" size="md" className="mt-4" onClick={reload}>
           <RefreshCw className="h-3.5 w-3.5" />
           重试
         </Button>

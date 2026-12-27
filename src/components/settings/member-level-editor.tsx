@@ -471,7 +471,7 @@ export function MemberLevelsEditor({
         <Button
           type="button"
           variant="outline"
-          size="sm"
+          size="md"
           onClick={addLevel}
           disabled={pending || activeEditingKey !== null}
           className="shrink-0"
@@ -626,8 +626,8 @@ export function MemberLevelsEditor({
                           <div className="flex items-center justify-end gap-1">
                             <Button
                               type="button"
-                              variant="default"
-                              size="icon-sm"
+                              variant="primary"
+                              size="md" iconOnly
                               title="完成并保存"
                               aria-label="完成并保存"
                               onClick={() => void finishEdit()}
@@ -637,8 +637,8 @@ export function MemberLevelsEditor({
                             </Button>
                             <Button
                               type="button"
-                              variant="ghost"
-                              size="icon-sm"
+                              variant="outline"
+                              size="md" iconOnly
                               title="取消编辑"
                               aria-label="取消编辑"
                               onClick={cancelEdit}
@@ -692,8 +692,8 @@ export function MemberLevelsEditor({
                       <div className="flex items-center justify-end gap-1">
                         <Button
                           type="button"
-                          variant="ghost"
-                          size="icon-sm"
+                          variant="outline"
+                          size="md" iconOnly
                           title="编辑该等级"
                           aria-label="编辑该等级"
                           onClick={() => startEdit(level)}
@@ -703,9 +703,10 @@ export function MemberLevelsEditor({
                         </Button>
                         {!isBase ? (
                           <Button
+                          danger
                             type="button"
-                            variant="ghost"
-                            size="icon-sm"
+                            variant="outline"
+                            size="md" iconOnly
                             title="删除该等级"
                             aria-label="删除该等级"
                             onClick={() => onRequestDelete(level)}
@@ -742,8 +743,8 @@ export function MemberLevelsEditor({
                     {renderPreview(level)}
                     <Button
                       type="button"
-                      variant="ghost"
-                      size="xs"
+                      variant="primary"
+                      size="md"
                       onClick={() => void finishEdit()}
                       disabled={pending}
                     >
@@ -752,8 +753,8 @@ export function MemberLevelsEditor({
                     </Button>
                     <Button
                       type="button"
-                      variant="ghost"
-                      size="icon-sm"
+                      variant="outline"
+                      size="md" iconOnly
                       title="取消编辑"
                       aria-label="取消编辑"
                       onClick={cancelEdit}
@@ -895,8 +896,8 @@ export function MemberLevelsEditor({
                 <div className="flex shrink-0 items-center gap-1">
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="icon-sm"
+                    variant="outline"
+                    size="md" iconOnly
                     title="编辑该等级"
                     aria-label="编辑该等级"
                     onClick={() => startEdit(level)}
@@ -906,9 +907,10 @@ export function MemberLevelsEditor({
                   </Button>
                   {!isBase ? (
                     <Button
+                          danger
                       type="button"
-                      variant="ghost"
-                      size="icon-sm"
+                      variant="outline"
+                      size="md" iconOnly
                       title="删除该等级"
                       aria-label="删除该等级"
                       onClick={() => onRequestDelete(level)}

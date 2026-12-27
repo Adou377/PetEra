@@ -131,7 +131,7 @@ export function CageBoard({
           <p className="mt-3 text-body text-muted-foreground">
             还没有笼位，去添加第一个吧
           </p>
-          <Button size="sm" className="mt-4" onClick={onCreateCage}>
+          <Button size="md" className="mt-4" onClick={onCreateCage}>
             新增笼位
           </Button>
         </div>
@@ -242,29 +242,29 @@ function CageCard({
       )}
 
       <div className="mt-2.5 flex items-center gap-1.5">
-        <button
+        <Button variant="text" size="sm"
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             onEdit();
           }}
           onKeyDown={(e) => e.stopPropagation()}
-          className="rounded bg-secondary px-2 py-0.5 text-caption text-muted-foreground hover:text-foreground"
+          className="rounded bg-secondary px-2 py-0.5 text-caption text-muted-foreground hover:text-foreground h-auto"
         >
           编辑
-        </button>
+        </Button>
         {cage.status !== "OCCUPIED" && (
-          <button
+          <Button variant="text" size="sm"
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               handleStatus(cage.status === "MAINTENANCE" ? "FREE" : "MAINTENANCE");
             }}
             onKeyDown={(e) => e.stopPropagation()}
-            className="rounded bg-secondary px-2 py-0.5 text-caption text-muted-foreground hover:text-foreground"
+            className="rounded bg-secondary px-2 py-0.5 text-caption text-muted-foreground hover:text-foreground h-auto"
           >
             {cage.status === "MAINTENANCE" ? "置空闲" : "维修"}
-          </button>
+          </Button>
         )}
       </div>
     </motion.div>
@@ -396,7 +396,7 @@ function CageForm({
           <Label>规格</Label>
           <div className="grid grid-cols-3 gap-2">
             {(["SMALL", "MEDIUM", "LARGE"] as const).map((s) => (
-              <button
+              <Button variant="text" size="md" bareContent pressFeedback={false}
                 key={s}
                 type="button"
                 onClick={() => handleSizeChange(s)}
@@ -407,7 +407,7 @@ function CageForm({
                 }
               >
                 {SIZE_LABEL[s]}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -441,13 +441,13 @@ function CageForm({
               </span>
             )}
             {presets[size] > 0 && (
-              <button
+              <Button variant="link" size="sm"
                 type="button"
                 onClick={restorePreset}
-                className="text-primary hover:underline"
+                className="text-primary hover:underline h-auto"
               >
                 恢复预设价
-              </button>
+              </Button>
             )}
           </div>
         </div>

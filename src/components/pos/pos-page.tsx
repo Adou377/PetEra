@@ -246,13 +246,13 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
             <span className="flex items-center gap-1.5 rounded-lg bg-warning/15 px-2.5 py-1 text-caption font-medium text-warning">
               <ListRestart className="h-3.5 w-3.5" />
               结算中：待结算单 {pendingOrderNo}
-              <button
+              <Button variant="link" size="sm" iconOnly
                 onClick={() => setUnloadOpen(true)}
                 className="ml-1 text-warning/70 hover:text-warning"
                 title="取消载入"
               >
                 <X className="h-3.5 w-3.5" />
-              </button>
+              </Button>
             </span>
           )}
         </div>
@@ -260,7 +260,7 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
-            size="sm"
+            size="md"
             onClick={handleHold}
             disabled={holding || loading || items.length === 0 || !!pendingOrderNo}
             title={pendingOrderNo ? "待结算单请直接结算，不能再次挂单" : "暂存当前购物车，不产生库存与收款"}
@@ -273,7 +273,7 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
           <div className="relative">
             <Button
               variant="outline"
-              size="sm"
+              size="md"
               onClick={() => setPendingOpen((v) => !v)}
               disabled={loading}
             >
@@ -302,7 +302,7 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
                       key={o.id}
                       className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 hover:bg-secondary"
                     >
-                      <button
+                      <Button variant="text" size="md" bareContent pressFeedback={false}
                         onClick={() => handleLoadPending(o)}
                         disabled={loading}
                         className="min-w-0 flex-1 text-left"
@@ -325,16 +325,17 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
                             : `${o.memberName ?? "散客"}${o.memberPhone ? ` · ${o.memberPhone}` : ""}`}
                           {` · ${o.itemCount} 件`}
                         </div>
-                      </button>
+                      </Button>
                       <div className="flex shrink-0 items-center gap-1">
                         <span className="tabular text-body font-semibold">
                           ¥{o.totalAmount.toFixed(2)}
                         </span>
                         <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          className="text-muted-foreground hover:text-destructive"
+                          variant="outline"
+                          size="md" iconOnly
+                          danger
                           title="取消待结算单"
+                          aria-label="取消待结算单"
                           onClick={() => setCancelTarget(o)}
                         >
                           <Trash2 className="h-3.5 w-3.5" />

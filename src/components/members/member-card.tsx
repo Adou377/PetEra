@@ -7,6 +7,7 @@ import { getBenefitRibbon } from "./benefit-ribbon";
 import { formatMemberDate, formatMoney, moneySizeClass } from "./member-format";
 import { LevelBadge, LevelBar } from "./level-badge";
 import type { MemberListItem } from "./member-list";
+import { Button } from "@/components/ui/button";
 
 /** 权益状态徽章映射：仅 getBenefitRibbon 命中的 EXPIRED / SUSPENDED 两态出现 */
 const STATUS_BADGE = {
@@ -59,7 +60,7 @@ export function MemberCard({
   ].join(" ");
 
   return (
-    <button
+    <Button variant="text" size="md" bareContent pressFeedback={false}
       type="button"
       data-member-index={index}
       onClick={onOpen}
@@ -208,6 +209,6 @@ export function MemberCard({
           {expiresText}
         </div>
       </div>
-    </button>
+    </Button>
   );
 }

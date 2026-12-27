@@ -195,13 +195,13 @@ export function LoginForm() {
             </div>
             {hasAccounts === true && (
               <div className="-mt-2 flex justify-end">
-                <button
+                <Button variant="link" size="sm"
                   type="button"
                   onClick={() => setForgotOpen(true)}
-                  className="text-xs text-primary-ink transition-colors hover:underline"
+                  className="text-xs text-primary-ink transition-colors hover:underline h-auto"
                 >
                   忘记密码？
-                </button>
+                </Button>
               </div>
             )}
             <Button type="submit" className="w-full" disabled={pending}>

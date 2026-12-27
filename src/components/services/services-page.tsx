@@ -81,11 +81,11 @@ export function ServicesPage() {
               ))}
             </TabsList>
             <div className="flex gap-2">
-              <Button size="sm" onClick={() => setCategoryOpen(true)}>
+              <Button size="md" onClick={() => setCategoryOpen(true)}>
                 <FolderPlus className="h-4 w-4" />
                 新建分类
               </Button>
-              <Button size="sm" onClick={() => setNewOpen(true)}>
+              <Button size="md" onClick={() => setNewOpen(true)}>
                 <Plus className="h-3.5 w-3.5" />
                 新建服务
               </Button>
@@ -108,7 +108,7 @@ export function ServicesPage() {
                   <p>
                     {category === "ALL" ? "还没有服务项目，去创建第一个吧" : "该分类下暂无服务"}
                   </p>
-                  <Button size="sm" className="mt-2" onClick={() => setNewOpen(true)}>
+                  <Button size="md" className="mt-2" onClick={() => setNewOpen(true)}>
                     <Plus className="h-3.5 w-3.5" />
                     新建服务
                   </Button>
@@ -171,20 +171,22 @@ export function ServicesPage() {
                         <Td>
                           <div className="flex items-center justify-end gap-1">
                             <Button
-                              variant="ghost"
-                              size="icon-xs"
+                              variant="outline"
+                              size="md" iconOnly
                               onClick={() => setEditing(s)}
                               title="编辑"
+                              aria-label="编辑服务"
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
                             <Button
-                              variant="ghost"
-                              size="icon-xs"
+                              variant="outline"
+                              size="md" iconOnly
                               onClick={() =>
                                 handleToggle(s.id, s.status === "ON_SALE" ? "OFF_SALE" : "ON_SALE")
                               }
                               title={s.status === "ON_SALE" ? "下架" : "上架"}
+                              aria-label={s.status === "ON_SALE" ? "下架服务" : "上架服务"}
                             >
                               {s.status === "ON_SALE" ? (
                                 <ToggleRight className="h-3.5 w-3.5 text-success" />

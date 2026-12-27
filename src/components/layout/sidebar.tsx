@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BrandIcon } from "@/components/brand/brand-icon";
+import { Button } from "@/components/ui/button";
 
 type NavItem = {
   href: string;
@@ -156,7 +157,7 @@ function NavGroupView({ group }: { group: NavGroup }) {
 
   return (
     <div>
-      <button
+      <Button variant="text" size="md" bareContent pressFeedback={false}
         type="button"
         onClick={() => setGroupCollapsed(group.title, !collapsed)}
         aria-expanded={!collapsed}
@@ -175,7 +176,7 @@ function NavGroupView({ group }: { group: NavGroup }) {
             collapsed ? "-rotate-90" : "rotate-0"
           )}
         />
-      </button>
+      </Button>
 
       <div
         className={cn(

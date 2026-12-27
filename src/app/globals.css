@@ -437,6 +437,98 @@
   animation: reminder-bell-nudge 5s ease-in-out infinite;
 }
 
+/* ============ 按钮交互与内容过渡（全站唯一实现，见 src/components/ui/button.tsx） ============
+ * 标准属性 180ms，transform 按下 120ms / 回弹 180ms；一条 transition-all 不混用时长。
+ * 点击反馈统一为下压 1px（不叠加缩放）；aria-haspopup 按钮例外，避免弹层瞬间错位。
+ * 常量写在顶层 CSS（不依赖 Tailwind 类扫描），保证编译产物必然包含。 */
+.petera-button {
+  transition-property:
+    background-color, color, border-color, box-shadow, width, height, padding,
+    border-radius, font-size, opacity, transform, translate, scale;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+.petera-button:active:not([disabled]):not([data-disabled]):not([aria-disabled="true"]):not([aria-haspopup]):not([data-press-feedback="false"]) {
+  transform: translateY(1px);
+  transition-duration: 120ms;
+}
+/* 加载 / 成功态由原生 disabled 防重复提交，但不套用禁用态的半透明 */
+.petera-button[data-busy="true"],
+.petera-button[data-success="true"] {
+  opacity: 1;
+  cursor: progress;
+}
+.petera-button-content {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+}
+.petera-button-slot {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  transition:
+    opacity 150ms ease-out,
+    transform 150ms ease-out;
+}
+.petera-button-slot[data-active="true"] {
+  opacity: 1;
+  /* 必须为 none：任何非 none 的 transform 都会让 slot 成为 absolute 后代的包含块，
+     导致按钮内角标（如顶栏提醒红点）相对 16px 图标定位而盖住图标/按钮本身。
+     从 translateY(3px) 到 none 仍可正常插值过渡。 */
+  transform: none;
+  visibility: visible;
+  transition:
+    opacity 150ms ease-out,
+    transform 150ms ease-out,
+    visibility 0s;
+}
+.petera-button-slot[data-active="false"] {
+  opacity: 0;
+  transform: translateY(3px);
+  pointer-events: none;
+  /* 淡出结束后才隐藏：innerText 不会读到三份文案，visibility:hidden 仍参与 grid 尺寸计算（stableWidth 不失效） */
+  visibility: hidden;
+  transition:
+    opacity 150ms ease-out,
+    transform 150ms ease-out,
+    visibility 0s linear 150ms;
+}
+/* 非 stableWidth：非激活槽绝对定位，不参与宽度计算 */
+.petera-button-content[data-stable-width="false"] .petera-button-slot[data-active="false"] {
+  position: absolute;
+}
+/* stableWidth：三槽共同撑开 grid，宽度恒为最宽槽，切换零抖动 */
+.petera-button-content[data-stable-width="true"] .petera-button-slot[data-active="false"] {
+  position: static;
+}
+@keyframes petera-button-content-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.petera-button-slot-enter {
+  animation: petera-button-content-in 150ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .petera-button:active {
+    transform: none !important;
+  }
+  .petera-button-slot {
+    transition-duration: 100ms !important;
+  }
+  .petera-button-slot-enter {
+    animation: none !important;
+  }
+}
+
 /* ============ 主题切换过渡 ============
  * 切换明暗的瞬间由 theme-provider 给 <html> 加 .theme-switching，约 200ms 后移除。
  * 过渡挂在 <html> 的短时类上（不是 body —— body 上的 color/background 过渡只影响

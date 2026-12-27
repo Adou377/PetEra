@@ -5,7 +5,8 @@
   "main": "dist/electron/main.mjs",
   "scripts": {
     "build": "next build",
-    "lint": "eslint",
+    "lint": "eslint && npm run lint:button",
+    "lint:button": "node scripts/check-button-reuse.cjs",
     "clean:next": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\"",
     "esbuild:electron": "node scripts/esbuild-electron.cjs",
     "electron:dev": "concurrently -k -n next,electron -c blue,green \"next dev\" \"wait-on tcp:127.0.0.1:3000 && npm run esbuild:electron && node scripts/electron-dev-launch.cjs\"",

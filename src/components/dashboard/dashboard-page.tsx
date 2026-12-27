@@ -197,7 +197,7 @@ function SectionRail({ ready }: { ready: boolean }) {
         const isActive = active === a.id;
         const Icon = a.icon;
         return (
-          <button
+          <Button variant="text" size="md" bareContent pressFeedback={false}
             key={a.id}
             type="button"
             onClick={() => jump(a.id)}
@@ -220,7 +220,7 @@ function SectionRail({ ready }: { ready: boolean }) {
               <Icon className="h-3.5 w-3.5" />
             </span>
             <span className="text-[13px] leading-tight">{a.label}</span>
-          </button>
+          </Button>
         );
       })}
     </nav>
@@ -243,7 +243,7 @@ function SectionChips() {
       className="flex gap-1.5 overflow-x-auto pb-0.5 xl:hidden"
     >
       {ANCHORS.map((a) => (
-        <button
+        <Button variant="text" size="sm" bareContent pressFeedback={false}
           key={a.id}
           type="button"
           onClick={() => jump(a.id)}
@@ -254,7 +254,7 @@ function SectionChips() {
           )}
         >
           {a.label}
-        </button>
+        </Button>
       ))}
     </nav>
   );
@@ -442,7 +442,7 @@ export function DashboardPage() {
           className="flex flex-col items-center gap-2 py-24 text-body text-muted-foreground"
         >
           <p>看板数据加载失败：{error}</p>
-          <Button variant="outline" size="sm" onClick={reload}>
+          <Button variant="outline" size="md" onClick={reload}>
             <RotateCcw className="h-4 w-4" />
             重试
           </Button>
@@ -470,7 +470,7 @@ export function DashboardPage() {
 
             {/* ============ 首屏：6 张 KPI 卡 + 利润构成比例条 ============ */}
             <section id="overview" className="scroll-mt-6">
-              {/* ⚠️ 必须显式 items-stretch：KPI 卡是 <button>，浏览器会按 baseline 对齐
+              {/* ⚠️ 必须显式 items-stretch：KPI 卡是 Button 渲染的按钮元素，浏览器会按 baseline 对齐
                 grid item（按钮默认 vertical-align: baseline），导致「客流」这类
                 数值较短的卡片整体上移 2px，整排基线错位。 */}
               <div className="grid grid-cols-2 items-stretch gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -922,7 +922,7 @@ export function DashboardPage() {
                     )}
                     <Button
                       variant="outline"
-                      size="sm"
+                      size="md"
                       className="w-full"
                       onClick={() => {
                         // 带当前周期跳转，提成页直接落在同一统计区间

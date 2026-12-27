@@ -175,11 +175,11 @@ export function OrdersPage() {
                 className="h-9 w-64 rounded-lg border border-input bg-card pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/30"
               />
             </div>
-            <Button variant="outline" size="sm" onClick={handleKeyword}>
+            <Button variant="outline" size="md" onClick={handleKeyword}>
               <Search className="h-4 w-4" />
               搜索
             </Button>
-            <Button variant="outline" size="sm" onClick={() => void exportCsv()}>
+            <Button variant="outline" size="md" onClick={() => void exportCsv()}>
               <Download className="h-4 w-4" />
               导出 CSV
             </Button>
@@ -396,7 +396,7 @@ function OrderDetailSheet({
             {detail && !loading && (
               <Button
                 variant="outline"
-                size="sm"
+                size="md"
                 className="shrink-0"
                 onClick={() => void openReceipt()}
               >
@@ -559,8 +559,8 @@ function OrderDetailSheet({
                     该订单尚未收款。可在收银台取单结算，或在此取消；取消后订单标记为「已取消」，不产生库存与资金副作用。
                   </p>
                   <Button
-                    variant="destructive"
-                    size="sm"
+                    variant="text" danger
+                    size="md"
                     className="mt-3"
                     onClick={() => setCancelPendingOpen(true)}
                   >
@@ -580,7 +580,7 @@ function OrderDetailSheet({
                     </div>
                   </div>
                   <Button
-                    size="sm"
+                    size="md"
                     className="shrink-0"
                     onClick={() => setConvertOpen(true)}
                   >
@@ -601,8 +601,8 @@ function OrderDetailSheet({
                       </div>
                     </div>
                     <Button
-                      variant="destructive"
-                      size="sm"
+                      variant="text" danger
+                      size="md"
                       onClick={() => setRefundOpen(true)}
                     >
                       <Undo2 className="h-3.5 w-3.5" />
@@ -871,12 +871,12 @@ function RefundDialog({
           </p>
 
           <div className="flex justify-end gap-2 pt-1">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
+            <Button variant="secondary" onClick={() => onOpenChange(false)}>
               <X className="h-4 w-4" />
               取消
             </Button>
             <Button
-              variant="destructive"
+              variant="text" danger
               onClick={submit}
               disabled={pending || Object.keys(selected).length === 0}
             >

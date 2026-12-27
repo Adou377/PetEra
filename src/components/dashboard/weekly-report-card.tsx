@@ -55,7 +55,7 @@ export function WeeklyReportCard({
 
   return (
     <div className="rounded-[20px] border border-border/60 bg-card shadow-card">
-      <button
+      <Button variant="text" size="md" bareContent pressFeedback={false}
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
@@ -77,7 +77,7 @@ export function WeeklyReportCard({
         <ChevronDown
           className={cn("h-4 w-4 text-muted-foreground transition-transform", open && "rotate-180")}
         />
-      </button>
+      </Button>
 
       <Collapse open={open}>
         <div className="space-y-4 border-t border-border/60 px-5 py-4">
@@ -101,7 +101,7 @@ export function WeeklyReportCard({
               {data.revenueMix.map((m) => `${m.label} ¥${formatYuan(m.value)}`).join(" · ") || "—"}
               {profit.costEstimated ? "（成本含估算*）" : ""}
             </div>
-            <Button variant="outline" size="sm" onClick={() => void exportGoods()}>
+            <Button variant="outline" size="md" onClick={() => void exportGoods()}>
               <Download className="h-3.5 w-3.5" />
               导出商品销售汇总
             </Button>

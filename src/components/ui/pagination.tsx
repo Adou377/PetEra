@@ -194,8 +194,8 @@ export function Pagination({
       </div>
       <div className="flex items-center gap-1">
         <Button
-          variant="ghost"
-          size="icon"
+          variant="text"
+          size="md" iconOnly
           className="h-8 w-8"
           disabled={current <= 1}
           onClick={() => changePage(current - 1)}
@@ -211,8 +211,8 @@ export function Pagination({
           ) : (
             <Button
               key={item}
-              variant="ghost"
-              size="icon"
+              variant="text"
+              size="md" iconOnly
               className={cn(
                 "h-8 min-w-8 w-auto px-2 text-caption tabular-nums",
                 item === current && "bg-secondary text-foreground"
@@ -225,8 +225,8 @@ export function Pagination({
           )
         )}
         <Button
-          variant="ghost"
-          size="icon"
+          variant="text"
+          size="md" iconOnly
           className="h-8 w-8"
           disabled={current >= pageCount}
           onClick={() => changePage(current + 1)}

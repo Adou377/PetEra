@@ -162,7 +162,7 @@ function ModeCard() {
           const active = option.value === mode;
           const Icon = option.icon;
           return (
-            <button
+            <Button variant="text" size="sm" bareContent pressFeedback={false}
               key={option.value}
               ref={(node) => {
                 buttonsRef.current[index] = node;
@@ -191,7 +191,7 @@ function ModeCard() {
             >
               <Icon className="h-3.5 w-3.5" aria-hidden="true" />
               {option.label}
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -250,8 +250,8 @@ function ColorCard() {
             <span className="h-7 w-7 shrink-0 rounded-control bg-primary ring-1 ring-foreground/10" />
             <span className="text-label font-mono tabular text-foreground">{primary}</span>
             <Button
-              variant="ghost"
-              size="icon-sm"
+              variant="text"
+              size="md" iconOnly
               title="复制色值"
               aria-label="复制色值"
               onClick={copyHex}
@@ -334,7 +334,7 @@ function PresetPalette({
         {THEME_PRESETS.map((preset, index) => {
           const active = matched?.id === preset.id;
           return (
-            <button
+            <Button variant="text" size="md" bareContent pressFeedback={false}
               key={preset.id}
               ref={(node) => {
                 buttonsRef.current[index] = node;
@@ -383,7 +383,7 @@ function PresetPalette({
               >
                 {preset.label}
               </span>
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -749,7 +749,7 @@ function ResetRow() {
 
         <Button
           variant="outline"
-          size="sm"
+          size="md"
           onClick={() => {
             // 已经是默认时不再弹确认框：这一确认毫无意义
             if (isDefault) {

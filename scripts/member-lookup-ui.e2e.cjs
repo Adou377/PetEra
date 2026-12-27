@@ -40,6 +40,17 @@ async function main() {
       return t.includes("搜索会员 / 宠物");
     }, 20000);
 
+    // 全新 userData 首次登录 800ms 后会弹「致用户的一封信」，先关掉，避免遮挡查档面板
+    await waitFor(async () => {
+      return await session.eval(`(() => {
+        const btn = [...document.querySelectorAll('button')].find(b => b.textContent.includes('我知道了'));
+        if (!btn) return false;
+        btn.click();
+        return true;
+      })()`);
+    }, 6000).catch(() => {});
+    await new Promise((r) => setTimeout(r, 400));
+
     // 1. 顶栏入口：简化文案 + 快捷键徽标（字段罗列移入面板）
     const header = await session.eval(`(() => {
       const b = Array.from(document.querySelectorAll('header button')).find(x => x.textContent.includes('搜索会员 / 宠物'));
@@ -73,7 +84,7 @@ async function main() {
     });
     const panelText = await session.eval(`document.querySelector('[data-slot="dialog-content"]')?.innerText ?? ''`);
     assert.check("空态说明检索字段并给出下一步", () => {
-      assert.ok(panelText.includes("姓名 · 宠物名 · 手机号 · 微信号"), panelText);
+      assert.ok(panelText.includes("姓名 · 宠物名 · 手机号 · 微信号"), `panelText=${JSON.stringify(panelText)}`);
     });
 
     // 3. 造测试会员（走主进程 IPC，与业务创建完全同源）
@@ -196,6 +207,62 @@ async function main() {
       return t.includes("散客开单");
     }, 8000);
     assert.check("× 清除走既有逻辑成功转散客", () => {
+      assert.ok(true);
+    });
+
+    // 5.5 最近查档不复用历史余额快照：充值后回查最新余额，带入收银台也一致
+    const memberId = JSON.parse(created).memberId;
+    const recharge = async (amountCents, giftCents) =>
+      session.eval(`(async () => {
+        const r = await window.desktop.api.invoke("member:addBalance", {
+          args: { memberId: ${JSON.stringify(memberId)}, amountCents: ${amountCents}, giftCents: ${giftCents} },
+          token: localStorage.getItem("pm.token"),
+        });
+        return JSON.stringify(r);
+      })()`);
+    await recharge(100000, 20000); // 1000 本金 + 200 赠送 = 1200
+    await recharge(50000, 0);      // 再充 500 → 最新余额 1700
+    // 故意写入旧版本完整对象快照（余额 1200），验证兼容旧缓存且不被旧值污染
+    await session.eval(`(() => {
+      localStorage.setItem("petera.memberLookup.recent", JSON.stringify([
+        { id: ${JSON.stringify(memberId)}, name: ${JSON.stringify(NAME)}, balance: 1200, giftBalance: 200 }
+      ]));
+      return true;
+    })()`);
+    await session.send("Input.dispatchKeyEvent", {
+      type: "keyDown",
+      modifiers: 2,
+      key: "k",
+      code: "KeyK",
+      windowsVirtualKeyCode: 75,
+    });
+    await session.send("Input.dispatchKeyEvent", { type: "keyUp", modifiers: 2, key: "k", code: "KeyK", windowsVirtualKeyCode: 75 });
+    await waitFor(async () => {
+      return await session.eval(`!!document.querySelector('[role="combobox"]')`);
+    }, 8000);
+    await waitFor(async () => {
+      const t = await session.eval(`document.querySelector('[data-slot="dialog-content"]')?.innerText ?? ''`);
+      return t.includes("余额 ¥1700.00");
+    }, 10000).catch(async () => {
+      const dbg = await session.eval(`({
+        text: document.querySelector('[data-slot="dialog-content"]')?.innerText ?? '',
+        recent: localStorage.getItem("petera.memberLookup.recent")
+      })`);
+      console.log("  · 最近查档面板诊断:", JSON.stringify(dbg));
+      throw new Error("最近查档未显示最新余额");
+    });
+    const recentText = await session.eval(`document.querySelector('[data-slot="dialog-content"]')?.innerText ?? ''`);
+    assert.check("最近查档显示最新余额而非历史快照", () => {
+      assert.ok(recentText.includes("余额 ¥1700.00"), recentText);
+      assert.ok(recentText.includes("含赠送 ¥200.00"), recentText);
+      assert.eq(recentText.includes("余额 ¥1200.00"), false, recentText);
+    });
+    await dispatchKey(session, "Enter", "Enter");
+    await waitFor(async () => {
+      const t = await session.eval("document.body.innerText");
+      return t.includes("余额 ¥1700.00");
+    }, 10000);
+    assert.check("从最近查档带入收银台使用最新余额", () => {
       assert.ok(true);
     });
 

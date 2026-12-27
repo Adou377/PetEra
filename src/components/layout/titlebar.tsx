@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Copy, Minus, Square, X } from "lucide-react";
 import { BrandIcon } from "@/components/brand/brand-icon";
+import { Button } from "@/components/ui/button";
 
 const TITLEBAR_HEIGHT = "2.25rem";
 const subscribeNoop = () => () => {};
@@ -55,7 +56,7 @@ export function TitleBar() {
 
       {!isMac && (
         <div className="ml-auto flex h-full items-stretch [-webkit-app-region:no-drag]">
-          <button
+          <Button variant="text" size="md" bareContent pressFeedback={false}
             type="button"
             onClick={() => void win.minimize()}
             title="最小化"
@@ -63,8 +64,8 @@ export function TitleBar() {
             className="flex w-11 items-center justify-center text-muted-foreground transition-colors hover:bg-secondary/80 hover:text-foreground"
           >
             <Minus className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button variant="text" size="md" bareContent pressFeedback={false}
             type="button"
             onClick={() => void win.toggleMaximize()}
             title={maximized ? "还原" : "最大化"}
@@ -72,8 +73,8 @@ export function TitleBar() {
             className="flex w-11 items-center justify-center text-muted-foreground transition-colors hover:bg-secondary/80 hover:text-foreground"
           >
             {maximized ? <Copy className="h-3.5 w-3.5" /> : <Square className="h-3.5 w-3.5" />}
-          </button>
-          <button
+          </Button>
+          <Button variant="text" size="md" bareContent pressFeedback={false}
             type="button"
             onClick={() => void win.close()}
             title="关闭"
@@ -81,7 +82,7 @@ export function TitleBar() {
             className="flex w-11 items-center justify-center text-muted-foreground transition-colors hover:bg-destructive hover:text-destructive-foreground"
           >
             <X className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       )}
     </header>

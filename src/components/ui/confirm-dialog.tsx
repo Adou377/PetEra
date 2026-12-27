@@ -65,15 +65,18 @@ export function ConfirmDialog({
               {secondaryAction.pending ? "保存中…" : secondaryAction.label}
             </Button>
           ) : null}
-          <Button variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>
+          <Button variant="secondary" disabled={pending} onClick={() => onOpenChange(false)}>
             {cancelLabel}
           </Button>
           <Button
-            variant={tone === "destructive" ? "destructive" : "default"}
-            disabled={pending || confirmDisabled}
+            variant="primary"
+            danger={tone === "destructive"}
+            loading={pending}
+            loadingLabel="处理中…"
+            disabled={confirmDisabled}
             onClick={onConfirm}
           >
-            {pending ? "处理中…" : confirmLabel}
+            {confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -22,6 +22,7 @@ import {
   searchAppointmentMembers,
 } from "@/app/(app)/appointments/actions";
 import type { AppointmentFormData, AppointmentMember } from "@/app/(app)/appointments/actions";
+import { Button } from "@/components/ui/button";
 
 export function NewAppointmentDialog({
   open,
@@ -299,7 +300,7 @@ function TypeCard({
   onClick: () => void;
 }) {
   return (
-    <button
+    <Button variant="text" size="md" bareContent pressFeedback={false}
       type="button"
       onClick={onClick}
       className={
@@ -310,7 +311,7 @@ function TypeCard({
     >
       {icon}
       <span className="text-body font-semibold">{title}</span>
-    </button>
+    </Button>
   );
 }
 

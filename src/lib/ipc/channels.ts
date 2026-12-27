@@ -14,6 +14,7 @@ export const Channel = {
 
   // 会员
   memberLookup: "member:lookup",
+  memberLookupByIds: "member:lookupByIds",
   memberList: "member:list",
   memberDetail: "member:detail",
   memberCreate: "member:create",

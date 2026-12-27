@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ArrowUp } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 
 /**
  * 返回顶部悬浮按钮（全局通用）。
@@ -43,7 +44,7 @@ export function BackToTopButton({
   };
 
   return (
-    <button
+    <Button variant="primary" size="md" shape="pill" bareContent pressFeedback={false}
       type="button"
       aria-label="返回顶部"
       tabIndex={visible ? 0 : -1}
@@ -60,6 +61,6 @@ export function BackToTopButton({
       )}
     >
       <ArrowUp className="h-4 w-4" />
-    </button>
+    </Button>
   );
 }

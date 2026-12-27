@@ -183,14 +183,14 @@ export function HelpPage() {
           <summary className="cursor-pointer text-label font-medium">查看目录</summary>
           <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5">
             {ALL_SECTIONS.map((section) => (
-              <button
+              <Button variant="text" size="sm" bareContent
                 key={section.id}
                 type="button"
                 onClick={() => goTo(section.id)}
                 className="rounded-md px-2 py-1.5 text-left text-caption text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
               >
                 {section.title}
-              </button>
+              </Button>
             ))}
           </div>
         </details>
@@ -230,7 +230,7 @@ export function HelpPage() {
       {/* 返回顶部：滚动超过阈值后浮现，portal 到 body 避免被页面过渡容器影响 */}
       {mounted &&
         createPortal(
-          <button
+          <Button variant="text" size="md" shape="pill" bareContent pressFeedback={false}
             type="button"
             onClick={scrollToTop}
             aria-label="返回顶部"
@@ -242,7 +242,7 @@ export function HelpPage() {
             )}
           >
             <ArrowUp className="h-4 w-4" />
-          </button>,
+          </Button>,
           document.body
         )}
     </div>
@@ -261,7 +261,7 @@ function TocButton({
   onClick: (id: string) => void;
 }) {
   return (
-    <button
+    <Button variant="text" size="sm" bareContent
       type="button"
       onClick={() => onClick(id)}
       className={cn(
@@ -272,7 +272,7 @@ function TocButton({
       )}
     >
       {title}
-    </button>
+    </Button>
   );
 }
 

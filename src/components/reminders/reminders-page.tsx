@@ -245,8 +245,8 @@ export function RemindersPage() {
                   {pending && (
                     <>
                       <Button
-                        variant="ghost"
-                        size="xs"
+                        variant="text"
+                        size="md"
                         disabled={busyId === r.id}
                         onClick={() => handleResolve(r.id, dismissReminder)}
                         title="忽略（不再提示）"
@@ -256,7 +256,7 @@ export function RemindersPage() {
                       </Button>
                       <Button
                         variant="secondary"
-                        size="xs"
+                        size="md"
                         disabled={busyId === r.id}
                         onClick={() => handleResolve(r.id, markReminderDone)}
                       >
@@ -266,7 +266,7 @@ export function RemindersPage() {
                     </>
                   )}
                   {jump && (
-                    <Button variant="ghost" size="xs" nativeButton={false}
+                    <Button variant="text" size="md" nativeButton={false}
                       render={<Link href={jump.href} />}
                       title={jump.label}
                     >

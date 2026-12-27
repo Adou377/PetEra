@@ -344,12 +344,12 @@ export function CommissionPage() {
                 className="h-9 w-[160px]"
               />
             )}
-            <Button variant="outline" size="sm" onClick={() => void exportStaff()}>
+            <Button variant="outline" size="md" onClick={() => void exportStaff()}>
               <Download className="h-3.5 w-3.5" />
               导出提成表
             </Button>
             {view !== "period" && (
-              <Button variant="outline" size="sm" onClick={() => void exportDetails()}>
+              <Button variant="outline" size="md" onClick={() => void exportDetails()}>
                 <Download className="h-3.5 w-3.5" />
                 导出明细
               </Button>
@@ -361,7 +361,7 @@ export function CommissionPage() {
           <div className="rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-4 text-body">
             <div className="font-medium">提成数据加载失败</div>
             <p className="mt-1 text-caption text-muted-foreground">{loadError}</p>
-            <Button variant="outline" size="sm" className="mt-3" onClick={load}>
+            <Button variant="outline" size="md" className="mt-3" onClick={load}>
               <RefreshCw className="h-3.5 w-3.5" />
               重试
             </Button>
@@ -619,8 +619,8 @@ function DetailTable({
               aria-label="按员工筛选"
             />
             <Button
-              variant={estimatedOnly ? "default" : "outline"}
-              size="sm"
+              variant={estimatedOnly ? "primary" : "outline"}
+              size="md"
               onClick={() => onEstimatedOnlyChange(!estimatedOnly)}
             >
               仅看估算
@@ -755,15 +755,15 @@ function PeriodPanel({
                           <>
                             <Button
                               variant="outline"
-                              size="sm"
+                              size="md"
                               onClick={() => setAction({ kind: "confirm", period: p })}
                             >
                               <Lock className="h-3.5 w-3.5" />
                               锁定
                             </Button>
                             <Button
-                              variant="ghost"
-                              size="sm"
+                              variant="text"
+                              size="md"
                               onClick={() => setAction({ kind: "reset", period: p })}
                             >
                               <RefreshCw className="h-3.5 w-3.5" />
@@ -775,15 +775,15 @@ function PeriodPanel({
                           <>
                             <Button
                               variant="outline"
-                              size="sm"
+                              size="md"
                               onClick={() => setAction({ kind: "paid", period: p })}
                             >
                               <Wallet className="h-3.5 w-3.5" />
                               标记已发放
                             </Button>
                             <Button
-                              variant="ghost"
-                              size="sm"
+                              variant="text"
+                              size="md"
                               onClick={() => setAction({ kind: "void", period: p })}
                             >
                               作废
@@ -792,8 +792,8 @@ function PeriodPanel({
                         )}
                         {p.status === "PAID" && (
                           <Button
-                            variant="ghost"
-                            size="sm"
+                            variant="text"
+                            size="md"
                             onClick={() => setAction({ kind: "void", period: p })}
                           >
                             作废
@@ -833,7 +833,7 @@ function PeriodPanel({
           className="h-9 w-[150px]"
           aria-label="选择结算月"
         />
-        <Button size="sm" onClick={() => setGenOpen(true)}>
+        <Button size="md" onClick={() => setGenOpen(true)}>
           生成结算单
         </Button>
       </div>

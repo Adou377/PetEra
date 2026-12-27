@@ -122,21 +122,21 @@ export function InventoryPage() {
                   className="h-8 w-52 rounded-lg border border-input bg-card px-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/30"
                 />
               </div>
-            <Button variant="outline" size="sm" onClick={() => setStocktakeOpen(true)}>
+            <Button variant="outline" size="md" onClick={() => setStocktakeOpen(true)}>
               <ClipboardList className="h-3.5 w-3.5" />
               盘点
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setBatchOpen(true)}>
+            <Button variant="outline" size="md" onClick={() => setBatchOpen(true)}>
               <Layers className="h-3.5 w-3.5" />
               批次
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setMasterOpen(true)}>
+            <Button variant="outline" size="md" onClick={() => setMasterOpen(true)}>
               <Tags className="h-3.5 w-3.5" />
               品牌/供应商
             </Button>
             <Button
               variant="outline"
-              size="sm"
+              size="md"
               onClick={() => {
                 if (!data) return;
                 const rows = data.map((p) => ({
@@ -154,11 +154,11 @@ export function InventoryPage() {
               <Download className="h-4 w-4" />
               导出库存
             </Button>
-            <Button size="sm" onClick={() => setCategoryOpen(true)}>
+            <Button size="md" onClick={() => setCategoryOpen(true)}>
               <FolderPlus className="h-4 w-4" />
               新建分类
             </Button>
-            <Button size="sm" onClick={() => setNewOpen(true)}>
+            <Button size="md" onClick={() => setNewOpen(true)}>
               <Plus className="h-3.5 w-3.5" />
               新建商品
             </Button>
@@ -193,7 +193,7 @@ export function InventoryPage() {
                 {data.length === 0 ? "还没有商品，去添加第一个吧" : "没有匹配的商品"}
               </p>
               {data.length === 0 && (
-                <Button size="sm" onClick={() => setNewOpen(true)}>
+                <Button size="md" onClick={() => setNewOpen(true)}>
                   <Plus className="h-3.5 w-3.5" />
                   新建商品
                 </Button>
@@ -350,7 +350,7 @@ function ProductActions({
         <IconBtn title="出库" onClick={() => setOp("out")}>
           <PackageMinus className="h-3.5 w-3.5" />
         </IconBtn>
-        <IconBtn title="报损" onClick={() => setOp("wastage")}>
+        <IconBtn title="报损" danger onClick={() => setOp("wastage")}>
           <AlertTriangle className="h-3.5 w-3.5 text-destructive" />
         </IconBtn>
         <IconBtn
@@ -434,20 +434,23 @@ function IconBtn({
   children,
   title,
   onClick,
+  danger = false,
 }: {
   children: React.ReactNode;
   title: string;
   onClick: () => void;
+  danger?: boolean;
 }) {
   return (
-    <button
+    <Button variant="outline" size="sm" iconOnly
+      danger={danger}
       type="button"
       title={title}
+      aria-label={title}
       onClick={onClick}
-      className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
     >
       {children}
-    </button>
+    </Button>
   );
 }
 

@@ -64,6 +64,7 @@ export function registerAll(): void {
 
   // ===== 会员 =====
   registerChannel(Channel.memberLookup, memberLookup.searchMemberDirectory);
+  registerChannel(Channel.memberLookupByIds, memberLookup.getMemberDirectoryByIds);
   registerChannel(Channel.memberList, members.listMembers);
   registerChannel(Channel.memberDetail, members.getMemberDetail);
   registerChannel(Channel.memberCreate, members.createMember);

@@ -103,7 +103,7 @@ function PromptForm({
           {error && <p className="mt-1.5 text-caption text-destructive">{error}</p>}
         </div>
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>
+          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={pending}>
             取消
           </Button>
           <Button type="submit" disabled={pending}>

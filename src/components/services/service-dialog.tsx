@@ -13,6 +13,7 @@ import {
   updateService,
 } from "@/app/(app)/services/actions";
 import type { ServiceView } from "@/app/(app)/services/actions";
+import { Button } from "@/components/ui/button";
 
 export function ServiceDialog({
   open,
@@ -158,30 +159,30 @@ function ServiceForm({
         <div>
           <Label>员工提成</Label>
           <div className="flex gap-2">
-            <button
+            <Button variant="text" size="md" bareContent
               type="button"
               onClick={() => setCommType("PERCENT")}
-              className={cn(
+              className={cn(cn(
                 "flex-1 rounded-lg border px-3 py-2 text-body",
                 commType === "PERCENT"
                   ? "border-primary bg-primary-soft font-medium text-primary-ink"
                   : "border-border/60 bg-card hover:border-primary/40"
-              )}
+              ), "h-auto")}
             >
               按百分比
-            </button>
-            <button
+            </Button>
+            <Button variant="text" size="md" bareContent
               type="button"
               onClick={() => setCommType("FIXED")}
-              className={cn(
+              className={cn(cn(
                 "flex-1 rounded-lg border px-3 py-2 text-body",
                 commType === "FIXED"
                   ? "border-primary bg-primary-soft font-medium text-primary-ink"
                   : "border-border/60 bg-card hover:border-primary/40"
-              )}
+              ), "h-auto")}
             >
               固定金额
-            </button>
+            </Button>
           </div>
           <div className="mt-2 flex items-center gap-2">
             {commType === "PERCENT" ? (

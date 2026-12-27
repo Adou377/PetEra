@@ -163,7 +163,7 @@ export function StockOpDialog({
             onCancel={() => onOpenChange(false)}
             onSubmit={submit}
             pending={pending}
-            submitVariant={kind === "wastage" ? "destructive" : "default"}
+            submitDanger={kind === "wastage"}
             submitLabel={`确认${meta.title}`}
             pendingLabel="处理中…"
           />

@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { StoragePanel } from "@/components/settings/storage-panel";
 import { StoreSection } from "@/components/settings/sections/store-section";
 import { CashierSection } from "@/components/settings/sections/cashier-section";
@@ -56,13 +55,15 @@ function UnknownSection({ section }: { section: string }) {
         「{section}」不是有效的设置页，可能是链接过期或版本升级后入口已调整。请从左侧选择需要的设置，
         或回到默认的「门店信息」。
       </p>
-      <Link
-        href={settingsSectionHref(DEFAULT_SETTINGS_SECTION)}
-        className={cn(buttonVariants({ size: "sm" }), "mt-4 w-fit")}
+      <Button
+        variant="primary"
+        size="sm"
+        render={<Link href={settingsSectionHref(DEFAULT_SETTINGS_SECTION)} />}
+        className="mt-4 w-fit"
       >
         前往门店信息
         <ArrowRight className="h-3.5 w-3.5" />
-      </Link>
+      </Button>
     </div>
   );
 }

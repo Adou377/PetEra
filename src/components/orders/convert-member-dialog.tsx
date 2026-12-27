@@ -136,7 +136,7 @@ export function ConvertMemberDialog({
           )}
 
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => handleOpenChange(false)}>
+            <Button type="button" variant="secondary" onClick={() => handleOpenChange(false)}>
               <X className="h-4 w-4" />
               取消
             </Button>

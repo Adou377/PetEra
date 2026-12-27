@@ -71,7 +71,7 @@ export function MemberProfile({ member }: { member: MemberDetail }) {
         {!editing && (
           <Button
             variant="outline"
-            size="sm"
+            size="md"
             onClick={() => setEditing(true)}
             title="编辑会员档案"
           >
@@ -98,8 +98,8 @@ export function MemberProfile({ member }: { member: MemberDetail }) {
                 <span className="min-w-0 flex-1 truncate text-body">{row.value}</span>
                 {row.label === "微信" && wechat && (
                   <Button
-                    variant="ghost"
-                    size="icon-sm"
+                    variant="text"
+                    size="md" iconOnly
                     onClick={() => void copyWechat(wechat)}
                     title="复制微信号"
                     aria-label="复制微信号"

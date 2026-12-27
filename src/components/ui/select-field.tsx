@@ -175,7 +175,7 @@ export function SelectField({
             title="清空选择"
             onPointerDown={handleClear}
             onClick={handleClear}
-            className="pointer-events-none absolute right-2.5 top-1/2 z-10 flex size-4 -translate-y-1/2 scale-50 items-center justify-center rounded text-muted-foreground opacity-0 transition duration-150 ease-out group-hover/select-trigger:pointer-events-auto group-hover/select-trigger:scale-100 group-hover/select-trigger:opacity-100 group-focus-visible/select-trigger:pointer-events-auto group-focus-visible/select-trigger:scale-100 group-focus-visible/select-trigger:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:scale-100 [@media(hover:none)]:opacity-100 hover:bg-muted hover:text-foreground"
+            className="pointer-events-none absolute right-2.5 top-1/2 z-10 flex size-4 -translate-y-1/2 scale-50 items-center justify-center rounded text-muted-foreground opacity-0 transition duration-150 ease-out group-hover/select-trigger:pointer-events-auto group-hover/select-trigger:scale-100 group-hover/select-trigger:opacity-100 group-focus-visible/select-trigger:pointer-events-auto group-focus-visible/select-trigger:scale-100 group-focus-visible/select-trigger:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:scale-100 [@media(hover:none)]:opacity-100 hover:text-foreground"
           >
             <XIcon className="size-3.5" />
           </span>

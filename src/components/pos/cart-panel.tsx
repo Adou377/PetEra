@@ -83,13 +83,13 @@ export function CartPanel() {
           <span>
             载入待结算订单 <span className="tabular font-medium">{pendingOrderNo}</span>
           </span>
-          <button
+          <Button variant="link" size="sm" iconOnly
             onClick={() => setUnloadOpen(true)}
             className="text-warning/70 hover:text-warning"
             title="取消载入"
           >
             <X className="h-3.5 w-3.5" />
-          </button>
+          </Button>
         </div>
       )}
 
@@ -205,10 +205,11 @@ export function CartPanel() {
                   {isBoardingRow ? (
                     isDraftBoarding ? (
                       <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        className="text-destructive"
+                        variant="outline"
+                        size="md" iconOnly
+                        danger
                         title="移除草稿（不会执行离店）"
+                        aria-label="移除寄养草稿"
                         onClick={() => removeBoardingDraft(item.refId)}
                       >
                         <X className="h-3 w-3" />
@@ -235,7 +236,9 @@ export function CartPanel() {
                       )}
                       <Button
                         variant="outline"
-                        size="icon-xs"
+                        size="md" iconOnly
+                        title="减少数量"
+                        aria-label="减少数量"
                         onClick={() => decrement(item.lineId)}
                       >
                         <Minus className="h-3 w-3" />
@@ -245,7 +248,9 @@ export function CartPanel() {
                       </span>
                       <Button
                         variant="outline"
-                        size="icon-xs"
+                        size="md" iconOnly
+                        title="增加数量"
+                        aria-label="增加数量"
                         onClick={() => increment(item.lineId)}
                         disabled={
                           item.stock != null && item.quantity >= item.stock
@@ -254,9 +259,11 @@ export function CartPanel() {
                         <Plus className="h-3 w-3" />
                       </Button>
                       <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        className="text-destructive"
+                        variant="outline"
+                        size="md" iconOnly
+                        danger
+                        title="移除该条目"
+                        aria-label="移除该条目"
                         onClick={() => removeItem(item.lineId)}
                       >
                         <X className="h-3 w-3" />
@@ -389,7 +396,7 @@ function CollapsibleCard({
         className
       )}
     >
-      <button
+      <Button variant="text" size="sm" bareContent pressFeedback={false}
         type="button"
         onClick={onToggle}
         aria-expanded={expanded}
@@ -409,7 +416,7 @@ function CollapsibleCard({
             collapsed ? "-rotate-90" : "rotate-0"
           )}
         />
-      </button>
+      </Button>
       <Collapse open={expanded}>
         <div className="mt-2">{children}</div>
       </Collapse>
@@ -487,11 +494,12 @@ function LineDiscountButton({
       <Popover.Trigger
         render={
           <Button
-            variant={rate != null ? "default" : "outline"}
-            size="icon-xs"
+            variant={rate != null ? "primary" : "outline"}
+            size="md" iconOnly
             title={
               rate != null ? `手动 ${toText(rate)} 折，点击修改或取消` : "手动折扣"
             }
+            aria-label={rate != null ? "修改手动折扣" : "设置手动折扣"}
           />
         }
       >
@@ -522,14 +530,14 @@ function LineDiscountButton({
 
             <div className="mt-2 flex items-center gap-1.5">
               {["9.5", "9", "8.5"].map((zhe) => (
-                <button
+                <Button variant="outline" size="sm"
                   key={zhe}
                   type="button"
                   onClick={() => applyZhe(zhe)}
-                  className="flex-1 rounded-md border border-border/70 px-1.5 py-1 text-[11px] hover:border-primary/50 hover:bg-primary-soft"
+                  className="flex-1 rounded-md border border-border/70 px-1.5 py-1 text-[11px] hover:border-primary/50 hover:bg-primary-soft h-auto"
                 >
                   {zhe} 折
-                </button>
+                </Button>
               ))}
             </div>
 
@@ -555,7 +563,7 @@ function LineDiscountButton({
                 aria-describedby={error ? errorId : undefined}
                 className="tabular h-8 min-w-0 flex-1 text-center text-caption"
               />
-              <Button size="sm" onClick={submit}>
+              <Button size="md" onClick={submit}>
                 <Check className="h-3.5 w-3.5" />
                 确定
               </Button>
@@ -572,8 +580,8 @@ function LineDiscountButton({
                 清除后金额回到会员折扣/原价
               </span>
               <Button
-                variant="ghost"
-                size="sm"
+                variant="text"
+                size="md"
                 className="h-7 px-2 text-[11px]"
                 onClick={clear}
               >
@@ -676,9 +684,10 @@ function LinePriceButton({
       <Popover.Trigger
         render={
           <Button
-            variant={edited ? "default" : "outline"}
-            size="icon-xs"
+            variant={edited ? "primary" : "outline"}
+            size="md" iconOnly
             title={edited ? "已改价，点击修改或恢复" : "改价"}
+            aria-label={edited ? "修改改价" : "改价"}
           />
         }
       >
@@ -727,7 +736,7 @@ function LinePriceButton({
                   aria-describedby={error ? errorId : undefined}
                   className="tabular h-8 min-w-0 flex-1 text-center text-caption"
                 />
-                <Button size="sm" onClick={applyOriginal}>
+                <Button size="md" onClick={applyOriginal}>
                   <Check className="h-3.5 w-3.5" />
                   确定
                 </Button>
@@ -758,7 +767,7 @@ function LinePriceButton({
                   aria-describedby={error ? errorId : undefined}
                   className="tabular h-8 min-w-0 flex-1 text-center text-caption"
                 />
-                <Button size="sm" onClick={applyFinal}>
+                <Button size="md" onClick={applyFinal}>
                   <Check className="h-3.5 w-3.5" />
                   确定
                 </Button>
@@ -778,8 +787,8 @@ function LinePriceButton({
                   : `当前原价 ¥${formatCents(baseCents)}`}
               </span>
               <Button
-                variant="ghost"
-                size="sm"
+                variant="text"
+                size="md"
                 className="h-7 px-2 text-[11px]"
                 onClick={reset}
                 disabled={!edited}
@@ -852,15 +861,16 @@ function MemberPicker() {
             )}
           </div>
           {member && (
-            <button
+            <Button variant="text" size="sm" iconOnly
+              hoverSurface={false}
               type="button"
               onClick={handleClear}
               aria-label="转散客并清空该会员（收银台已有内容时需确认）"
               title="转散客（换会员用顶栏 Ctrl+K）"
-              className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              className="shrink-0 text-muted-foreground hover:text-destructive"
             >
               <X className="h-3.5 w-3.5" />
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -946,7 +956,7 @@ function MemberBoardings() {
                     已加入清单
                   </span>
                 ) : (
-                  <Button size="sm" variant="outline" onClick={() => setDialogId(b.boardingId)}>
+                  <Button size="md" variant="outline" onClick={() => setDialogId(b.boardingId)}>
                     离店
                   </Button>
                 )}
@@ -1027,7 +1037,7 @@ function PackageRedeem({ memberId }: { memberId: string }) {
                 {pkg.items.map(
                   (item) =>
                     item.remaining > 0 && (
-                      <button
+                      <Button variant="outline" size="sm"
                         key={`${item.kind}:${item.name}`}
                         onClick={() =>
                           addItem({
@@ -1039,10 +1049,10 @@ function PackageRedeem({ memberId }: { memberId: string }) {
                             stock: item.remaining,
                           })
                         }
-                        className="rounded-md border border-border/70 px-2 py-1 text-caption hover:border-primary/50 hover:bg-primary-soft"
+                        className="rounded-md border border-border/70 px-2 py-1 text-caption hover:border-primary/50 hover:bg-primary-soft h-auto"
                       >
                         {item.name} 余 {item.remaining}
-                      </button>
+                      </Button>
                     )
                 )}
               </div>

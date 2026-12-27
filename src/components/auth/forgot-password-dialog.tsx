@@ -178,7 +178,7 @@ function ForgotPasswordForm({
             </p>
           ) : null}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={onClose} disabled={pending}>
+            <Button variant="secondary" onClick={onClose} disabled={pending}>
               <X className="h-4 w-4" />
               取消
             </Button>
@@ -200,11 +200,11 @@ function ForgotPasswordForm({
             <div className="flex items-center justify-between gap-3">
               <span className="shrink-0 text-caption text-muted-foreground">重置码文件</span>
               <div className="flex shrink-0 items-center gap-1">
-                <Button variant="ghost" size="xs" onClick={copyPath} title="复制文件路径">
+                <Button variant="text" size="md" onClick={copyPath} title="复制文件路径">
                   <Copy className="h-3.5 w-3.5" />
                   复制路径
                 </Button>
-                <Button variant="ghost" size="xs" onClick={openFolder} title="打开数据目录">
+                <Button variant="text" size="md" onClick={openFolder} title="打开数据目录">
                   <FolderOpen className="h-3.5 w-3.5" />
                   打开目录
                 </Button>
@@ -270,12 +270,12 @@ function ForgotPasswordForm({
             </p>
           ) : null}
           <div className="flex items-center justify-between gap-2">
-            <Button variant="ghost" onClick={requestCode} disabled={pending}>
+            <Button variant="text" onClick={requestCode} disabled={pending}>
               <RefreshCw className="h-4 w-4" />
               重新生成
             </Button>
             <div className="flex gap-2">
-              <Button variant="outline" onClick={onClose} disabled={pending}>
+              <Button variant="secondary" onClick={onClose} disabled={pending}>
                 <X className="h-4 w-4" />
                 取消
               </Button>

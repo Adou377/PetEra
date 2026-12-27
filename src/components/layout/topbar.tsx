@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Search, Plus, LogOut, Bell, X, ChevronDown } from "lucide-react";
 import { Popover } from "@base-ui/react/popover";
@@ -44,7 +43,7 @@ export function Topbar() {
     // 右留白用 --gutter-end（内容留白 + 滚动条占位），
     // 右侧的角色信息模块才能和下方内容列的右边界严格对齐
     <header className="material z-30 flex h-16 shrink-0 items-center gap-4 border-b border-border/50 pl-[var(--gutter)] pr-[var(--gutter-end)]">
-      <button
+      <Button variant="text" size="md" bareContent pressFeedback={false}
         type="button"
         onClick={() => openLookup()}
         aria-label={`搜索会员 / 宠物：${MEMBER_LOOKUP_HINT}`}
@@ -55,12 +54,12 @@ export function Topbar() {
         <kbd className="shrink-0 rounded-full bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
           {isMac ? "⌘K" : "Ctrl K"}
         </kbd>
-      </button>
+      </Button>
 
       <NewMemberDialog open={newMemberOpen} onOpenChange={setNewMemberOpen} />
 
       <div className="ml-auto flex shrink-0 items-center gap-3">
-        <Button size="default" onClick={() => setNewMemberOpen(true)}>
+        <Button size="md" onClick={() => setNewMemberOpen(true)}>
           <Plus className="h-4 w-4" />
           新建会员
         </Button>
@@ -71,12 +70,20 @@ export function Topbar() {
 
         <Popover.Root open={menuOpen} onOpenChange={setMenuOpen}>
           <Popover.Trigger
-            className={cn(
-              // max-w + 内部 truncate：名字过长时省略号收尾，不撑破胶囊边界
-              "group/user-menu flex max-w-[11rem] items-center gap-2 rounded-lg border border-border/60 bg-card px-2.5 py-1.5 transition-colors outline-none",
-              "hover:bg-secondary/60 focus-visible:ring-3 focus-visible:ring-ring/50",
-              "data-popup-open:border-ring data-popup-open:ring-3 data-popup-open:ring-ring/50"
-            )}
+            render={
+              <Button
+                variant="text"
+                size="md"
+                bareContent
+                pressFeedback={false}
+                className={cn(
+                  // max-w + 内部 truncate：名字过长时省略号收尾，不撑破胶囊边界
+                  "group/user-menu flex h-auto max-w-[11rem] items-center gap-2 rounded-lg border border-border/60 bg-card px-2.5 py-1.5",
+                  "hover:bg-secondary/60 focus-visible:ring-3 focus-visible:ring-ring/50",
+                  "data-popup-open:border-ring data-popup-open:ring-3 data-popup-open:ring-ring/50"
+                )}
+              />
+            }
           >
             <Avatar className="h-7 w-7">
               <AvatarFallback className="bg-primary-soft text-[12px] font-semibold text-primary-ink">
@@ -117,7 +124,7 @@ export function Topbar() {
                   </div>
                 </div>
                 <div className="pt-1">
-                  <button
+                  <Button variant="text" size="md" bareContent
                     type="button"
                     onClick={() => {
                       setMenuOpen(false);
@@ -127,7 +134,7 @@ export function Topbar() {
                   >
                     <LogOut className="h-4 w-4" />
                     退出登录
-                  </button>
+                  </Button>
                 </div>
               </Popover.Popup>
             </Popover.Positioner>
@@ -144,12 +151,12 @@ export function Topbar() {
             退出后将返回登录页，如需继续使用请重新登录。
           </p>
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setConfirmOpen(false)}>
+            <Button variant="secondary" onClick={() => setConfirmOpen(false)}>
               <X className="h-4 w-4" />
               取消
             </Button>
             <Button
-              variant="destructive"
+              variant="text" danger
               onClick={() => {
                 setConfirmOpen(false);
                 handleSignOut();
@@ -165,8 +172,12 @@ export function Topbar() {
   );
 }
 
-// 提醒铃铛：轮询待处理提醒数（60s），点击进入提醒中心
+// 提醒铃铛：轮询待处理提醒数（60s），点击进入提醒中心。
+// 与 ThemeToggle 同为顶栏「单一图标按钮」（text + iconOnly + 32px），
+// 待处理提醒的跳动动画只作用于铃铛图标（reminder-bell-nudge），
+// 不作用于按钮外壳 —— 外壳的 hover 底色与下压反馈必须与明暗切换按钮完全一致。
 function ReminderBell() {
+  const router = useRouter();
   const [count, setCount] = useState(0);
 
   useEffect(() => {
@@ -187,18 +198,17 @@ function ReminderBell() {
 
   return (
     <Button
-      variant="ghost"
-      size="icon"
-      nativeButton={false}
-      render={<Link href="/reminders" />}
+      variant="text"
+      size="md" iconOnly
+      onClick={() => router.push("/reminders")}
       title="提醒中心"
       aria-label={count > 0 ? `提醒中心，${count} 条待处理提醒` : "提醒中心"}
-      className={cn(
-        "relative text-muted-foreground hover:text-foreground",
-        count > 0 && "reminder-bell-nudge"
-      )}
+      className="relative text-muted-foreground hover:text-foreground"
     >
-      <Bell className="h-4 w-4" />
+      <Bell
+        className={cn("h-4 w-4", count > 0 && "reminder-bell-nudge")}
+        aria-hidden="true"
+      />
       {count > 0 && (
         <span
           aria-hidden="true"
