@@ -30,6 +30,7 @@
 # debug artifacts
 *.log
 selfcheck-dashboard.png
+scripts/.*.png
 
 # misc
 .DS_Store

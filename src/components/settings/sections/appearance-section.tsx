@@ -7,6 +7,7 @@
 // - 即时生效即保存：无保存按钮、不接 unsaved-guard（不 useUnsavedGuard / 不 setDirty）；
 // - 不用 SettingsSection，全宽裸容器 + 两栏 grid（右列预览卡固定 380px，左列自适应）。
 import { useEffect, useRef, useState } from "react";
+import type { TabsRootChangeEventDetails } from "@base-ui/react/tabs";
 import {
   AlertTriangle,
   Check,
@@ -23,6 +24,10 @@ import { Hint } from "@/components/ui/hint";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { isThemeMode } from "@/lib/theme/storage";
+import {
+  THEME_COMPONENT_ANIM_MS,
+  THEME_WIPE_DURATION_SETTINGS_MS,
+} from "@/lib/theme/view-transition";
 import { useTheme, flushThemeWrite } from "@/providers/theme-provider";
 import {
   THEME_PRESETS,
@@ -31,6 +36,7 @@ import {
   normalizeHex,
   type ResolvedMode,
   type ThemeMode,
+  type ThemeTokens,
 } from "@/lib/theme/color";
 
 // ============ 静态数据 ============
@@ -117,31 +123,86 @@ function Card({
 
 // ============ 卡① 明暗模式 ============
 
+/**
+ * 三段各自的主色 swatch：取自主题运行时的**真实派生 token**（deriveTokens 的输出），
+ * 不是写死色值 —— 改了主题色，swatch 自动跟着变，不新增第二套真相。
+ * 语义收益：用户能直接看出"浅色下品牌色偏暖、深色下会提亮"。
+ */
+function modeSwatchColor(
+  mode: ThemeMode,
+  tokens: ThemeTokens,
+  systemPref: ResolvedMode | null
+): string {
+  if (mode === "light") return tokens.light["--primary"];
+  if (mode === "dark") return tokens.dark["--primary"];
+  // 跟随系统：按系统偏好实际会落到的那套
+  return (systemPref ?? "light") === "dark"
+    ? tokens.dark["--primary"]
+    : tokens.light["--primary"];
+}
+
 function ModeCard() {
-  const { mode, systemPref, setMode } = useTheme();
+  const { mode, systemPref, tokens, setMode } = useTheme();
 
   const systemHint =
     mode !== "system"
       ? ""
       : systemPref === null
-        ? "当前系统：浅色（默认）"
-        : `当前系统：${systemPref === "dark" ? "深色" : "浅色"}`;
+        ? "跟随系统 · 当前为浅色（默认）"
+        : `跟随系统 · 当前为${systemPref === "dark" ? "深色" : "浅色"}`;
+
+  const handleValueChange = (
+    value: string,
+    eventDetails: TabsRootChangeEventDetails
+  ) => {
+    if (!isThemeMode(value)) return;
+    // Base UI 的 eventDetails.event 是**原生事件**（鼠标点击 / 键盘 Enter-Space 激活
+    // 产生的 click）。两种路径的 target 都指向被激活的那个 trigger，故圆心取法一致。
+    // target 可能是 trigger 内的子元素（如 swatch），故向上 closest 到 trigger 本身。
+    const target = eventDetails.event.target as HTMLElement | null;
+    const trigger = target?.closest(
+      '[data-slot="tabs-trigger"]'
+    ) as HTMLElement | null;
+    // 圆心取**主题图标**中心（不是整段 trigger）：trigger 里还有主色 swatch 和文字，
+    // 整段中心会明显偏向右侧文字，看起来"圆心不在图标上"。图标由 data-theme-mode-icon 标记。
+    const icon = trigger?.querySelector<HTMLElement>("[data-theme-mode-icon]");
+    const rect = (icon ?? trigger)?.getBoundingClientRect();
+    const origin = rect
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      : { x: window.innerWidth / 2, y: window.innerHeight / 2 }; // 兜底：视口中心
+    // 两段式：阶段一让 Tabs 指示器滑到新位置（THEME_COMPONENT_ANIM_MS），
+    // 阶段二才启动圆形扩散。
+    // 顺序执行的关键：扩散的 old 快照拍到的已是"指示器已到位"的状态，
+    // 扩散扫过这一段时不会出现新旧两个指示器。
+    setMode(
+      value,
+      origin,
+      THEME_WIPE_DURATION_SETTINGS_MS,
+      THEME_COMPONENT_ANIM_MS,
+    );
+  };
 
   return (
     <Card title="明暗模式">
       {/* 复用全站通用 Tabs：滑动指示器与键盘导航由 Base UI 统一提供 */}
-      <Tabs
-        value={mode}
-        onValueChange={(value) => {
-          if (isThemeMode(value)) setMode(value);
-        }}
-      >
-        <TabsList variant="default">
+      <Tabs value={mode} onValueChange={handleValueChange}>
+        <TabsList variant="soft">
           {MODE_OPTIONS.map((option) => {
             const Icon = option.icon;
             return (
               <TabsTrigger key={option.value} value={option.value}>
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 shrink-0 rounded-[3px] ring-1 ring-foreground/10"
+                  style={{
+                    backgroundColor: modeSwatchColor(
+                      option.value,
+                      tokens,
+                      systemPref
+                    ),
+                  }}
+                />
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" data-theme-mode-icon="" />
                 {option.label}
               </TabsTrigger>
             );

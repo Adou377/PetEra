@@ -27,6 +27,7 @@ const UNIT = [
   "scripts/coupon-display.test.ts",
   "scripts/schema-version.test.ts",
   "scripts/avatar.test.ts",
+  "scripts/theme-wipe.test.ts",
 ];
 
 /** 端到端验证：真实临时库 / 真实 handler，逐个建库跑完即删 */

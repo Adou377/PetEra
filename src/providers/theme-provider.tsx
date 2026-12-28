@@ -33,6 +33,12 @@ import {
   writeThemeSnapshot,
   type ThemeSnapshot,
 } from "@/lib/theme/storage";
+import {
+  prefersReducedMotion,
+  runThemeWipe,
+  THEME_WIPE_DURATION_MS,
+  type ThemeWipeOrigin,
+} from "@/lib/theme/view-transition";
 
 export type ThemeStatus = "idle" | "updating" | "saved";
 
@@ -58,6 +64,8 @@ const DEFAULT_STATE: ThemeState = {
 /** 180ms 过渡挂载在 <html> 的短时类上（不是 body，否则只有背景在动） */
 const SWITCH_CLASS = "theme-switching";
 const SWITCH_REMOVE_MS = 220;
+/** View Transitions 圆形扩散期间挂在 <html> 上的标记（冻结指示器等） */
+const WIPE_CLASS = "theme-wipe";
 /** 连续操作的落盘防抖 */
 const WRITE_DEBOUNCE_MS = 250;
 /** 「刚生效」状态位保持时长 */
@@ -74,6 +82,10 @@ let channel: BroadcastChannel | null = null;
 let writeTimer: ReturnType<typeof setTimeout> | null = null;
 let savedTimer: ReturnType<typeof setTimeout> | null = null;
 let switchTimer: ReturnType<typeof setTimeout> | null = null;
+/** View Transitions 扩散期间的标记清理定时器 */
+let wipeTimer: ReturnType<typeof setTimeout> | null = null;
+/** 阶段一 → 阶段二的等待定时器（组件动画播完才启动扩散） */
+let wipeStartTimer: ReturnType<typeof setTimeout> | null = null;
 /** 最近一次本地改动时间（拖拽期间用于压住远端广播） */
 let lastLocalEditAt = 0;
 
@@ -96,6 +108,9 @@ function applyToDom(next: ThemeState) {
   for (const key of THEME_CSS_VAR_KEYS) {
     root.style.setProperty(key, set[key]);
   }
+  // 图标形变的临时标记在此清掉：形变目标态与此刻的 .dark 目标态一致，
+  // 移除后由 .dark 规则接管，视觉上无跳变（清不掉就会残留、后续系统偏好翻转时图标不动）。
+  delete root.dataset.themeMorph;
 }
 
 /** 只给「整页色彩」加 180ms 过渡：切明暗时用，拖取色器时不用（跟手优先） */
@@ -110,13 +125,82 @@ function beginSwitching() {
   }, SWITCH_REMOVE_MS);
 }
 
-function commit(partial: Partial<ThemeState>, options: { transition?: boolean } = {}) {
+function commit(
+  partial: Partial<ThemeState>,
+  options: {
+    transition?: boolean;
+    /** 圆形扩散圆心；给了就走 View Transitions 路径 */
+    origin?: ThemeWipeOrigin | null;
+    /** 扩散时长（ms） */
+    duration?: number;
+    /** 阶段一：先播组件动画，等这么久再启动扩散（ms） */
+    delay?: number;
+  } = {},
+) {
+  const prevResolved = resolveModeOf(state);
   state = { ...state, ...partial };
+  const resolvedChanged = resolveModeOf(state) !== prevResolved;
   if (partial.status === "updating" && savedTimer) {
     clearTimeout(savedTimer);
     savedTimer = null;
   }
-  if (options.transition) beginSwitching();
+
+  // VT 路径：不挂 .theme-switching —— 挂了会让新快照拍到半过渡的糊颜色（R4）。
+  if (options.origin && resolvedChanged) {
+    const snapshot = state;
+    const root = document.documentElement;
+    const duration = options.duration ?? THEME_WIPE_DURATION_MS;
+    // 减动效偏好：跳过阶段一，等再久也没意义（用户要的就是瞬时切换）
+    const delay = prefersReducedMotion() ? 0 : (options.delay ?? 0);
+
+    // 阶段一：立刻通知 React（控件自己的动画随即开始 —— Tabs 指示器滑动）。
+    // 此时 .dark 还没翻，主题外观不变；阶段二才真正换肤。
+    emit();
+
+    // 阶段一开始：解冻指示器（若上一轮扩散还在跑），让本轮的组件动画能正常滑动。
+    // 阶段二启动时会重新挂上 —— 那时组件动画已播完，两层指示器位置一致，冻结无害。
+    if (wipeTimer) {
+      clearTimeout(wipeTimer);
+      wipeTimer = null;
+    }
+    root.classList.remove(WIPE_CLASS);
+
+    const startWipe = () => {
+      // 先挂标记再开过渡：startViewTransition 会抓旧快照，冻结指示器必须在快照前生效。
+      root.classList.add(WIPE_CLASS);
+      const started = runThemeWipe({ origin: options.origin!, duration }, () => {
+        applyToDom(snapshot);
+        emit();
+      });
+      if (!started) {
+        // 减动效 / 不支持 VT：runThemeWipe 已直接 mutate，不需要过渡期标记
+        root.classList.remove(WIPE_CLASS);
+        return;
+      }
+      // 动画结束后再摘标记：早摘会让 Tabs 指示器在扩散中途恢复滑动而撕裂（R2）。
+      // 连点时先清掉上一个定时器，否则旧定时器会提前摘掉新一轮的标记。
+      if (wipeTimer) clearTimeout(wipeTimer);
+      wipeTimer = setTimeout(() => {
+        wipeTimer = null;
+        root.classList.remove(WIPE_CLASS);
+      }, duration + 80);
+    };
+
+    if (delay > 0) {
+      // 阶段一 → 阶段二的间隔。连点时取消上一轮的等待，避免两次扩散叠在一起。
+      if (wipeStartTimer) clearTimeout(wipeStartTimer);
+      wipeStartTimer = setTimeout(() => {
+        wipeStartTimer = null;
+        startWipe();
+      }, delay);
+    } else {
+      startWipe();
+    }
+    return;
+  }
+
+  // 既有路径：180ms 交叉淡入（远端同步 / 系统偏好变化 / 减动效）
+  if (options.transition && resolvedChanged) beginSwitching();
   applyToDom(state);
   emit();
 }
@@ -306,18 +390,44 @@ export function setHexCommit(hex: string) {
   persistNow();
 }
 
-/** 离散操作：明暗三态。点已选中的段是幂等无操作（不写盘、不广播） */
-export function setMode(mode: ThemeMode) {
+/**
+ * 离散操作：明暗三态。点已选中的段是幂等无操作（不写盘、不广播）。
+ *
+ * origin 给了就走 View Transitions 圆形扩散（圆心取用户刚点的那个控件）。
+ * 没给（远端同步 / 系统偏好变化 / 恢复默认）→ 维持 180ms 交叉淡入。
+ *
+ * delay 是**阶段一**时长：先让控件自己的动画（Tabs 指示器滑动 / 图标形变）播完，
+ * 再启动扩散。VT 的 old 层是静态快照 —— 若两阶段并行，扩散扫过控件时会出现
+ * "旧状态快照"与"新实时渲染"跳变（用户反馈的"卡顿"）。
+ */
+export function setMode(
+  mode: ThemeMode,
+  origin?: ThemeWipeOrigin | null,
+  duration?: number,
+  delay?: number,
+) {
   if (mode === state.mode) return;
   const before = resolveModeOf(state);
   const changed = resolveModeOf({ ...state, mode }) !== before;
-  commit({ mode, status: "updating" }, { transition: changed });
+  commit(
+    { mode, status: "updating" },
+    { transition: changed, origin: origin ?? null, duration, delay },
+  );
   persistNow();
 }
 
 /** 顶栏一键翻转：把「生效外观」取反写成显式值（主色一律不动） */
-export function toggleMode() {
-  setMode(resolveModeOf(state) === "dark" ? "light" : "dark");
+export function toggleMode(
+  origin?: ThemeWipeOrigin | null,
+  duration?: number,
+  delay?: number,
+) {
+  setMode(
+    resolveModeOf(state) === "dark" ? "light" : "dark",
+    origin ?? null,
+    duration,
+    delay,
+  );
 }
 
 /** 恢复默认：珊瑚橙 + 跟随系统 */
@@ -348,9 +458,19 @@ export type ThemeApi = {
   isDefault: boolean;
   setHex: (hex: string) => void;
   setHexCommit: (hex: string) => void;
-  setMode: (mode: ThemeMode) => void;
+  /** 带 origin 时走 View Transitions 圆形扩散；不带则走 180ms 交叉淡入 */
+  setMode: (
+    mode: ThemeMode,
+    origin?: ThemeWipeOrigin | null,
+    duration?: number,
+    delay?: number,
+  ) => void;
   reset: () => void;
-  toggleMode: () => void;
+  toggleMode: (
+    origin?: ThemeWipeOrigin | null,
+    duration?: number,
+    delay?: number,
+  ) => void;
 };
 
 export function useTheme(): ThemeApi {

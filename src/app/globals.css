@@ -608,6 +608,93 @@ html.theme-switching *::after {
     stroke 0.18s ease !important;
 }
 
+/* ============ 主题切换：View Transitions 圆形扩散 ============
+ * 走 VT 路径时（本地点击切换）不挂 .theme-switching —— 挂了会让新快照拍到
+ * 半过渡的糊颜色。VT 期间由本组规则接管：旧层静止、新层从操作点圆形裁剪展开。
+ *
+ * mix-blend-mode 必须显式置 normal：UA 默认的 plus-lighter 在 image-pair 的
+ * isolate 上下文里会把两层颜色相加 → 扩散圈内发白（R1）。
+ */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) {
+  z-index: 1;
+}
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* 扩散期间冻结指示器滑动：旧层是静态截图（指示器停在原位），新层若继续滑动
+ * 会与旧层错位，视觉上撕裂（R2）。
+ * 正常路径下阶段一（组件动画）已播完、指示器已到位，冻结只是连点时的兜底。 */
+html.theme-wipe [data-slot="tabs-indicator"] {
+  transition: none !important;
+}
+
+/* ============ 顶栏明暗图标交叉形变 ============
+ * 图标显隐刻意交给 CSS（而非 React 状态）：head 里的内联脚本在首帧前就写好了
+ * <html> 的 .dark，用 React 条件渲染会让深色用户首帧先看到一眼旧图标。
+ *
+ * 两套规则并行：
+ * - 静态态由 `.dark` 决定（跟随真实主题，切换时硬切 —— 首帧必须正确）；
+ * - 形变态由 `html[data-theme-morph]` 决定（阶段一，形变进行中），
+ *   特异性 (0,2,1) 高于 `.dark` 的 (0,2,0) → 形变期间覆盖静态态。
+ * theme-provider 在真正换肤时清掉 data-theme-morph，两者目标态一致 → 交接无跳变。
+ *
+ * ⚠️ 上一节的 `html.theme-switching *` 用的是 transition 简写 + !important，
+ * 会整体覆盖子元素的 transition-property（简写会重置属性列表）→ 图标形变
+ * 会被抹平成硬切。这里用两条规则提高特异性把形变兜住（R5）。
+ */
+.petera-theme-icon {
+  transition:
+    opacity 180ms ease,
+    transform 180ms cubic-bezier(0.34, 1.3, 0.64, 1) !important;
+}
+html.theme-switching .petera-theme-icon {
+  transition:
+    opacity 180ms ease,
+    transform 180ms cubic-bezier(0.34, 1.3, 0.64, 1) !important;
+}
+
+/* 静态态：浅色显月、深色显日 */
+.petera-theme-icon-moon {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+.petera-theme-icon-sun {
+  opacity: 0;
+  transform: rotate(90deg) scale(0.5);
+}
+.dark .petera-theme-icon-moon {
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.5);
+}
+.dark .petera-theme-icon-sun {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+/* 形变态（阶段一）：由 data-theme-morph 指定目标，与 .dark 规则同源只是目标相反 */
+html[data-theme-morph="dark"] .petera-theme-icon-moon {
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.5);
+}
+html[data-theme-morph="dark"] .petera-theme-icon-sun {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+html[data-theme-morph="light"] .petera-theme-icon-moon {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+html[data-theme-morph="light"] .petera-theme-icon-sun {
+  opacity: 0;
+  transform: rotate(90deg) scale(0.5);
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .material {
     background: var(--card);
@@ -630,6 +717,18 @@ html.theme-switching *::after {
   html.theme-switching *,
   html.theme-switching *::before,
   html.theme-switching *::after {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+  }
+
+  /* View Transitions 圆形扩散：JS 侧（prefersReducedMotion()）已跳过 VT，
+   * 这里再兜一层 —— 万一 VT 已经启动，也不能有任何残留动画（R3）。 */
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
+  .petera-theme-icon,
+  html.theme-switching .petera-theme-icon {
     transition-duration: 0s !important;
     transition-delay: 0s !important;
   }

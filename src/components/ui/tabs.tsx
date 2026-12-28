@@ -24,8 +24,9 @@ function Tabs({
 }
 
 /**
- * 两种形态：
+ * 三种形态：
  * - default：品牌胶囊，页面级导航
+ * - soft：品牌色柔底胶囊，主题切换这类「要能看出明暗差异」的控件
  * - line：下划线，详情抽屉 / 设置这类二级内容
  *
  * stretch 控制宽度策略，页面里不用再手写 w-full / flex-1：
@@ -39,6 +40,7 @@ const tabsListVariants = cva(
     variants: {
       variant: {
         default: "h-10 gap-1 rounded-card bg-muted p-1",
+        soft: "h-10 gap-1 rounded-card bg-muted/60 p-1",
         line: "gap-6 rounded-none border-b border-border bg-transparent p-0",
       },
       stretch: {
@@ -57,6 +59,8 @@ const tabsListVariants = cva(
 /**
  * 跟随选中项横向滑动的底板：
  * - default：白色胶囊底，承载选中态的背景/描边/阴影
+ * - soft：品牌色柔底 + 品牌色描边（深色主题下 bg-card 白块在 bg-muted 上几乎看不出边界，
+ *   读起来像"贴了一块补丁"；soft 用 bg-primary-soft + ring-primary/25 两种主题下都有清晰边界）
  * - line：底部 2px 品牌色横条
  * 位置来自 Base UI 写入的 --active-tab-* 变量，用 left/width 过渡实现滑动。
  */
@@ -66,6 +70,7 @@ const tabsIndicatorVariants = cva(
     variants: {
       variant: {
         default: "rounded-control bg-card shadow-sm ring-1 ring-primary/20",
+        soft: "rounded-control bg-primary-soft ring-1 ring-primary/25",
         line: "top-auto -bottom-px h-0.5 rounded-full bg-primary",
       },
     },
@@ -110,6 +115,8 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
         "group-data-[stretch=full]/tabs-list:flex-1 group-data-[stretch=responsive]/tabs-list:flex-1 sm:group-data-[stretch=responsive]/tabs-list:flex-none",
         // 品牌胶囊：选中态背景由 TabsIndicator 滑动底板承载，这里只切换文字色
         "group-data-[variant=default]/tabs-list:data-active:text-primary-ink group-data-[variant=default]/tabs-list:data-active:hover:text-primary-ink",
+        // 品牌色柔底：同样只切文字色，底板由 TabsIndicator 承载
+        "group-data-[variant=soft]/tabs-list:data-active:text-primary-ink group-data-[variant=soft]/tabs-list:data-active:hover:text-primary-ink",
         // 下划线：选中态色条同样由滑动底板承载
         "group-data-[variant=line]/tabs-list:h-10 group-data-[variant=line]/tabs-list:rounded-none group-data-[variant=line]/tabs-list:px-0.5 group-data-[variant=line]/tabs-list:data-active:text-foreground group-data-[variant=line]/tabs-list:data-active:hover:text-foreground",
         className

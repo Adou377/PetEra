@@ -150,7 +150,12 @@ async function launchAndLogin(port, options = {}) {
 
   const child = spawn(
     electronPath,
-    [".", "--no-sandbox", `--remote-debugging-port=${port}`],
+    [
+      ".",
+      "--no-sandbox",
+      `--remote-debugging-port=${port}`,
+      ...(options.extraArgs || []),
+    ],
     { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] }
   );
   const logs = [];
