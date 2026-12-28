@@ -95,9 +95,16 @@ export async function deductStockFEFO(
   const balanceAfter = product?.stock ?? 0;
 
   // FEFO 扣批次
+  // P2-8：批次按**规格**定位 —— 同商品不同规格的批次不能混用，
+  //   否则小包出库会扣掉大包的批次，效期预警与退款回库全部串味。
+  //   规格维度优先；无规格商品（skuId 为空）才走商品维度的批次。
   let remaining = quantity;
   const batches = await tx.productBatch.findMany({
-    where: { productId, quantity: { gt: 0 } },
+    where: {
+      productId,
+      ...(extra.skuId ? { skuId: extra.skuId } : { skuId: null }),
+      quantity: { gt: 0 },
+    },
   });
   batches.sort((a, b) => {
     const ea = a.expiryDate ? a.expiryDate.getTime() : Infinity;
@@ -182,12 +189,16 @@ export async function restockToBatch(
       where: {
         id: extra.preferredBatchId,
         productId,
+        // P2-8：原批次必须属于同一规格 —— 否则回库会把货记到别的规格的批次上
+        ...(extra.skuId ? { skuId: extra.skuId } : {}),
         quantity: { gt: 0 },
         OR: [{ expiryDate: null }, { expiryDate: { gt: now } }],
       },
     });
   }
   if (!target) {
+    // P2-8：优先回**同规格**的批次；没有则回商品维度的批次（历史数据兼容），
+    //   再没有才新建。混规格回库会把货记到别的规格头上。
     const candidates = await tx.productBatch.findMany({
       where: {
         productId,
@@ -195,12 +206,16 @@ export async function restockToBatch(
         OR: [{ expiryDate: null }, { expiryDate: { gt: now } }],
       },
     });
-    candidates.sort((a, b) => {
+    const sameSku = extra.skuId
+      ? candidates.filter((b) => b.skuId === extra.skuId)
+      : candidates.filter((b) => !b.skuId);
+    const pool = sameSku.length > 0 ? sameSku : candidates;
+    pool.sort((a, b) => {
       const ea = a.expiryDate ? a.expiryDate.getTime() : Infinity;
       const eb = b.expiryDate ? b.expiryDate.getTime() : Infinity;
       return ea - eb;
     });
-    target = candidates[0] ?? null;
+    target = pool[0] ?? null;
   }
 
   let batchId: string;
@@ -215,6 +230,7 @@ export async function restockToBatch(
     const created = await tx.productBatch.create({
       data: {
         productId,
+        skuId: extra.skuId ?? null,
         batchNo: genBatchNo(),
         quantity,
         expiryDate: product?.expiryDate ?? null,
@@ -743,13 +759,16 @@ export async function settleOrderTx(
     if (!line.redeemKind) throw new Error("套餐核销缺少项目类型");
     const item = pkg.packageType.items.find((i) => i.kind === line.redeemKind);
     if (!item) throw new Error(`套餐不包含该项目：${line.name}`);
-    // 统计该项目已核销次数（通过 orderItem.redeemKind 过滤）
+    // 统计该项目已核销次数
+    // P2-4：优先用核销记录自带的 `redeemKind`；历史记录该字段为空时回退查 orderItem。
+    //   orderItem 被删（重新结算会 deleteMany 明细）时，两边都取不到 → 不计入额度
+    //   （宁可少算也不虚高：少算只是少扣次数，多算会让会员超额核销）。
     const redemptions = await tx.packageRedemption.findMany({
       where: { packageId: pkg.id },
       include: { orderItem: { select: { redeemKind: true } } },
     });
     const usedForKind = redemptions
-      .filter((r) => r.orderItem?.redeemKind === line.redeemKind)
+      .filter((r) => (r.redeemKind ?? r.orderItem?.redeemKind) === line.redeemKind)
       .reduce((s, r) => s + r.quantity, 0);
     if (usedForKind + line.quantity > item.quantity)
       throw new Error(`套餐次数不足：${line.name}`);
@@ -798,6 +817,42 @@ export async function settleOrderTx(
   let order: { id: string; orderNo: string };
   if (existingOrder) {
     // PENDING 订单尚无支付 / 核销记录：清空原明细后按当前购物车重建，保留原单号
+    //
+    // P2-4：删明细前必须先清掉**该单的套餐核销记录**。
+    //   `PackageRedemption.orderItemId` 指向 OrderItem，明细被删后核销记录就成了孤儿
+    //   （orderItemId 悬空 → 查出来的 redeemKind 是 undefined）：
+    //   · 显示侧漏算已用次数 → 剩余次数虚高；
+    //   · 校验侧同样漏算 → 能超额核销。
+    //   重新结算是「替换购物车」，旧核销本就不该继续占用次数，所以直接清除。
+    const staleRedemptions = await tx.packageRedemption.findMany({
+      where: { orderItem: { orderId: existingOrder.id } },
+      select: { id: true, packageId: true },
+    });
+    if (staleRedemptions.length > 0) {
+      await tx.packageRedemption.deleteMany({
+        where: { id: { in: staleRedemptions.map((r) => r.id) } },
+      });
+      // 卡状态恢复：核销次数被清掉后，不能还停在 USED_UP
+      for (const pkgId of new Set(staleRedemptions.map((r) => r.packageId))) {
+        const pkg = await tx.package.findUnique({
+          where: { id: pkgId },
+          include: { packageType: { include: { items: true } } },
+        });
+        if (!pkg) continue;
+        const used = await tx.packageRedemption.aggregate({
+          where: { packageId: pkgId },
+          _sum: { quantity: true },
+        });
+        const totalUsed = used._sum.quantity ?? 0;
+        const totalQty = pkg.packageType.items.reduce((s, i) => s + i.quantity, 0);
+        if (totalUsed < totalQty && pkg.status === "USED_UP") {
+          await tx.package.update({
+            where: { id: pkgId },
+            data: { status: pkg.expiresAt < new Date() ? "EXPIRED" : "ACTIVE" },
+          });
+        }
+      }
+    }
     await tx.orderItem.deleteMany({ where: { orderId: existingOrder.id } });
     await tx.order.update({ where: { id: existingOrder.id }, data: orderData });
     order = { id: existingOrder.id, orderNo: existingOrder.orderNo };
@@ -837,6 +892,9 @@ export async function settleOrderTx(
           status: "ACTIVE",
         },
       });
+      // OrderItem.packageId 是单值字段，只能记该行的「代表卡」（首张）。
+      // 其余卡靠 Package.orderId 关联订单；退款作废按「订单 + 行退款张数」精确处理，
+      // 不依赖这个单值映射（见 refundOrder 的「套餐卡作废」段）。
       if (!packageIdByRef.has(line.refId)) {
         packageIdByRef.set(line.refId, created.id);
       }
@@ -952,6 +1010,8 @@ export async function settleOrderTx(
       data: {
         packageId: line.refId,
         orderItemId: itemIds[i],
+        // P2-4：核销类型冗余存一份，核销记录不依赖 orderItem 存活
+        redeemKind: line.redeemKind ?? null,
         quantity: line.quantity,
       },
     });
@@ -1324,17 +1384,45 @@ export async function refundOrder(input: {
         });
       }
     }
-    if (fullyRefunded) {
-      for (const item of order.items) {
-        if (item.kind !== "PACKAGE" || !item.packageId) continue;
-        const pkg = await tx.package.findUnique({
-          where: { id: item.packageId },
-        });
-        if (pkg && pkg.status === "ACTIVE") {
+    // 3.5 套餐卡作废：按**行实际退款张数**精确作废
+    //     · Package.orderId 关联订单，但 OrderItem.packageId 只记首张卡（见 settleOrderTx 的
+    //       packageIdByRef），所以不能只按 item.packageId 作废 —— 多张套餐整单退款时
+    //       只会作废一张，其余卡仍 ACTIVE 可核销，等于白送。
+    //     · 从该订单当前 ACTIVE 的卡池中按创建顺序取走，取走即作废：多次部分退款各自
+    //       从收缩后的池子里取，累计不会多作废也不会漏作废。
+    const pkgRefunds = lines.filter(
+      (l) => l.item.kind === "PACKAGE" && l.quantity > 0
+    );
+    if (pkgRefunds.length > 0) {
+      const activeCards = await tx.package.findMany({
+        where: { orderId: order.id, status: "ACTIVE" },
+        orderBy: { id: "asc" },
+        select: { id: true, packageTypeId: true },
+      });
+      // 行 → 套餐类型：用 OrderItem.packageId 指向的首张卡反查
+      const typeByItemId = new Map<string, string>();
+      for (const l of pkgRefunds) {
+        if (!l.item.packageId) continue;
+        const card =
+          activeCards.find((c) => c.id === l.item.packageId) ??
+          (await tx.package.findUnique({
+            where: { id: l.item.packageId },
+            select: { packageTypeId: true },
+          }));
+        if (card) typeByItemId.set(l.item.id, card.packageTypeId);
+      }
+      const voided = new Set<string>();
+      for (const l of pkgRefunds) {
+        const typeId = typeByItemId.get(l.item.id);
+        const pool = activeCards.filter(
+          (c) => !voided.has(c.id) && (typeId ? c.packageTypeId === typeId : true)
+        );
+        for (const card of pool.slice(0, l.quantity)) {
           await tx.package.update({
-            where: { id: item.packageId },
+            where: { id: card.id },
             data: { status: "CANCELLED" },
           });
+          voided.add(card.id);
         }
       }
     }
@@ -1342,42 +1430,88 @@ export async function refundOrder(input: {
     // 4. 按行精确回库：本次实际退了多少件就回多少件（仅商品行 / 套餐内商品核销行）
     const saleLogs = await tx.stockLog.findMany({
       where: { orderId: order.id, type: "SALE_OUT", batchId: { not: null } },
-      select: { productId: true, batchId: true },
+      select: { productId: true, skuId: true, batchId: true },
     });
-    const preferredBatchByProduct = new Map<string, string>();
+    // P2-8：批次回溯必须按**规格**索引 —— 同商品不同规格的批次不能混用，
+    //   否则退小包会退回到大包的批次，效期台账直接串味。
+    const preferredBatchByProductSku = new Map<string, string>();
     for (const l of saleLogs) {
-      if (l.batchId && !preferredBatchByProduct.has(l.productId)) {
-        preferredBatchByProduct.set(l.productId, l.batchId);
+      if (!l.batchId) continue;
+      const key = `${l.productId}::${l.skuId ?? ""}`;
+      if (!preferredBatchByProductSku.has(key)) {
+        preferredBatchByProductSku.set(key, l.batchId);
       }
     }
     for (const line of lines) {
       if (line.quantity <= 0) continue;
       const item = line.item;
       if (item.kind === "PRODUCT" && item.productId) {
+        const key = `${item.productId}::${item.skuId ?? ""}`;
         await restockToBatch(tx, item.productId, line.quantity, {
           orderId: order.id,
           remark: "行级退款回库",
-          preferredBatchId: preferredBatchByProduct.get(item.productId),
+          preferredBatchId: preferredBatchByProductSku.get(key),
           ...(item.skuId ? { skuId: item.skuId } : {}),
         });
-      } else if (
-        item.kind === "PACKAGE_REDEMPTION" &&
-        item.redeemKind === "PRODUCT" &&
-        item.packageId
-      ) {
-        const pkg = await tx.package.findUnique({
-          where: { id: item.packageId },
-          include: { packageType: { include: { items: true } } },
+      } else if (item.kind === "PACKAGE_REDEMPTION") {
+        const pkg = item.packageId
+          ? await tx.package.findUnique({
+              where: { id: item.packageId },
+              include: { packageType: { include: { items: true } } },
+            })
+          : null;
+
+        // 核销次数返还：按本次退款件数冲销核销记录（退完则删除该记录）。
+        //   不冲销会让「套餐已用次数」被永久占用 —— 会员退了这次服务，剩余次数却用不了。
+        const redemption = await tx.packageRedemption.findFirst({
+          where: { orderItemId: item.id },
+          orderBy: { createdAt: "desc" },
         });
-        const pkgItem = pkg?.packageType.items.find(
-          (i) => i.kind === "PRODUCT" && i.productId
-        );
-        if (pkgItem?.productId) {
-          await restockToBatch(tx, pkgItem.productId, line.quantity, {
-            orderId: order.id,
-            remark: "套餐商品核销退款回库",
-            preferredBatchId: preferredBatchByProduct.get(pkgItem.productId),
+        if (redemption) {
+          const remain = redemption.quantity - line.quantity;
+          if (remain <= 0) {
+            await tx.packageRedemption.delete({ where: { id: redemption.id } });
+          } else {
+            await tx.packageRedemption.update({
+              where: { id: redemption.id },
+              data: { quantity: remain },
+            });
+          }
+        }
+
+        // 次数返还后：套餐卡若此前因「核销用满」被置为 USED_UP，需恢复为 ACTIVE，
+        //   否则会员退了服务、卡却仍显示已用完，剩余次数用不了。
+        if (pkg && pkg.status === "USED_UP") {
+          const used = await tx.packageRedemption.aggregate({
+            where: { packageId: pkg.id },
+            _sum: { quantity: true },
           });
+          const totalUsed = used._sum.quantity ?? 0;
+          const totalQty = pkg.packageType.items.reduce((s, i) => s + i.quantity, 0);
+          if (totalUsed < totalQty) {
+            await tx.package.update({
+              where: { id: pkg.id },
+              data: {
+                status: pkg.expiresAt < new Date() ? "EXPIRED" : "ACTIVE",
+              },
+            });
+          }
+        }
+
+        // 套餐内商品核销退款回库（实物件随退款回库）
+        if (item.redeemKind === "PRODUCT" && pkg) {
+          const pkgItem = pkg.packageType.items.find(
+            (i) => i.kind === "PRODUCT" && i.productId
+          );
+          if (pkgItem?.productId) {
+            // 套餐核销行没有 skuId，按商品维度回库（与核销时的一致）
+            const key = `${pkgItem.productId}::`;
+            await restockToBatch(tx, pkgItem.productId, line.quantity, {
+              orderId: order.id,
+              remark: "套餐商品核销退款回库",
+              preferredBatchId: preferredBatchByProductSku.get(key),
+            });
+          }
         }
       }
     }

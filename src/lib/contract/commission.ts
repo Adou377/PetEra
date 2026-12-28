@@ -91,6 +91,8 @@ export type CommissionStaffView = {
   position: string | null;
   /** 员工是否已停用（停用员工仍统计历史提成） */
   active: boolean;
+  /** 离职日期（ISO 日期，可空）；非空 = 已离职 */
+  leaveDate: string | null;
   unassigned: boolean;
   /** 有效服务条目数（Σ 有效数量） */
   serviceCount: number;
@@ -153,8 +155,11 @@ export type CommissionPeriodView = {
   note: string | null;
   createdAt: string;
   /**
-   * 已锁定单与当前重算结果的差异（条数与金额）。
-   * 为 null 表示未锁定（不校验）或无差异。
+   * 已锁定单与当前重算结果的差异。
+   * `count` = 当前重算的**有效服务数量**（数量 − 已退数量）之和，
+   *   与结算单的 `serviceCount` 同源同义 —— 不是明细条数。
+   * `amount` = 提成金额差异（元）。
+   * 为 null 表示未锁定（不校验）。
    */
   drift: { count: number; amount: number } | null;
 };

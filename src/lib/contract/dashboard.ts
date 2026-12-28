@@ -47,7 +47,8 @@ export type DashboardRange = {
 
 export type TodayOverview = {
   todayRevenue: number; // 今日营业额（元）
-  todayOrders: number; // 今日客流（含服务条目的订单数）
+  /** 今日有效订单数（已支付且未全额退款）—— 与首屏 KPI「客流」同口径 */
+  todayOrders: number;
   boardingOccupancy: number; // 寄养占用率 0-100
   stockWarning: number; // 库存预警商品数
   expiryWarning: number; // P1-B：临期/过期商品数
@@ -80,9 +81,13 @@ export type StockWarningItem = {
 
 export type PackageRedemptionStat = {
   name: string;
+  /** 已售张数 */
   sold: number;
+  /** 已核销次数 */
   redeemed: number;
-  rate: number; // 0-100
+  /** 总可核销次数（各卡各项目类型次数之和）—— 核销率的分母 */
+  totalTimes: number;
+  rate: number; // 0-100（恒 ≤ 100：分母是可核销次数，不是套餐张数）
 };
 
 export type CommissionSummary = {

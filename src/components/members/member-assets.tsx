@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
 import { FormActions } from "@/components/ui/form-actions";
 import { formatCents } from "@/lib/format";
+import { formatCouponBenefit } from "@/lib/coupon-display";
 import { toast } from "sonner";
 import {
   addBalanceAction,
@@ -262,10 +263,7 @@ function MemberCoupons({ coupons }: { coupons: MemberDetail["coupons"] }) {
                   >
                     <div className="min-w-0">
                       <div className="truncate text-body">
-                        {c.templateName} ·{" "}
-                        {c.type === "FIXED_AMOUNT"
-                          ? `减 ¥${c.value.toFixed(2)}`
-                          : `${(c.value / 10).toFixed(1).replace(/\.0$/, "")}折`}
+                        {c.templateName} · {formatCouponBenefit(c.type, c.value)}
                         {c.threshold > 0 ? `（满 ¥${c.threshold.toFixed(0)}）` : ""}
                       </div>
                       <div className="tabular text-[11px] text-muted-foreground">

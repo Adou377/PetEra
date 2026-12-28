@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Scissors, Home as HomeIcon } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -393,7 +394,13 @@ function AppointmentCard({
   onShift: (days: number) => void;
 }) {
   const [, startTransition] = useTransition();
-  const meta = STATUS_META[appt.status];
+  const router = useRouter();
+  // 寄养预约签到后是「待入住」而非「已签到」—— 真正的入住在寄养管理办
+  // （入住登记时在「关联预约」里选中它即可绑定）。
+  const awaitingCheckin = appt.kind === "BOARDING" && appt.status === "CHECKED_IN";
+  const meta = awaitingCheckin
+    ? { label: "待入住", cls: "bg-info/15 text-info", dot: "bg-info" }
+    : STATUS_META[appt.status];
 
   const canCheckIn = appt.status === "PENDING" || appt.status === "CONFIRMED";
 
@@ -401,9 +408,19 @@ function AppointmentCard({
     startTransition(async () => {
       const r = await checkInAppointment(appt.id);
       if (r.ok) {
-        toast.success(
-          r.orderId ? "已签到，待结算订单已生成" : "已签到"
-        );
+        if (r.nextStep === "boarding_checkin") {
+          // 寄养签到只是「到店」，还得去寄养管理办入住（选笼位 / 费率 / 押金）
+          toast.success("已签到，请到寄养管理办理入住", {
+            action: {
+              label: "去寄养管理",
+              onClick: () => router.push("/boarding"),
+            },
+          });
+        } else {
+          toast.success(
+            r.orderId ? "已签到，待结算订单已生成" : "已签到"
+          );
+        }
         onReload();
       } else {
         toast.error(r.error);

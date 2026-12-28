@@ -33,6 +33,7 @@ function normalizeUser(u: unknown): SessionUser | null {
     id: String(raw.id),
     name: typeof raw.name === "string" && raw.name ? raw.name : (typeof raw.username === "string" ? raw.username : "老板"),
     username: typeof raw.username === "string" ? raw.username : "",
+    image: typeof raw.image === "string" && raw.image ? raw.image : null,
   };
 }
 
@@ -58,12 +59,23 @@ export async function signIn(args: { username?: string; password?: string }): Pr
     }
     return { ok: true, token, user: baseUser };
   } catch {
-    // 区分"未注册"与"密码错误"，提示更明确
+    // 区分「未注册」/「账号已停用」/「密码不正确」，提示更明确
+    //
+    // P2-13：原提示写「密码不正确或账号已停用」是**误导** ——
+    //   停用账号能通过 better-auth 的密码校验，走到上面第 56 行就被拦下并返回
+    //   「账号已停用」，**根本到不了这个 catch 分支**。
+    //   所以能落到这里的只有「密码错误」。这里仍查一次 active 做兜底
+    //   （万一 better-auth 行为变化导致停用账号抛错），但两者分开提示。
     const existing = await prisma.user
-      .findUnique({ where: { username }, select: { id: true } })
+      .findUnique({ where: { username }, select: { id: true, active: true } })
       .catch(() => null);
     if (!existing) return { ok: false, error: "该账号未注册，请先注册" };
-    return { ok: false, error: "密码不正确或账号已停用" };
+    if (existing.active === false) {
+      // 兜底：better-auth 可能已为该账号签发会话，登出账号不该留有效会话
+      await prisma.session.deleteMany({ where: { userId: existing.id } }).catch(() => {});
+      return { ok: false, error: "账号已停用" };
+    }
+    return { ok: false, error: "密码不正确" };
   }
 }
 
@@ -105,22 +117,32 @@ export async function register(args: RegisterInput): Promise<RegisterResult> {
   }
 
   try {
-    const user = await prisma.user.create({
-      data: {
-        name,
-        email,
-        emailVerified: true,
-        username: account,
-        active: true,
-      },
-    });
-    await prisma.account.create({
-      data: {
-        userId: user.id,
-        providerId: "credential",
-        accountId: user.id,
-        password: await bcrypt.hash(password, 10),
-      },
+    // 用户与凭据必须同事务写入。历史上 account.create 失败会留下孤儿 User，
+    // 而「本店是否已初始化」只看 User 数量 —— 孤儿用户会让注册通道永久关闭，
+    // 且该账号没有密码记录、根本登录不了，等于机器锁死。
+    const hashed = await bcrypt.hash(password, 10);
+    const user = await prisma.$transaction(async (tx) => {
+      // 事务内再查一次：并发双注册时，不能两个都通过外层的 hasAccounts 检查
+      const count = await tx.user.count();
+      if (count > 0) throw new Error("ALREADY_INITIALIZED");
+      const u = await tx.user.create({
+        data: {
+          name,
+          email,
+          emailVerified: true,
+          username: account,
+          active: true,
+        },
+      });
+      await tx.account.create({
+        data: {
+          userId: u.id,
+          providerId: "credential",
+          accountId: u.id,
+          password: hashed,
+        },
+      });
+      return u;
     });
     const token = await issueSession(account, password);
     const u = normalizeUser(user);
@@ -130,6 +152,9 @@ export async function register(args: RegisterInput): Promise<RegisterResult> {
     // 本地写入失败（多为账号重复）
     if ((e as { code?: string }).code === "P2002") {
       return { ok: false, error: "该账号已被注册" };
+    }
+    if ((e as Error).message === "ALREADY_INITIALIZED") {
+      return { ok: false, error: "本店已初始化，请使用老板账号登录" };
     }
     return { ok: false, error: "注册失败，请重试" };
   }

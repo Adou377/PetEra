@@ -4,7 +4,12 @@ export type StorageInfo = {
   /** 本地 SQLite 绝对路径 */
   path: string;
   sizeBytes: number | null;
-  /** 数据库文件最后修改时间（ISO） */
+  /**
+   * 数据最后变更时间（ISO）—— 由业务表的最大时间戳派生，不是库文件 mtime。
+   * 文件 mtime 反映「文件何时被写入」，与「数据何时变化」不是一回事
+   * （恢复备份后文件被整体替换、迁移与 VACUUM 也会刷新它）。
+   * 无法派生时为 null。
+   */
   updatedAt: string | null;
   /** 当前生效的备份目录绝对路径（自定义目录或默认目录） */
   backupDir: string;
@@ -18,6 +23,11 @@ export type BackupEntry = {
   fileName: string;
   sizeBytes: number;
   createdAt: string;
+  /**
+   * 备份时的 schema 版本（yyyyMMddHHmmss）。
+   * 旧备份文件名没有版本段 → null（版本未知，按兼容处理）。
+   */
+  schemaVersion: string | null;
 };
 
 export type RestoreBackupInput = {

@@ -7,7 +7,7 @@ import { Hint } from "@/components/ui/hint";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
-/** 各设置子页统一的容器宽度与间距 */
+/** 各设置子页统一的内容区容器：填满可用宽度，与全站其它页面一致；表单控件按需局部限宽 */
 export function SettingsSection({
   children,
   className,
@@ -15,7 +15,7 @@ export function SettingsSection({
   children: ReactNode;
   className?: string;
 }) {
-  return <div className={cn("max-w-3xl space-y-5", className)}>{children}</div>;
+  return <div className={cn("w-full space-y-5", className)}>{children}</div>;
 }
 
 export function SettingsCard({

@@ -8,6 +8,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { resolveDashboardRange } from "@/lib/dashboard-core";
 import { computeCommission, type CommissionSourceItem } from "@/lib/commission";
+import { formatLocalDate } from "@/lib/staff";
 import type { Ctx } from "../src/ipc";
 import type {
   CommissionDetailView,
@@ -55,7 +56,7 @@ const detailQuerySchema = z.object({
  *
  * 规则来源：OrderItem 快照优先；无快照回退服务当前值（由内核标记 estimated）。
  */
-async function loadCommissionSources(
+export async function loadCommissionSources(
   start: Date,
   end: Date
 ): Promise<CommissionSourceItem[]> {
@@ -145,16 +146,27 @@ async function loadCommissionSources(
   return sources;
 }
 
-/** 员工档案元信息（岗位 / 启用状态），用于汇总行展示 */
-async function loadStaffMeta(): Promise<
-  Record<string, { name: string; position: string | null; active: boolean }>
+/** 员工档案元信息（岗位 / 启用状态 / 离职日期），用于汇总行展示 */
+export async function loadStaffMeta(): Promise<
+  Record<
+    string,
+    { name: string; position: string | null; active: boolean; leaveDate: string | null }
+  >
 > {
   const staffs = await prisma.staff.findMany({
-    select: { id: true, name: true, position: true, active: true },
+    select: { id: true, name: true, position: true, active: true, leaveDate: true },
   });
-  const map: Record<string, { name: string; position: string | null; active: boolean }> = {};
+  const map: Record<
+    string,
+    { name: string; position: string | null; active: boolean; leaveDate: string | null }
+  > = {};
   for (const s of staffs) {
-    map[s.id] = { name: s.name, position: s.position, active: s.active };
+    map[s.id] = {
+      name: s.name,
+      position: s.position,
+      active: s.active,
+      leaveDate: formatLocalDate(s.leaveDate),
+    };
   }
   return map;
 }
@@ -234,7 +246,7 @@ export async function exportCommissionDetails(
 // ============ 结算单 ============
 
 /** 由结算月（yyyy-MM）推导该月的自然区间 */
-function monthRange(period: string): { start: Date; end: Date } {
+export function monthRange(period: string): { start: Date; end: Date } {
   const m = /^(\d{4})-(\d{2})$/.exec(period);
   if (!m) throw new Error("结算月格式不正确");
   const y = Number(m[1]);
@@ -257,6 +269,37 @@ export async function listCommissionPeriods(
     include: { staff: { select: { name: true } } },
   });
 
+  // 同一轮列表内按结算月缓存重算结果：同一月 N 个员工的结算单只重算一次
+  // （原实现每个结算单都全量取数 + 全量重算一遍 → N+1，结算单一多就明显变慢）
+  const recalcCache = new Map<
+    string,
+    Map<string, { count: number; commission: number }>
+  >();
+  const loadPeriodRecalc = async (
+    recalcPeriod: string
+  ): Promise<Map<string, { count: number; commission: number }>> => {
+    const cached = recalcCache.get(recalcPeriod);
+    if (cached) return cached;
+    const { start, end } = monthRange(recalcPeriod);
+    const sources = await loadCommissionSources(start, end);
+    const result = computeCommission(sources);
+    // 按员工聚合：有效服务数量与提成合计（未归属用空串作键）
+    // P2-5：count 用 `effectiveQuantity`（数量 − 已退数量）之和，与结算单的
+    //   `serviceCount` **完全同源**（`src/lib/commission.ts` 的 bucket.serviceCount）。
+    //   原实现用明细条数（cur.count += 1）—— 同样是「数量」却一个数条数一个数件数，
+    //   同名不同义。1 条 10 件的服务在两处分别是 1 和 10。
+    const byStaff = new Map<string, { count: number; commission: number }>();
+    for (const d of result.details) {
+      const key = d.staffId ?? "";
+      const cur = byStaff.get(key) ?? { count: 0, commission: 0 };
+      cur.count += d.effectiveQuantity;
+      cur.commission += d.commission;
+      byStaff.set(key, cur);
+    }
+    recalcCache.set(recalcPeriod, byStaff);
+    return byStaff;
+  };
+
   const views: CommissionPeriodView[] = [];
   for (const p of periods) {
     views.push({
@@ -274,7 +317,7 @@ export async function listCommissionPeriods(
       voidReason: p.voidReason,
       note: p.note,
       createdAt: p.createdAt.toISOString(),
-      drift: await computeDrift(p),
+      drift: await computeDrift(p, loadPeriodRecalc),
     });
   }
   return views;
@@ -283,18 +326,30 @@ export async function listCommissionPeriods(
 /**
  * 已锁定结算单与当前重算结果的差异。
  * 未锁定不校验（金额本就会随订单变动）；已锁定/已发放才比对。
+ *
+ * P2-5：返回的 `count` 是**有效服务数量**（与结算单 `serviceCount` 同源），
+ *   不是明细条数 —— 原实现用 `mine.length`（条数），与 `serviceCount`（件数）同名不同义。
+ *
+ * `loadPeriodRecalc` 由调用方传入：**同一轮列表内**按结算月缓存重算结果。
+ * 原实现每个结算单都跑一次「全量取数 + 全量重算」—— 同一月有 N 个员工的结算单
+ * 就要查 N 遍库、算 N 遍（典型 N+1）。重算结果只与「结算月」有关，跨员工可共享。
+ *
+ * 缓存必须是**单轮内**的，不能做成模块级常驻 —— drift 的定义就是「与当前重算结果的差异」，
+ * 订单变了必须重新算，常驻缓存会让 drift 永远停在旧值。
  */
 async function computeDrift(
-  p: { id: string; staffId: string; period: string; status: string; commission: unknown }
+  p: { id: string; staffId: string; period: string; status: string; commission: unknown },
+  loadPeriodRecalc: (
+    period: string
+  ) => Promise<Map<string, { count: number; commission: number }>>
 ): Promise<{ count: number; amount: number } | null> {
   if (p.status === "DRAFT" || p.status === "VOID") return null;
-  const { start, end } = monthRange(p.period);
-  const sources = await loadCommissionSources(start, end);
-  const result = computeCommission(sources);
-  const mine = result.details.filter((d) => d.staffId === p.staffId);
-  const current = mine.reduce((s, d) => s + d.commission, 0);
+  const byStaff = await loadPeriodRecalc(p.period);
+  // 未归属（staffId = null）的明细用空串作键；结算单一定有员工 id，不会误配
+  const mine = byStaff.get(p.staffId);
+  const current = mine?.commission ?? 0;
   const amount = Number((current - Number(p.commission)).toFixed(2));
-  const count = mine.length;
+  const count = mine?.count ?? 0;
   if (Math.abs(amount) < 0.005) return { count, amount: 0 };
   return { count, amount };
 }
@@ -454,6 +509,42 @@ export async function markCommissionPeriodPaid(
     return { ok: true, id: period.id };
   } catch (e) {
     return { ok: false, error: (e as Error).message || "标记发放失败" };
+  }
+}
+
+/**
+ * 删除草稿结算单（仅 DRAFT）。
+ *
+ * 作废接口对 DRAFT 会提示「草稿状态直接删除即可，无需作废」—— 本 handler 就是那个
+ * 「删除」的落点。没有它时该提示指向一个不存在的功能，草稿单只能一直挂着：
+ * 员工办理离职会自动生成当月草稿结算单，生成错了就清不掉。
+ *
+ * 已锁定 / 已发放的结算单不可删（那是工资凭据），只能作废。
+ */
+export async function deleteCommissionPeriod(
+  args: { id: string },
+  _ctx: Ctx
+): Promise<CommissionPeriodResult> {
+  const id = z.string().min(1, "结算单不存在").safeParse(args?.id);
+  if (!id.success) return { ok: false, error: id.error.issues[0]?.message };
+
+  const period = await prisma.commissionPeriod.findUnique({
+    where: { id: id.data },
+    select: { id: true, status: true },
+  });
+  if (!period) return { ok: false, error: "结算单不存在" };
+  if (period.status !== "DRAFT") {
+    return {
+      ok: false,
+      error: "只有草稿状态的结算单可以删除；已锁定 / 已发放的请先作废",
+    };
+  }
+  try {
+    // 明细随主单级联删除（CommissionPeriodItem.periodId onDelete: Cascade）
+    await prisma.commissionPeriod.delete({ where: { id: id.data } });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message || "删除结算单失败" };
   }
 }
 

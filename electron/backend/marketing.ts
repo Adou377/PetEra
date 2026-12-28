@@ -72,7 +72,10 @@ export async function createCouponTemplate(args: CreateCouponTemplateInput, _ctx
         name: d.name,
         type: d.type,
         threshold: toYuan(toCents(d.threshold)),
-        value: toYuan(toCents(d.value)),
+        // value 语义按类型区分：满减是金额（元），折扣是减免百分比（1–99）。
+        // 百分比不能走「元→分→元」的金额换算路径（数值虽恰好不变，语义却是错的，
+        // 后续任何人改这段都会踩坑）。口径见 src/lib/coupon-display.ts。
+        value: d.type === "FIXED_AMOUNT" ? toYuan(toCents(d.value)) : d.value,
         totalCount: d.totalCount,
         perMemberLimit: d.perMemberLimit,
         startAt,

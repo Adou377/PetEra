@@ -7,22 +7,20 @@ import { StoragePanel } from "@/components/settings/storage-panel";
 import { StoreSection } from "@/components/settings/sections/store-section";
 import { CashierSection } from "@/components/settings/sections/cashier-section";
 import { MemberRulesSection } from "@/components/settings/sections/member-rules-section";
-import { MemberLevelsSection } from "@/components/settings/sections/member-levels-section";
 import { StaffSection } from "@/components/settings/sections/staff-section";
 import { AppearanceSection } from "@/components/settings/sections/appearance-section";
 import {
   DEFAULT_SETTINGS_SECTION,
-  isSettingsSectionId,
+  resolveSettingsSectionId,
   settingsSectionHref,
   type SettingsSectionId,
 } from "@/components/settings/settings-nav";
 
-/** 子页内容分发：storage 直接复用原面板，其余为搬家后的独立子页 */
+/** 子页内容分发：历史别名归一到同一视图，storage 直接复用原面板 */
 export function SettingsSectionView({ section }: { section: string }) {
-  if (!isSettingsSectionId(section)) {
-    return <UnknownSection section={section} />;
-  }
-  return renderSection(section);
+  const id = resolveSettingsSectionId(section);
+  if (!id) return <UnknownSection section={section} />;
+  return renderSection(id);
 }
 
 function renderSection(section: SettingsSectionId) {
@@ -33,8 +31,6 @@ function renderSection(section: SettingsSectionId) {
       return <CashierSection />;
     case "member-rules":
       return <MemberRulesSection />;
-    case "member-levels":
-      return <MemberLevelsSection />;
     case "staff":
       return <StaffSection />;
     case "storage":
@@ -53,7 +49,7 @@ function UnknownSection({ section }: { section: string }) {
       <h2 className="text-title font-semibold">这个设置页不存在</h2>
       <p className="mt-2 text-caption leading-relaxed text-muted-foreground">
         「{section}」不是有效的设置页，可能是链接过期或版本升级后入口已调整。请从左侧选择需要的设置，
-        或回到默认的「门店信息」。
+        或回到默认的「门店与账号」。
       </p>
       <Button
         variant="primary"
@@ -61,7 +57,7 @@ function UnknownSection({ section }: { section: string }) {
         render={<Link href={settingsSectionHref(DEFAULT_SETTINGS_SECTION)} />}
         className="mt-4 w-fit"
       >
-        前往门店信息
+        前往门店与账号
         <ArrowRight className="h-3.5 w-3.5" />
       </Button>
     </div>

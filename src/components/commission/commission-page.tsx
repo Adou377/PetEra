@@ -40,6 +40,7 @@ import {
 } from "@/lib/export-csv";
 import {
   confirmCommissionPeriod,
+  deleteCommissionPeriod,
   exportCommissionDetails,
   generateCommissionPeriod,
   getCommissionOverview,
@@ -450,8 +451,13 @@ function StaffTable({
                     )}
                     {!r.active && !r.unassigned && (
                       <Badge className="rounded-md bg-secondary text-muted-foreground">
-                        已停用
+                        {r.leaveDate ? "已离职" : "已停用"}
                       </Badge>
+                    )}
+                    {r.leaveDate && !r.unassigned && (
+                      <span className="tabular text-caption text-muted-foreground">
+                        {r.leaveDate}
+                      </span>
                     )}
                   </div>
                 </td>
@@ -647,6 +653,7 @@ type PeriodAction =
   | { kind: "paid"; period: CommissionPeriodView }
   | { kind: "void"; period: CommissionPeriodView }
   | { kind: "reset"; period: CommissionPeriodView }
+  | { kind: "delete"; period: CommissionPeriodView }
   | null;
 
 function PeriodPanel({
@@ -768,6 +775,14 @@ function PeriodPanel({
                             >
                               <RefreshCw className="h-3.5 w-3.5" />
                               重算
+                            </Button>
+                            <Button
+                              variant="text"
+                              danger
+                              size="md"
+                              onClick={() => setAction({ kind: "delete", period: p })}
+                            >
+                              删除
                             </Button>
                           </>
                         )}
@@ -919,6 +934,22 @@ function PeriodPanel({
           setAction(null);
           onReload();
           return { ok: true };
+        }}
+      />
+
+      {/* 删除草稿结算单（不可恢复） */}
+      <ConfirmDialog
+        open={action?.kind === "delete"}
+        onOpenChange={(v) => !v && setAction(null)}
+        title="删除该草稿结算单？"
+        description="删除后不可恢复；若要保留这笔提成记录，请改为锁定后作废。"
+        confirmLabel="确认删除"
+        tone="destructive"
+        pending={pending}
+        onConfirm={() => {
+          const target = action?.period;
+          if (!target) return;
+          void run(() => deleteCommissionPeriod({ id: target.id }), "草稿结算单已删除");
         }}
       />
     </>

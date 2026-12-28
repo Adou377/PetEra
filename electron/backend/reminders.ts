@@ -61,21 +61,50 @@ export async function listReminders(
 
 const idSchema = z.object({ id: z.string().min(1) });
 
+/**
+ * 标记完成 / 忽略的统一实现。
+ *
+ * 历史上用 `updateMany({ where: { id, status: "PENDING" } })` 后**不看 count 就返回成功**，
+ * 对已处理过的提醒重复操作也照样提示「已更新」—— 假成功。
+ * 现在按实际影响行数返回真实结果：已被处理过的提醒给出明确原因。
+ */
+async function resolveReminder(
+  id: string,
+  next: "DONE" | "DISMISSED",
+  label: string
+): Promise<ReminderActionResult> {
+  try {
+    const r = await prisma.reminder.updateMany({
+      where: { id, status: "PENDING" },
+      data: { status: next, resolvedAt: new Date() },
+    });
+    if (r.count > 0) return { ok: true };
+
+    // 没更新到：提醒不存在，或已被处理过
+    const exists = await prisma.reminder.findUnique({
+      where: { id },
+      select: { status: true },
+    });
+    if (!exists) return { ok: false, error: "提醒不存在" };
+    const already =
+      exists.status === "DONE"
+        ? "已完成"
+        : exists.status === "DISMISSED"
+          ? "已忽略"
+          : "已处理";
+    return { ok: false, error: `该提醒${already}，无需重复${label}` };
+  } catch {
+    return { ok: false, error: `${label}失败` };
+  }
+}
+
 export async function markReminderDone(
   args: { id: string },
   _ctx: Ctx
 ): Promise<ReminderActionResult> {
   const parsed = idSchema.safeParse(args);
   if (!parsed.success) return { ok: false, error: "参数错误" };
-  try {
-    await prisma.reminder.updateMany({
-      where: { id: parsed.data.id, status: "PENDING" },
-      data: { status: "DONE", resolvedAt: new Date() },
-    });
-    return { ok: true };
-  } catch {
-    return { ok: false, error: "标记失败" };
-  }
+  return resolveReminder(parsed.data.id, "DONE", "完成");
 }
 
 export async function dismissReminder(
@@ -84,15 +113,7 @@ export async function dismissReminder(
 ): Promise<ReminderActionResult> {
   const parsed = idSchema.safeParse(args);
   if (!parsed.success) return { ok: false, error: "参数错误" };
-  try {
-    await prisma.reminder.updateMany({
-      where: { id: parsed.data.id, status: "PENDING" },
-      data: { status: "DISMISSED", resolvedAt: new Date() },
-    });
-    return { ok: true };
-  } catch {
-    return { ok: false, error: "忽略失败" };
-  }
+  return resolveReminder(parsed.data.id, "DISMISSED", "忽略");
 }
 
 // 手动触发扫描（仅 BOSS）
@@ -106,7 +127,6 @@ export async function scanNow(
       ok: true,
       created: result.created,
       resolved: result.resolved,
-      disabled: result.disabled,
     };
   } catch (e) {
     return {

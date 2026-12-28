@@ -138,13 +138,15 @@ async function waitFor(fn, timeout = 30000, interval = 400) {
 }
 
 // ---------- 启动 Electron + 登录 ----------
-async function launchAndLogin(port) {
+async function launchAndLogin(port, options = {}) {
   const electronPath = require("electron");
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.ELECTRON_FORCE_IS_PACKAGED;
   env.ELECTRON_EMBEDDED = "1";
   env.PM_APP_PATH = path.join(ROOT, "dist", "app");
+  // 隔离 userData：实测不污染真实本地库（主库在 userData/petmanager.db）
+  if (options.userData) env.PM_USER_DATA = options.userData;
 
   const child = spawn(
     electronPath,
@@ -362,6 +364,7 @@ const AUDIT_HELPERS = `
       const cs = getComputedStyle(el);
       if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) < 0.5) continue;
       if (el.closest('.sr-only')) continue;
+      if (el.closest('[aria-hidden="true"]')) continue;
       const fg = parseColor(cs.color);
       if (!fg) continue;
       const bg = effectiveBg(el);
@@ -385,6 +388,37 @@ const AUDIT_HELPERS = `
   }
 `;
 
+// 覆盖 AUDIT_HELPERS 的 parseColor：支持 Tailwind v4 color-mix / oklch 产出的颜色。
+// 放在 AUDIT_HELPERS 之后拼接即可覆盖同名函数声明（函数提升，后者胜出）。
+const OKLCH_PARSE = `
+  function parseColor(c) {
+    c = String(c).trim();
+    let m = c.match(/rgba?\\(([^)]+)\\)/);
+    if (m) {
+      const p = m[1].split(',').map(s => parseFloat(s.trim()));
+      return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+    }
+    m = c.match(/oklch\\(\\s*([\\d.]+)(%?)\\s+([\\d.]+)\\s+([\\d.]+)(?:deg)?(?:\\s*\\/\\s*([\\d.]+%?))?\\s*\\)/);
+    if (m) {
+      const L = parseFloat(m[1]) / (m[2] === '%' ? 100 : 1);
+      const C = parseFloat(m[3]);
+      const H = parseFloat(m[4]) * Math.PI / 180;
+      const a = C * Math.cos(H), b = C * Math.sin(H);
+      const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+      const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+      const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+      const l = l_ ** 3, mm = m_ ** 3, s = s_ ** 3;
+      const r = 4.0767416621 * l - 3.3077115913 * mm + 0.2309699292 * s;
+      const g = -1.2684380046 * l + 2.6097574011 * mm - 0.3413193965 * s;
+      const bl = -0.0041960863 * l - 0.7034186147 * mm + 1.7076147010 * s;
+      const gam = v => Math.max(0, Math.min(255, Math.round((v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055) * 255)));
+      const alpha = m[5] ? (m[5].endsWith('%') ? parseFloat(m[5]) / 100 : parseFloat(m[5])) : 1;
+      return { r: gam(r), g: gam(g), b: gam(bl), a: alpha };
+    }
+    return null;
+  }
+`;
+
 module.exports = {
   ROOT,
   sleep,
@@ -394,4 +428,5 @@ module.exports = {
   launchAndLogin,
   switchTheme,
   AUDIT_HELPERS,
+  OKLCH_PARSE,
 };

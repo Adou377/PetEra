@@ -15,7 +15,7 @@ import { useTheme } from "@/providers/theme-provider";
  *
  * 刻意不做（见 docs/plans/theme-entry-ux.md §2.5 / §2.8）：
  * - 不加 aria-pressed / role="switch"：按钮名描述的是"将要执行的动作"，再叠一套状态语义会冲突；
- * - 不加下拉/三态菜单：三态只在「系统设置 → 外观」里；
+ * - 不加下拉/三态菜单：三态只在「系统设置 → 界面外观」里；
  * - 不弹 toast：图标互换本身就是反馈。
  */
 export function ThemeToggle() {

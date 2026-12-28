@@ -81,6 +81,22 @@ export type CreateCategoryInput = {
 
 export type ActionResult = { ok: true; id?: string } | { ok: false; error: string };
 
+/**
+ * 盘点 CSV 导入结果。
+ *
+ * 单独定义而不是复用 `ActionResult`：导入是「部分成功」语义 ——
+ * 有的条码匹配上了、有的没匹配上时必须**逐条报告**，否则用户不知道哪些数据没导进去。
+ */
+export type StocktakeImportResult =
+  | {
+      ok: true;
+      /** 成功导入的行数 */
+      matched: number;
+      /** 未导入的条码及原因（全部匹配成功时为空数组） */
+      skipped: { barcode: string; reason: string }[];
+    }
+  | { ok: false; error: string };
+
 export type CreateSkuInput = {
   name: string;
   barcode?: string | null;
@@ -96,9 +112,10 @@ export type CreateProductInput = {
   supplierId?: string | null;
   spec?: string | null;
   barcode?: string | null;
-  costPrice: number;
-  retailPrice: number;
-  stock: number;
+  // 有规格时商品级价格 / 库存由各规格汇总，故可缺省（与后端 schema 一致）
+  costPrice?: number;
+  retailPrice?: number;
+  stock?: number;
   warningThreshold: number;
   // P0-4：多规格；有规格时商品价格/库存由规格汇总
   skus?: CreateSkuInput[];
@@ -133,6 +150,8 @@ export type BatchView = {
   expiryDate: string | null;
   createdAt: string;
   expiryStatus: ExpiryStatus;
+  /** P2-8：规格名（无规格商品为 null）—— 同商品多规格的批次需要靠它区分 */
+  skuName: string | null;
 };
 
 // ============ P1-B：盘点 ============
@@ -167,6 +186,10 @@ export type StocktakeDetailItem = {
   id: string;
   productId: string;
   productName: string;
+  /** 规格名（多规格商品的盘点明细按规格建行；无规格 / 历史明细为 null） */
+  skuName: string | null;
+  /** 规格条码（可直接扫枪核对） */
+  skuBarcode: string | null;
   barcode: string | null;
   bookQty: number;
   actualQty: number;
@@ -221,4 +244,28 @@ export type StockLogView = {
   skuName: string | null;
   createdAt: string;
   orderNo: string | null;
+};
+
+/** P2-12：库存流水列表（分页） */
+export type ListStockLogsInput = {
+  productId: string;
+  skip?: number;
+  take?: number;
+};
+
+export type ListStockLogsResult = {
+  logs: StockLogView[];
+  total: number;
+};
+
+/** P2-12：批次列表（分页） */
+export type ListBatchesInput = {
+  productId?: string;
+  skip?: number;
+  take?: number;
+};
+
+export type ListBatchesResult = {
+  batches: BatchView[];
+  total: number;
 };

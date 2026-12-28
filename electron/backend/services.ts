@@ -163,14 +163,25 @@ export async function updateService(
   }
 }
 
+// 服务上下架：状态必须落在枚举内（同 updateProductStatus —— 非法值落库会被
+// where: { status: "ON_SALE" } 的查询静默漏掉，服务从收银台 / 预约表单消失）
+const serviceStatusSchema = z.object({
+  serviceId: z.string().min(1, "请选择服务"),
+  status: z.enum(["ON_SALE", "OFF_SALE"]),
+});
+
 export async function updateServiceStatus(
   args: { serviceId: string; status: "ON_SALE" | "OFF_SALE" },
   _ctx: Ctx
 ): Promise<ServiceActionResult> {
+  const parsed = serviceStatusSchema.safeParse(args);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
+  }
   try {
     await prisma.service.update({
-      where: { id: args.serviceId },
-      data: { status: args.status },
+      where: { id: parsed.data.serviceId },
+      data: { status: parsed.data.status },
     });
     return { ok: true };
   } catch {

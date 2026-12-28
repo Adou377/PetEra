@@ -158,7 +158,9 @@ export const Channel = {
   settingsStaffCreate: "settings:staffCreate",
   settingsStaffUpdate: "settings:staffUpdate",
   settingsStaffToggle: "settings:staffToggle",
-  settingsUpdatePrefs: "settings:updatePrefs",
+  settingsStaffResign: "settings:staffResign",
+  settingsStaffReinstate: "settings:staffReinstate",
+  settingsStaffResignPreview: "settings:staffResignPreview",
   // 会员体系规则（储值即会员）
   settingsUpdateMemberRules: "settings:updateMemberRules",
 
@@ -180,6 +182,7 @@ export const Channel = {
   commissionMarkPaid: "commission:markPaid",
   commissionVoidPeriod: "commission:voidPeriod",
   commissionResetPeriod: "commission:resetPeriod",
+  commissionDeletePeriod: "commission:deletePeriod",
 
   // 数据存储（本地库信息 / 备份 / 恢复）
   storageInfo: "storage:info",

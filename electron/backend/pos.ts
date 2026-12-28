@@ -201,8 +201,11 @@ export async function getMemberPackages(args: { memberId: string }, _ctx: Ctx): 
       kind: pkg.packageType.kind,
       expiresAt: pkg.expiresAt.toISOString(),
       items: pkg.packageType.items.map((item) => {
+        // P2-4：优先用核销记录自带的 `redeemKind`，回退查 orderItem。
+        //   orderItem 被删（重新结算会 deleteMany 明细）时，原实现会漏算已用次数
+        //   → 剩余次数虚高 → 会员能超额核销。
         const used = pkg.redemptions
-          .filter((r) => r.orderItem?.redeemKind === item.kind)
+          .filter((r) => (r.redeemKind ?? r.orderItem?.redeemKind) === item.kind)
           .reduce((s, r) => s + r.quantity, 0);
         return {
           kind: item.kind as "SERVICE" | "PRODUCT",

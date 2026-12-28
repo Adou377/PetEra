@@ -865,7 +865,7 @@ export function DashboardPage() {
                             />
                           </div>
                           <span className="tabular w-24 text-right text-caption text-muted-foreground">
-                            {p.redeemed}/{p.sold} 次
+                            {p.redeemed}/{p.totalTimes} 次
                           </span>
                         </div>
                       ))

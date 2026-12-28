@@ -59,11 +59,18 @@ export async function checkInAppointmentLogic(
       return { ok: true, orderId: order.id };
     }
 
-    // 寄养签到
+    // 寄养签到：仅置 CHECKED_IN（语义 =「已到店，待办理入住」）。
+    //
+    // 真正的入住在寄养管理里办 —— 入住需要选笼位与费率，签到时这些信息还不存在，
+    // 所以这里不建寄养单、不占笼位、不计押金与寄养天数。
+    // 入住登记时在「关联预约」里选中本预约即可绑定（预约随即置 COMPLETED）。
+    //
+    // ⚠️ 因此签到后必须给出下一步引导：否则预约停在 CHECKED_IN 看起来像已完成，
+    // 实际却什么都没发生 —— 宠物住进来了，系统里查无此单。
     await tx.appointment.update({
       where: { id: appointmentId },
       data: { status: "CHECKED_IN" },
     });
-    return { ok: true };
+    return { ok: true, nextStep: "boarding_checkin" as const };
   });
 }

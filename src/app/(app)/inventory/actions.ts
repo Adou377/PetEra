@@ -12,12 +12,13 @@ import type {
   StockInInput,
   StockOpResult,
   StockThresholdInput,
-  StockLogView,
-  BatchView,
+  ListStockLogsResult,
+  ListBatchesResult,
   StocktakeListInput,
   StocktakeListResult,
   StocktakeDetail,
   StocktakeItemInput,
+  StocktakeImportResult,
   StocktakeActionInput,
   ConfirmStocktakeResult,
   BrandView,
@@ -77,14 +78,30 @@ export async function updateProductStatus(
   return invoke<ActionResult>(Channel.inventoryStatus, { productId, status });
 }
 
-export async function listStockLogs(productId: string): Promise<StockLogView[]> {
-  return invoke<StockLogView[]>(Channel.inventoryStockLogs, { productId });
+// P2-12：分页 —— 返回 { logs, total }，前端用 Pagination 控件翻页
+export async function listStockLogs(
+  productId: string,
+  opts?: { skip?: number; take?: number }
+): Promise<ListStockLogsResult> {
+  return invoke<ListStockLogsResult>(Channel.inventoryStockLogs, {
+    productId,
+    ...(opts?.skip !== undefined ? { skip: opts.skip } : {}),
+    ...(opts?.take !== undefined ? { take: opts.take } : {}),
+  });
 }
 
 // ============ P1-B：批次与盘点 ============
 
-export async function listBatches(productId?: string): Promise<BatchView[]> {
-  return invoke<BatchView[]>(Channel.inventoryListBatches, { productId });
+// P2-12：分页 —— 返回 { batches, total }
+export async function listBatches(
+  productId?: string,
+  opts?: { skip?: number; take?: number }
+): Promise<ListBatchesResult> {
+  return invoke<ListBatchesResult>(Channel.inventoryListBatches, {
+    productId,
+    ...(opts?.skip !== undefined ? { skip: opts.skip } : {}),
+    ...(opts?.take !== undefined ? { take: opts.take } : {}),
+  });
 }
 
 export async function createStocktake(remark?: string): Promise<ActionResult> {
@@ -98,8 +115,11 @@ export const updateStocktakeItem = createInvoke<ActionResult, StocktakeItemInput
 export async function importStocktakeItems(
   stocktakeId: string,
   rows: { barcode: string; actualQty: number }[]
-): Promise<ActionResult> {
-  return invoke<ActionResult>(Channel.inventoryImportStocktakeItems, { stocktakeId, rows });
+): Promise<StocktakeImportResult> {
+  return invoke<StocktakeImportResult>(Channel.inventoryImportStocktakeItems, {
+    stocktakeId,
+    rows,
+  });
 }
 
 export const confirmStocktake = createInvoke<

@@ -1,11 +1,11 @@
 "use client";
 
-// 系统设置 · 第 7 子页「外观」。
+// 系统设置 · 子页「界面外观」。
 //
-// 与其它 6 个子页刻意不同（见 docs/plans/theme-entry-ux.md §3.1）：
+// 与其它设置子页刻意不同（见 docs/plans/theme-entry-ux.md §3.1）：
 // - 零服务端数据：不包 SettingsDataGate、不调 useSettingsData、永远没有骨架屏；
 // - 即时生效即保存：无保存按钮、不接 unsaved-guard（不 useUnsavedGuard / 不 setDirty）；
-// - 不用 SettingsSection（max-w-3xl + space-y-5 与两栏 grid 冲突），用 max-w-5xl 裸容器。
+// - 不用 SettingsSection，全宽裸容器 + 两栏 grid（右列预览卡固定 380px，左列自适应）。
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -20,15 +20,15 @@ import {
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Hint } from "@/components/ui/hint";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import { isThemeMode } from "@/lib/theme/storage";
 import { useTheme, flushThemeWrite } from "@/providers/theme-provider";
 import {
   THEME_PRESETS,
-  chromaToPercent,
   deriveTokens,
   matchPreset,
-  oklchToHex,
-  percentToChroma,
+  normalizeHex,
   type ResolvedMode,
   type ThemeMode,
 } from "@/lib/theme/color";
@@ -41,27 +41,11 @@ const MODE_OPTIONS: { value: ThemeMode; label: string; icon: typeof Sun }[] = [
   { value: "system", label: "跟随系统", icon: Monitor },
 ];
 
-/** 预设色块：模块级算一次（当前模式的派生 primary），避免每次渲染重算 */
+/** 预设色块：浅色即预设 hex，深色由同一套派生规则算出（模块级算一次） */
 const PRESET_SWATCHES: Record<ResolvedMode, Record<string, string>> = {
-  light: Object.fromEntries(
-    THEME_PRESETS.map((p) => [p.id, deriveTokens(p.hue, p.chroma).light["--primary"]])
-  ),
-  dark: Object.fromEntries(THEME_PRESETS.map((p) => [p.id, deriveTokens(p.hue, p.chroma).dark["--primary"]])),
+  light: Object.fromEntries(THEME_PRESETS.map((p) => [p.id, p.hex])),
+  dark: Object.fromEntries(THEME_PRESETS.map((p) => [p.id, deriveTokens(p.hex).dark["--primary"]])),
 };
-
-/** 色相环的 conic 停靠点：固定 L≈0.68 / C≈0.17，只为展示色相（12 档，每 30°） */
-const HUE_RING_GRADIENT = `conic-gradient(from 0deg, ${Array.from({ length: 13 }, (_, i) => {
-  const deg = i * 30;
-  return `${oklchToHex(0.68, 0.17, deg % 360)} ${deg}deg`;
-}).join(", ")})`;
-
-/** 挖空内圈：外径 200 → 半径 100，环厚 18 → 内半径 82 */
-const HUE_RING_MASK = "radial-gradient(circle at 50% 50%, transparent 0 81px, #000 82px)";
-
-const RING_SIZE = 200;
-const RING_INNER_RADIUS = 82;
-const RING_POINTER_RADIUS = 91;
-const RING_POINTER_SIZE = 22;
 
 export function AppearanceSection() {
   const { storageAvailable } = useTheme();
@@ -72,7 +56,7 @@ export function AppearanceSection() {
   }, []);
 
   return (
-    <div className="max-w-5xl">
+    <div className="w-full">
       {!storageAvailable ? (
         <div
           role="status"
@@ -135,7 +119,6 @@ function Card({
 
 function ModeCard() {
   const { mode, systemPref, setMode } = useTheme();
-  const buttonsRef = useRef<(HTMLButtonElement | null)[]>([]);
 
   const systemHint =
     mode !== "system"
@@ -144,58 +127,27 @@ function ModeCard() {
         ? "当前系统：浅色（默认）"
         : `当前系统：${systemPref === "dark" ? "深色" : "浅色"}`;
 
-  const move = (index: number, dir: number) => {
-    // 不 wrap（符合 ARIA radio 惯例）；选中即生效
-    const next = Math.min(MODE_OPTIONS.length - 1, Math.max(0, index + dir));
-    if (next === index) return;
-    setMode(MODE_OPTIONS[next].value);
-    buttonsRef.current[next]?.focus();
-  };
-
   return (
     <Card title="明暗模式">
-      <div
-        role="radiogroup"
-        aria-label="明暗模式"
-        className="inline-grid h-8 grid-cols-3 items-center gap-0.5 rounded-control bg-secondary p-0.5"
+      {/* 复用全站通用 Tabs：滑动指示器与键盘导航由 Base UI 统一提供 */}
+      <Tabs
+        value={mode}
+        onValueChange={(value) => {
+          if (isThemeMode(value)) setMode(value);
+        }}
       >
-        {MODE_OPTIONS.map((option, index) => {
-          const active = option.value === mode;
-          const Icon = option.icon;
-          return (
-            <Button variant="text" size="sm" bareContent pressFeedback={false}
-              key={option.value}
-              ref={(node) => {
-                buttonsRef.current[index] = node;
-              }}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              tabIndex={active ? 0 : -1}
-              onClick={() => setMode(option.value)}
-              onKeyDown={(event) => {
-                if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-                  event.preventDefault();
-                  move(index, 1);
-                } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-                  event.preventDefault();
-                  move(index, -1);
-                }
-              }}
-              className={cn(
-                "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-label outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
-                // 选中段不用 bg-primary 填充（白字 on primary 仅 3.26:1，13px 中文不达标）
-                active
-                  ? "bg-card font-medium text-foreground shadow-sm ring-1 ring-foreground/10"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-              {option.label}
-            </Button>
-          );
-        })}
-      </div>
+        <TabsList variant="default">
+          {MODE_OPTIONS.map((option) => {
+            const Icon = option.icon;
+            return (
+              <TabsTrigger key={option.value} value={option.value}>
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                {option.label}
+              </TabsTrigger>
+            );
+          })}
+        </TabsList>
+      </Tabs>
 
       {/* 固定占位：非 system 时留空，消除三态切换时下方卡片 20px 的上下跳动 */}
       <div aria-live="polite" className="mt-2.5 min-h-[1.25rem] text-caption text-muted-foreground">
@@ -208,13 +160,11 @@ function ModeCard() {
 // ============ 卡② 主题色 ============
 
 function ColorCard() {
-  const { hue, chroma, resolvedMode, tokens, applyPreset, setHue, setChroma, setHueCommit } = useTheme();
+  const { hex, setHex, setHexCommit } = useTheme();
   const [copyDone, setCopyDone] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const primary = tokens[resolvedMode]["--primary"];
-  const matchedPreset = matchPreset(hue, chroma);
-  const percent = chromaToPercent(chroma);
+  const matchedPreset = matchPreset(hex);
 
   useEffect(() => {
     return () => {
@@ -224,7 +174,7 @@ function ColorCard() {
 
   const copyHex = () => {
     void navigator.clipboard
-      .writeText(primary)
+      .writeText(hex)
       .then(() => {
         setCopyDone(true);
         if (copyTimer.current) clearTimeout(copyTimer.current);
@@ -237,72 +187,49 @@ function ColorCard() {
 
   return (
     <Card title="主题色">
-      <PresetPalette matched={matchedPreset} onPick={applyPreset} />
+      <PresetPalette matched={matchedPreset} onPick={setHexCommit} />
 
-      <div className="mt-5 grid items-start gap-5 sm:grid-cols-[200px_minmax(0,1fr)] sm:gap-6">
-        <HueRing hue={hue} onChange={setHue} />
-
-        <div className="space-y-3">
-          {/* 当前色行 */}
-          <div className="flex items-center gap-2">
-            <span className="h-7 w-7 shrink-0 rounded-control bg-primary ring-1 ring-foreground/10" />
-            <span className="text-label font-mono tabular text-foreground">{primary}</span>
-            <Button
-              variant="text"
-              size="md" iconOnly
-              title="复制色值"
-              aria-label="复制色值"
-              onClick={copyHex}
-              className="text-muted-foreground hover:text-foreground"
-            >
-              {copyDone ? (
-                <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-            </Button>
+      <div className="mt-5 space-y-3">
+        {/* 色值输入：浅色主色以用户输入的 HEX 为准，深色侧自动派生 */}
+        <div className="flex items-center gap-2">
+          <label htmlFor="theme-hex-input" className="w-12 shrink-0 text-label text-foreground">
+            色值
+          </label>
+          <div className="relative h-8 w-8 shrink-0 overflow-hidden rounded-control ring-1 ring-foreground/10 transition-all hover:ring-2 hover:ring-ring">
+            <span aria-hidden="true" className="block h-full w-full" style={{ backgroundColor: hex }} />
+            <input
+              type="color"
+              value={hex}
+              onChange={(event) => setHex(event.target.value)}
+              onBlur={(event) => setHexCommit(event.target.value)}
+              aria-label="拾取主题色"
+              title="拾取主题色"
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            />
           </div>
+          <HexInput hex={hex} onCommit={setHexCommit} />
+          <Button
+            variant="text"
+            size="md" iconOnly
+            title="复制色值"
+            aria-label="复制色值"
+            onClick={copyHex}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            {copyDone ? (
+              <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </Button>
+        </div>
 
-          {/* 色相行 */}
-          <HueNumberInput hue={hue} onCommit={setHueCommit} />
-
-          {/* 饱和度行 */}
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-3">
-              <label htmlFor="theme-chroma" className="w-12 shrink-0 text-label text-foreground">
-                饱和度
-              </label>
-              <input
-                id="theme-chroma"
-                type="range"
-                min={0}
-                max={100}
-                step={1}
-                value={percent}
-                aria-label="饱和度"
-                aria-valuetext={`${percent}%`}
-                onChange={(event) => setChroma(percentToChroma(Number(event.target.value)))}
-                className="theme-range h-4 min-w-0 flex-1"
-                style={{ "--range-fill": `${percent}%` } as React.CSSProperties}
-              />
-              <span className="w-10 shrink-0 text-right text-caption tabular text-muted-foreground">
-                {percent}%
-              </span>
-            </div>
-            <div className="flex items-center justify-between pl-[60px] pr-[52px] text-caption text-muted-foreground">
-              <span>柔和</span>
-              <span>鲜明</span>
-            </div>
-          </div>
-
-          {/* 承诺行：常驻、不随色相波动 */}
-          <div className="mt-1 flex items-center gap-1.5 text-caption text-success">
-            <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            文字对比度已自动校准
-          </div>
+        {/* 承诺行：常驻、不随色值波动 */}
+        <div className="flex items-center gap-1.5 text-caption text-success">
+          <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          明暗两套配色与文字对比度自动校准
         </div>
       </div>
-
     </Card>
   );
 }
@@ -312,8 +239,8 @@ function PresetPalette({
   matched,
   onPick,
 }: {
-  matched: { id: string; label: string; hue: number; chroma: number } | null;
-  onPick: (preset: { hue: number; chroma: number }) => void;
+  matched: { id: string; label: string; hex: string } | null;
+  onPick: (hex: string) => void;
 }) {
   const { resolvedMode } = useTheme();
   const [focusIndex, setFocusIndex] = useState(0);
@@ -338,7 +265,7 @@ function PresetPalette({
               role="radio"
               aria-checked={active}
               tabIndex={index === tabbableIndex ? 0 : -1}
-              onClick={() => onPick(preset)}
+              onClick={() => onPick(preset.hex)}
               onFocus={() => setFocusIndex(index)}
               onKeyDown={(event) => {
                 const dir =
@@ -351,7 +278,7 @@ function PresetPalette({
                 event.preventDefault();
                 const next = Math.min(THEME_PRESETS.length - 1, Math.max(0, index + dir));
                 if (next === index) return;
-                onPick(THEME_PRESETS[next]);
+                onPick(THEME_PRESETS[next].hex);
                 buttonsRef.current[next]?.focus();
               }}
               className="flex w-[76px] flex-col items-center gap-1.5 rounded-card p-1.5 outline-none transition-colors hover:bg-secondary focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -391,207 +318,46 @@ function PresetPalette({
   );
 }
 
-// 色相环：外径 200、环厚 18；内圈 r≤82 只聚焦不改值
-function HueRing({ hue, onChange }: { hue: number; onChange: (hue: number) => void }) {
-  const draggingRef = useRef(false);
-  const frameRef = useRef<number | null>(null);
-  const pendingRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
-    };
-  }, []);
-
-  const queue = (value: number) => {
-    const next = Math.min(360, Math.max(0, Math.round(value)));
-    pendingRef.current = next;
-    if (frameRef.current !== null) return;
-    // 高刷屏下每帧最多派生一次（rAF 合并）
-    frameRef.current = requestAnimationFrame(() => {
-      frameRef.current = null;
-      const pending = pendingRef.current;
-      pendingRef.current = null;
-      if (pending !== null) onChange(pending);
-    });
-  };
-
-  const angleOf = (dx: number, dy: number) => {
-    const deg = (Math.atan2(dx, -dy) * 180) / Math.PI;
-    return deg < 0 ? deg + 360 : deg;
-  };
-
-  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    const element = event.currentTarget;
-    const rect = element.getBoundingClientRect();
-    const dx = event.clientX - (rect.left + rect.width / 2);
-    const dy = event.clientY - (rect.top + rect.height / 2);
-    // 内圈只把焦点交给色相环（便于接着用键盘微调），不改色相
-    if (Math.hypot(dx, dy) <= RING_INNER_RADIUS) {
-      element.focus({ preventScroll: true });
-      return;
-    }
-    element.setPointerCapture(event.pointerId);
-    draggingRef.current = true;
-    queue(angleOf(dx, dy));
-    event.preventDefault();
-  };
-
-  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!draggingRef.current) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const dx = event.clientX - (rect.left + rect.width / 2);
-    const dy = event.clientY - (rect.top + rect.height / 2);
-    queue(angleOf(dx, dy));
-  };
-
-  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    draggingRef.current = false;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  };
-
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    const step = event.shiftKey ? 10 : 1;
-    let next: number;
-    switch (event.key) {
-      case "ArrowLeft":
-      case "ArrowDown":
-        next = hue - step;
-        break;
-      case "ArrowRight":
-      case "ArrowUp":
-        next = hue + step;
-        break;
-      case "Home":
-        next = 0;
-        break;
-      case "End":
-        next = 360;
-        break;
-      case "PageUp":
-        next = hue + 10;
-        break;
-      case "PageDown":
-        next = hue - 10;
-        break;
-      default:
-        return;
-    }
-    event.preventDefault();
-    onChange(Math.min(360, Math.max(0, Math.round(next))));
-  };
-
-  const rad = (hue * Math.PI) / 180;
-  const pointerLeft = RING_SIZE / 2 + RING_POINTER_RADIUS * Math.sin(rad) - RING_POINTER_SIZE / 2;
-  const pointerTop = RING_SIZE / 2 - RING_POINTER_RADIUS * Math.cos(rad) - RING_POINTER_SIZE / 2;
-
-  return (
-    <div
-      role="slider"
-      tabIndex={0}
-      aria-label="色相"
-      aria-valuemin={0}
-      aria-valuemax={360}
-      aria-valuenow={Math.round(hue)}
-      aria-valuetext={`色相 ${Math.round(hue)} 度`}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
-      onKeyDown={handleKeyDown}
-      className="relative h-[200px] w-[200px] rounded-full outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50"
-      style={{ touchAction: "none" }}
-    >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-full"
-        style={{
-          background: HUE_RING_GRADIENT,
-          maskImage: HUE_RING_MASK,
-          WebkitMaskImage: HUE_RING_MASK,
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-1/2 h-[72px] w-[72px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-1 ring-foreground/10"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute bottom-[26px] left-1/2 -translate-x-1/2 text-caption tabular text-muted-foreground"
-      >
-        色相 {Math.round(hue)}°
-      </div>
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute rounded-full bg-card shadow-sm ring-2 ring-foreground/20"
-        style={{
-          height: RING_POINTER_SIZE,
-          width: RING_POINTER_SIZE,
-          left: pointerLeft,
-          top: pointerTop,
-        }}
-      />
-    </div>
-  );
-}
-
-// 色相数值输入：只在 Enter / 失焦时应用；Esc 放弃
-function HueNumberInput({
-  hue,
-  onCommit,
-}: {
-  hue: number;
-  onCommit: (hue: number) => void;
-}) {
-  // draft 记录"用户正在编辑的值 + 编辑开始时的 hue"：hue 被环/预设改动后自动作废（无需 effect 同步）
-  const [draft, setDraft] = useState<{ value: string; base: number } | null>(null);
-  const live = draft && draft.base === hue ? draft.value : String(Math.round(hue));
+// HEX 色值输入：只在 Enter / 失焦时应用；Esc 放弃
+function HexInput({ hex, onCommit }: { hex: string; onCommit: (hex: string) => void }) {
+  // draft 记录"用户正在编辑的值 + 编辑开始时的 hex"：hex 被取色器/预设改动后自动作废
+  const [draft, setDraft] = useState<{ value: string; base: string } | null>(null);
+  const live = draft && draft.base === hex ? draft.value : hex;
 
   const commit = () => {
-    if (!draft || draft.base !== hue) {
+    if (!draft || draft.base !== hex) {
       setDraft(null);
       return;
     }
-    const raw = draft.value.trim();
-    const parsed = Number(raw);
+    const next = normalizeHex(draft.value);
     setDraft(null);
-    if (raw === "" || !Number.isFinite(parsed)) return; // 非法值 → 回退当前值
-    const next = Math.min(360, Math.max(0, Math.round(parsed)));
-    // 值未变不写入：避免"点进来又离开"把预设变成自定义
-    if (next === Math.round(hue)) return;
+    // 非法值回退当前值；值未变不写入（避免"点进来又离开"把预设变成自定义）
+    if (!next || next === hex) return;
     onCommit(next);
   };
 
   return (
-    <div className="flex items-center gap-3">
-      <label htmlFor="theme-hue-input" className="w-12 shrink-0 text-label text-foreground">
-        色相
-      </label>
-      <input
-        id="theme-hue-input"
-        type="text"
-        inputMode="numeric"
-        aria-label="色相角度，0 到 360 度"
-        value={live}
-        onChange={(event) => setDraft({ value: event.target.value, base: hue })}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            commit();
-          } else if (event.key === "Escape") {
-            event.preventDefault();
-            setDraft(null);
-          }
-        }}
-        className="h-8 w-[72px] rounded-lg border border-input bg-transparent px-2 text-label tabular text-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-      />
-      <span aria-hidden="true" className="text-caption text-muted-foreground">
-        °
-      </span>
-    </div>
+    <input
+      id="theme-hex-input"
+      type="text"
+      autoComplete="off"
+      spellCheck={false}
+      aria-label="主题色 HEX 色值，例如 #E9663E"
+      placeholder="#E9663E"
+      value={live}
+      onChange={(event) => setDraft({ value: event.target.value, base: hex })}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commit();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          setDraft(null);
+        }
+      }}
+      className="h-8 w-[104px] rounded-lg border border-input bg-transparent px-2 text-label font-mono tabular text-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+    />
   );
 }
 

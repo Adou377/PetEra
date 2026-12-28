@@ -2,6 +2,12 @@
 // requireAuth() 由 dispatcher 鉴权替代。
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import {
+  computePackageRedemptionRate,
+  computePackageUsages,
+  packageQuotas,
+  redemptionKindOf,
+} from "@/lib/dashboard-core";
 import type { Ctx } from "../src/ipc";
 import type {
   PackageTypeView,
@@ -34,31 +40,53 @@ export async function listPackageTypes(_args: unknown, _ctx: Ctx): Promise<Packa
         include: { service: { select: { name: true } }, product: { select: { name: true } } },
       },
       packages: {
-        include: { redemptions: true },
+        include: {
+          redemptions: {
+            include: { orderItem: { select: { redeemKind: true } } },
+          },
+        },
       },
     },
   });
 
-  return types.map((t) => ({
-    id: t.id,
-    kind: t.kind,
-    name: t.name,
-    price: Number(t.price),
-    validMonths: t.validMonths,
-    status: t.status,
-    items: t.items.map((i) => ({
-      id: i.id,
-      kind: i.kind as "SERVICE" | "PRODUCT",
-      name: i.service?.name ?? i.product?.name ?? "",
-      quantity: i.quantity,
-    })),
-    soldCount: t.packages.length,
-    redeemedCount: t.packages.reduce(
-      (s, p) => s + p.redemptions.reduce((s2, r) => s2 + r.quantity, 0),
-      0
-    ),
-    createdAt: t.createdAt.toISOString(),
-  }));
+  return types.map((t) => {
+    // 次数口径按项目类型分列（与结算时的核销限制一致）
+    const quotas = packageQuotas(t.items);
+    const usages = computePackageUsages(
+      t.packages.map((p) => ({
+        packageId: p.id,
+        status: p.status,
+        price: Number(t.price),
+        quotas,
+        usages: p.redemptions.map((r) => ({
+          kind: redemptionKindOf(r.orderItem?.redeemKind ?? null),
+          quantity: r.quantity,
+        })),
+      }))
+    );
+    // 核销率分母是总可核销次数，不是套餐张数 ——
+    // 历史口径用张数当分母，次卡（1 张含 10 次）核销满会算出 1000%。
+    const rate = computePackageRedemptionRate(usages);
+    return {
+      id: t.id,
+      kind: t.kind,
+      name: t.name,
+      price: Number(t.price),
+      validMonths: t.validMonths,
+      status: t.status,
+      items: t.items.map((i) => ({
+        id: i.id,
+        kind: i.kind as "SERVICE" | "PRODUCT",
+        name: i.service?.name ?? i.product?.name ?? "",
+        quantity: i.quantity,
+      })),
+      soldCount: t.packages.length,
+      redeemedCount: rate.redeemedTimes,
+      totalTimes: rate.totalTimes,
+      redemptionRate: rate.rate,
+      createdAt: t.createdAt.toISOString(),
+    };
+  });
 }
 
 // 新建套餐：需选择服务/商品构成
@@ -145,14 +173,48 @@ export async function listSoldPackages(_args: unknown, _ctx: Ctx): Promise<SoldP
     orderBy: { purchasedAt: "desc" },
     include: {
       member: { select: { name: true, phone: true } },
-      packageType: { select: { name: true, kind: true, items: true } },
-      redemptions: true,
+      packageType: {
+        select: {
+          name: true,
+          kind: true,
+          items: {
+            include: {
+              service: { select: { name: true } },
+              product: { select: { name: true } },
+            },
+          },
+        },
+      },
+      redemptions: {
+        include: { orderItem: { select: { redeemKind: true } } },
+      },
     },
   });
 
   return packages.map((p) => {
-    const totalQuantity = p.packageType.items.reduce((s, i) => s + i.quantity, 0);
-    const usedQuantity = p.redemptions.reduce((s, r) => s + r.quantity, 0);
+    // 已用 / 剩余次数按**项目类型分列**（与结算时的核销限制一致）：
+    // 汇总口径（总次数 − 总核销）在 COMBO 套餐上会失真 ——
+    // 服务 3 次用满、洗护 2 次没用，汇总说「剩 2 次」，实际服务已 0 次，
+    // 收银台核销服务会报「套餐次数不足」，而页面看着还有次数。
+    const quotas = packageQuotas(p.packageType.items);
+    const usage = computePackageUsages([
+      {
+        packageId: p.id,
+        status: p.status,
+        price: 0,
+        quotas,
+        usages: p.redemptions.map((r) => ({
+          kind: redemptionKindOf(r.orderItem?.redeemKind ?? null),
+          quantity: r.quantity,
+        })),
+      },
+    ])[0]!;
+
+    const nameOf = (kind: string) =>
+      p.packageType.items.find((i) => i.kind === kind)?.service?.name ??
+      p.packageType.items.find((i) => i.kind === kind)?.product?.name ??
+      (kind === "SERVICE" ? "服务" : "商品");
+
     return {
       id: p.id,
       packageTypeName: p.packageType.name,
@@ -162,9 +224,16 @@ export async function listSoldPackages(_args: unknown, _ctx: Ctx): Promise<SoldP
       purchasedAt: p.purchasedAt.toISOString(),
       expiresAt: p.expiresAt.toISOString(),
       status: p.status,
-      totalQuantity,
-      usedQuantity,
-      remainingQuantity: Math.max(0, totalQuantity - usedQuantity),
+      totalQuantity: usage.totalQuantity,
+      usedQuantity: usage.usedQuantity,
+      remainingQuantity: usage.remainingQuantity,
+      items: usage.byKind.map((k) => ({
+        kind: k.kind,
+        name: nameOf(k.kind),
+        totalQuantity: k.totalQuantity,
+        usedQuantity: k.usedQuantity,
+        remainingQuantity: k.remainingQuantity,
+      })),
     };
   });
 }

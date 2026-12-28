@@ -18,7 +18,10 @@
     "build:mac-universal": "node scripts/build.cjs mac-universal",
     "build:all": "node scripts/build.cjs all",
     "seed:demo": "tsx scripts/demo-reset/main.ts",
-    "seed:demo:verify": "tsx scripts/demo-reset/verify.ts"
+    "seed:demo:verify": "tsx scripts/demo-reset/verify.ts",
+    "test": "node scripts/run-tests.cjs",
+    "test:unit": "node scripts/run-tests.cjs unit",
+    "test:e2e": "node scripts/run-tests.cjs e2e"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

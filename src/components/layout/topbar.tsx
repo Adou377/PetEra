@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Search, Plus, LogOut, Bell, X, ChevronDown } from "lucide-react";
 import { Popover } from "@base-ui/react/popover";
 import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Dialog,
   DialogContent,
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { useAuth } from "@/providers/auth-provider";
 import { cn } from "@/lib/utils";
+import { resolveAvatarSrc } from "@/lib/avatar";
 import { toast } from "sonner";
 import { useMemberLookup } from "@/providers/member-lookup-provider";
 import { MEMBER_LOOKUP_HINT } from "@/lib/contract/member-lookup";
@@ -30,6 +31,7 @@ export function Topbar() {
   const [newMemberOpen, setNewMemberOpen] = useState(false);
 
   const name = user?.name || "老板";
+  const avatarSrc = resolveAvatarSrc(user?.image);
   const isMac =
     typeof window !== "undefined" && window.desktop?.platform === "darwin";
 
@@ -86,6 +88,7 @@ export function Topbar() {
             }
           >
             <Avatar className="h-7 w-7">
+              <AvatarImage src={avatarSrc ?? undefined} alt="当前账号头像" />
               <AvatarFallback className="bg-primary-soft text-[12px] font-semibold text-primary-ink">
                 {name.slice(0, 1)}
               </AvatarFallback>
@@ -110,6 +113,7 @@ export function Topbar() {
                 <Popover.Title className="sr-only">账号菜单</Popover.Title>
                 <div className="flex items-center gap-2.5 border-b border-border/60 px-2.5 py-2 pb-2.5">
                   <Avatar className="h-9 w-9">
+                    <AvatarImage src={avatarSrc ?? undefined} alt="当前账号头像" />
                     <AvatarFallback className="bg-primary-soft text-sm font-semibold text-primary-ink">
                       {name.slice(0, 1)}
                     </AvatarFallback>

@@ -2,40 +2,17 @@
 // 前置：npm run build && npm run esbuild:electron && npm run electron:prepare
 // 跑法：node scripts/button-ui.e2e.cjs
 
-const { launchAndLogin, switchTheme, sleep, createAssert, AUDIT_HELPERS } = require("./ui-e2e-lib.cjs");
+const {
+  launchAndLogin,
+  switchTheme,
+  sleep,
+  createAssert,
+  AUDIT_HELPERS,
+  OKLCH_PARSE,
+} = require("./ui-e2e-lib.cjs");
 
 const PORT = 9337;
 const CDP = "Input.dispatchMouseEvent";
-
-// 覆盖 ui-e2e-lib 的 parseColor：支持 Tailwind v4 color-mix 产出的 oklch() 颜色
-const OKLCH_PARSE = `
-  function parseColor(c) {
-    c = String(c).trim();
-    let m = c.match(/rgba?\\(([^)]+)\\)/);
-    if (m) {
-      const p = m[1].split(',').map(s => parseFloat(s.trim()));
-      return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
-    }
-    m = c.match(/oklch\\(\\s*([\\d.]+)(%?)\\s+([\\d.]+)\\s+([\\d.]+)(?:deg)?(?:\\s*\\/\\s*([\\d.]+%?))?\\s*\\)/);
-    if (m) {
-      const L = parseFloat(m[1]) / (m[2] === '%' ? 100 : 1);
-      const C = parseFloat(m[3]);
-      const H = parseFloat(m[4]) * Math.PI / 180;
-      const a = C * Math.cos(H), b = C * Math.sin(H);
-      const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
-      const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
-      const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
-      const l = l_ ** 3, mm = m_ ** 3, s = s_ ** 3;
-      const r = 4.0767416621 * l - 3.3077115913 * mm + 0.2309699292 * s;
-      const g = -1.2684380046 * l + 2.6097574011 * mm - 0.3413193965 * s;
-      const bl = -0.0041960863 * l - 0.7034186147 * mm + 1.7076147010 * s;
-      const gam = v => Math.max(0, Math.min(255, Math.round((v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055) * 255)));
-      const alpha = m[5] ? (m[5].endsWith('%') ? parseFloat(m[5]) / 100 : parseFloat(m[5])) : 1;
-      return { r: gam(r), g: gam(g), b: gam(bl), a: alpha };
-    }
-    return null;
-  }
-`;
 
 async function main() {
   const { session, child } = await launchAndLogin(PORT);

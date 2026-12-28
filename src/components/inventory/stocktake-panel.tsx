@@ -167,7 +167,18 @@ export function StocktakePanel({
       }
       const r = await importStocktakeItems(detail.id, rows);
       if (r.ok) {
-        toast.success(`已导入 ${r.id} 项实盘数`);
+        toast.success(`已导入 ${r.matched} 项实盘数`);
+        // 部分匹配：逐条报告未导入的条码，避免静默丢数据
+        if (r.skipped.length > 0) {
+          const preview = r.skipped
+            .slice(0, 5)
+            .map((s) => `${s.barcode}（${s.reason}）`)
+            .join("、");
+          toast.warning(
+            `有 ${r.skipped.length} 个条码未导入：${preview}${r.skipped.length > 5 ? " 等" : ""}`,
+            { id: "stocktake-import" }
+          );
+        }
         void openDetail(detail.id);
       } else {
         toast.error(r.error);
@@ -337,7 +348,7 @@ export function StocktakePanel({
                   <table className="w-full text-left">
                     <thead>
                       <tr className="border-b border-border/60 bg-muted/40">
-                        <th className="px-4 py-2 text-label font-medium text-muted-foreground">商品</th>
+                        <th className="px-4 py-2 text-label font-medium text-muted-foreground">商品 / 规格</th>
                         <th className="px-4 py-2 text-label font-medium text-muted-foreground">条码</th>
                         <th className="px-4 py-2 text-right text-label font-medium text-muted-foreground">账面</th>
                         <th className="px-4 py-2 text-right text-label font-medium text-muted-foreground">实盘</th>
@@ -357,9 +368,18 @@ export function StocktakePanel({
                               diff < 0 && "bg-destructive/[0.03]"
                             )}
                           >
-                            <td className="px-4 py-2.5 font-medium">{it.productName}</td>
+                            <td className="px-4 py-2.5 font-medium">
+                              {it.productName}
+                              {/* 多规格商品的盘点明细按规格建行，规格名必须露出，
+                                  否则同一商品的多行看起来像重复数据 */}
+                              {it.skuName && (
+                                <span className="ml-1.5 text-caption font-normal text-muted-foreground">
+                                  {it.skuName}
+                                </span>
+                              )}
+                            </td>
                             <td className="px-4 py-2.5 text-caption text-muted-foreground">
-                              {it.barcode ?? "—"}
+                              {it.skuBarcode ?? it.barcode ?? "—"}
                             </td>
                             <td className="tabular px-4 py-2.5 text-right">{it.bookQty}</td>
                             <td className="tabular px-4 py-2.5 text-right font-semibold">

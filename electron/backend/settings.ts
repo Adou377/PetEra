@@ -8,19 +8,31 @@ import type {
   SettingsData,
   StoreInfoInput,
   UpdateBillingInput,
-  UpdatePrefsInput,
   UpdateMemberRulesInput,
   StaffView,
   CreateStaffInput,
   UpdateStaffInput,
   ToggleStaffInput,
+  ResignStaffInput,
+  ReinstateStaffInput,
+  StaffResignPreview,
+  ResignStaffResult,
   ActionResult,
 } from "@/lib/contract/settings";
+import {
+  generateCommissionPeriod,
+  loadCommissionSources,
+  loadStaffMeta,
+  monthRange,
+} from "./commission";
+import { computeCommission } from "@/lib/commission";
+import { formatLocalDate } from "@/lib/staff";
 import {
   getLevelByKey,
   resolveLevels,
   toLevelConfigs,
 } from "@/lib/member-level";
+import { validateAvatarDataUrl } from "@/lib/avatar";
 
 // ============ 门店信息 / 计费规则 ============
 
@@ -36,9 +48,6 @@ export async function getSettings(_args: unknown, _ctx: Ctx): Promise<SettingsDa
       boardingSmallDailyRate: Number(s?.boardingSmallDailyRate ?? 0),
       boardingMediumDailyRate: Number(s?.boardingMediumDailyRate ?? 0),
       boardingLargeDailyRate: Number(s?.boardingLargeDailyRate ?? 0),
-    },
-    prefs: {
-      reminderEnabled: s?.reminderEnabled ?? true,
     },
     member: {
       memberValidMonths: s?.memberValidMonths ?? 12,
@@ -57,26 +66,53 @@ export async function getSettings(_args: unknown, _ctx: Ctx): Promise<SettingsDa
 const storeSchema = z.object({
   storeName: z.string().min(1, "门店名称必填").max(50),
   phone: z.string().max(30).optional().nullable(),
+  accountProfile: z
+    .object({
+      name: z.string().trim().min(1, "昵称必填").max(30, "昵称不超过 30 个字"),
+      avatarDataUrl: z.string().nullable(),
+    })
+    .optional(),
 });
 
-export async function updateStoreInfo(args: StoreInfoInput, _ctx: Ctx): Promise<ActionResult> {
+export async function updateStoreInfo(args: StoreInfoInput, ctx: Ctx): Promise<ActionResult> {
   const parsed = storeSchema.safeParse(args);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
   }
-  await prisma.storeSettings.upsert({
-    where: { id: 1 },
-    update: {
-      storeName: parsed.data.storeName,
-      phone: parsed.data.phone ?? undefined,
-    },
-    create: {
-      id: 1,
-      storeName: parsed.data.storeName,
-      phone: parsed.data.phone ?? undefined,
-    },
-  });
-  return { ok: true };
+  const avatar = validateAvatarDataUrl(parsed.data.accountProfile?.avatarDataUrl);
+  if (!avatar.ok) return { ok: false, error: avatar.error };
+  if (parsed.data.accountProfile && !ctx.userId) {
+    return { ok: false, error: "未登录或会话已过期" };
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.storeSettings.upsert({
+        where: { id: 1 },
+        update: {
+          storeName: parsed.data.storeName,
+          phone: parsed.data.phone ?? undefined,
+        },
+        create: {
+          id: 1,
+          storeName: parsed.data.storeName,
+          phone: parsed.data.phone ?? undefined,
+        },
+      });
+      if (parsed.data.accountProfile) {
+        await tx.user.update({
+          where: { id: ctx.userId! },
+          data: {
+            name: parsed.data.accountProfile.name,
+            image: avatar.dataUrl,
+          },
+        });
+      }
+    });
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "保存失败，请重试" };
+  }
 }
 
 const rateSchema = z.number().min(0, "预设日价不能为负").max(100000, "预设日价不能超过 100000 元");
@@ -114,37 +150,6 @@ export async function updateBillingRules(args: UpdateBillingInput, _ctx: Ctx): P
       storeName: "宠物店",
       ...data,
     } as Prisma.StoreSettingsCreateInput,
-  });
-  return { ok: true };
-}
-
-// ============ 运营偏好（智能提醒总开关等） ============
-
-const prefsSchema = z.object({
-  reminderEnabled: z.boolean().optional(),
-});
-
-export async function updatePrefs(
-  args: UpdatePrefsInput,
-  _ctx: Ctx
-): Promise<ActionResult> {
-  const parsed = prefsSchema.safeParse(args);
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
-  }
-  const data: { reminderEnabled?: boolean } = {};
-  if (parsed.data.reminderEnabled !== undefined)
-    data.reminderEnabled = parsed.data.reminderEnabled;
-  if (Object.keys(data).length === 0)
-    return { ok: false, error: "没有需要更新的偏好" };
-  await prisma.storeSettings.upsert({
-    where: { id: 1 },
-    update: data,
-    create: {
-      id: 1,
-      storeName: "宠物店",
-      ...data,
-    },
   });
   return { ok: true };
 }
@@ -302,9 +307,21 @@ type StaffRecord = {
   hireDate: Date | null;
   baseSalary: unknown;
   active: boolean;
+  leaveDate: Date | null;
+  leaveReason: string | null;
+  leaveNote: string | null;
   note: string | null;
   createdAt: Date;
 };
+
+/**
+ * 日期字段统一输出本地自然日 yyyy-MM-dd。
+ * 不能用 toISOString()：本地零点转 UTC 会退一天（如 12-28 00:00 → 12-27T16:00Z），
+ * 界面按 slice(0,10) 取值就会显示错日期。
+ */
+function toDateOnly(d: Date | null): string | null {
+  return formatLocalDate(d);
+}
 
 function toStaffView(s: StaffRecord): StaffView {
   return {
@@ -312,19 +329,34 @@ function toStaffView(s: StaffRecord): StaffView {
     name: s.name,
     phone: s.phone,
     position: s.position,
-    hireDate: s.hireDate ? s.hireDate.toISOString() : null,
+    hireDate: toDateOnly(s.hireDate),
     baseSalary: Number(s.baseSalary),
     active: s.active,
+    leaveDate: toDateOnly(s.leaveDate),
+    leaveReason: s.leaveReason,
+    leaveNote: s.leaveNote,
     note: s.note,
     createdAt: s.createdAt.toISOString(),
   };
 }
 
+/** 列表排序口径：在职 → 已停用 → 已离职；同组内按建档先后 */
+function staffRank(s: StaffView): number {
+  if (s.leaveDate) return 2;
+  return s.active ? 0 : 1;
+}
+
 export async function listStaff(_args: unknown, _ctx: Ctx): Promise<StaffView[]> {
   const staff = await prisma.staff.findMany({
-    orderBy: [{ active: "desc" }, { createdAt: "asc" }],
+    orderBy: [{ createdAt: "asc" }],
   });
-  return staff.map(toStaffView);
+  return staff
+    .map(toStaffView)
+    .sort((a, b) => {
+      const d = staffRank(a) - staffRank(b);
+      if (d !== 0) return d;
+      return a.createdAt.localeCompare(b.createdAt);
+    });
 }
 
 const staffSchema = z.object({
@@ -406,4 +438,188 @@ export async function toggleStaffActive(args: ToggleStaffInput, _ctx: Ctx): Prom
   } catch {
     return { ok: false, error: "更新员工状态失败" };
   }
+}
+
+// ============ 办理离职 ============
+
+const resignSchema = z.object({
+  id: z.string().min(1, "请选择员工"),
+  leaveDate: z.string().min(1, "请选择离职日期"),
+  leaveReason: z.string().trim().max(30, "离职原因过长").nullable().optional(),
+  leaveNote: z.string().trim().max(200, "备注过长").nullable().optional(),
+});
+
+/** 解析本地自然日（yyyy-MM-dd → 本地零点） */
+function parseLocalDate(value: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (Number.isNaN(d.getTime())) return null;
+  return d;
+}
+
+function todayStart(): Date {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+/** 离职月结算单里未发放（草稿 / 已锁定）的张数与金额 */
+async function loadUnpaidPeriods(staffId: string): Promise<{ count: number; amount: number }> {
+  const rows = await prisma.commissionPeriod.findMany({
+    where: { staffId, status: { in: ["DRAFT", "CONFIRMED"] } },
+    select: { commission: true },
+  });
+  return {
+    count: rows.length,
+    amount: rows.reduce((sum, r) => sum + Number(r.commission), 0),
+  };
+}
+
+/**
+ * 办理离职：记录离职日期与原因，并停止该员工被指派（开单 / 预约 / 寄养）。
+ * 历史订单、提成明细不受影响；离职月的提成自动生成草稿结算单，
+ * 便于老板核对后发放（已存在同月结算单则幂等复用）。
+ */
+export async function resignStaff(
+  args: ResignStaffInput,
+  _ctx: Ctx
+): Promise<ResignStaffResult> {
+  const parsed = resignSchema.safeParse(args);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
+  }
+  const { id } = parsed.data;
+
+  const staff = await prisma.staff.findUnique({ where: { id } });
+  if (!staff) return { ok: false, error: "员工不存在" };
+  if (staff.leaveDate) return { ok: false, error: "该员工已办理离职" };
+
+  const leaveDate = parseLocalDate(parsed.data.leaveDate);
+  if (!leaveDate) return { ok: false, error: "离职日期格式不正确" };
+  if (leaveDate.getTime() > todayStart().getTime()) {
+    return { ok: false, error: "离职日期不能晚于今天" };
+  }
+  if (staff.hireDate) {
+    const hire = new Date(
+      staff.hireDate.getFullYear(),
+      staff.hireDate.getMonth(),
+      staff.hireDate.getDate()
+    );
+    if (leaveDate.getTime() < hire.getTime()) {
+      return { ok: false, error: "离职日期不能早于入职日期" };
+    }
+  }
+
+  try {
+    await prisma.staff.update({
+      where: { id },
+      data: {
+        active: false,
+        leaveDate,
+        leaveReason: parsed.data.leaveReason || null,
+        leaveNote: parsed.data.leaveNote || null,
+      },
+    });
+  } catch {
+    return { ok: false, error: "办理离职失败，请重试" };
+  }
+
+  // 离职月提成结算单（草稿）：有提成才生成，避免留下空单
+  const period = `${leaveDate.getFullYear()}-${String(leaveDate.getMonth() + 1).padStart(2, "0")}`;
+  let periodId: string | null = null;
+  let periodCommission = 0;
+  let periodReused = false;
+  try {
+    const { start, end } = monthRange(period);
+    const sources = await loadCommissionSources(start, end);
+    const computed = computeCommission(sources, await loadStaffMeta());
+    const mine = computed.details.filter((d) => d.staffId === id);
+    periodCommission = mine.reduce((sum, d) => sum + d.commission, 0);
+    if (periodCommission > 0) {
+      const generated = await generateCommissionPeriod(
+        {
+          staffId: id,
+          period,
+          note: `离职结算（离职日期 ${toDateOnly(leaveDate)}）`,
+        },
+        _ctx
+      );
+      if (generated.ok && generated.id) {
+        periodId = generated.id;
+        periodReused = generated.reused === true;
+        const record = await prisma.commissionPeriod.findUnique({
+          where: { id: generated.id },
+          select: { commission: true },
+        });
+        if (record) periodCommission = Number(record.commission);
+      }
+    }
+  } catch {
+    // 结算单生成失败不影响离职本身（老板仍可手动在「员工提成」页生成）
+    periodId = null;
+  }
+
+  const unpaid = await loadUnpaidPeriods(id);
+  return {
+    ok: true,
+    period,
+    periodId,
+    periodCommission,
+    periodReused,
+    unpaidPeriods: unpaid.count,
+    unpaidCommission: unpaid.amount,
+  };
+}
+
+/** 撤销离职：恢复在职并清空离职信息 */
+export async function reinstateStaff(
+  args: ReinstateStaffInput,
+  _ctx: Ctx
+): Promise<ActionResult> {
+  const id = z.string().min(1, "请选择员工").safeParse(args?.id);
+  if (!id.success) return { ok: false, error: id.error.issues[0]?.message };
+
+  const staff = await prisma.staff.findUnique({ where: { id: id.data } });
+  if (!staff) return { ok: false, error: "员工不存在" };
+  if (!staff.leaveDate) return { ok: false, error: "该员工未办理离职" };
+
+  try {
+    await prisma.staff.update({
+      where: { id: id.data },
+      data: { active: true, leaveDate: null, leaveReason: null, leaveNote: null },
+    });
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "撤销离职失败，请重试" };
+  }
+}
+
+/**
+ * 离职预检：办理前告知还有哪些未了结事项（不阻断，仅提示）。
+ * - 未发放提成结算单：离职后仍可发放，但先结清更稳妥
+ * - 在住寄养 / 未完成预约：离职后不能再指派，需提前改派
+ */
+export async function getStaffResignPreview(
+  args: { id: string },
+  _ctx: Ctx
+): Promise<StaffResignPreview> {
+  const id = typeof args?.id === "string" ? args.id : "";
+  const [unpaid, activeBoardings, openAppointments] = await Promise.all([
+    loadUnpaidPeriods(id),
+    prisma.boarding.count({ where: { staffId: id, status: "CHECKED_IN" } }),
+    prisma.appointment.count({
+      where: {
+        staffId: id,
+        status: { in: ["PENDING", "CONFIRMED", "CHECKED_IN"] },
+        endAt: { gte: new Date() },
+      },
+    }),
+  ]);
+  return {
+    staffId: id,
+    unpaidPeriods: unpaid.count,
+    unpaidCommission: unpaid.amount,
+    activeBoardings,
+    openAppointments,
+  };
 }

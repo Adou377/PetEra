@@ -11,7 +11,6 @@ import { formatCents } from "@/lib/format";
 import type { Tx } from "@/lib/ledger";
 
 export type ScanRemindersResult = {
-  disabled: boolean;
   created: number;
   resolved: number;
 };
@@ -92,11 +91,6 @@ export async function scanReminders(
 ): Promise<ScanRemindersResult> {
   return await prisma.$transaction(async (tx) => {
     const settings = await tx.storeSettings.findUnique({ where: { id: 1 } });
-    // 总开关关闭：不生成新提醒（已有提醒保留）
-    if (settings && settings.reminderEnabled === false) {
-      return { disabled: true, created: 0, resolved: 0 };
-    }
-
     let created = 0;
 
     // 1. 会员生日：月日落在 [今天, 今天+7]（含跨年窗口，需检查当年与次年）

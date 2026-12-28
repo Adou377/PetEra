@@ -16,6 +16,7 @@ import { springSuccess } from "@/lib/design/motion";
 import { paymentCapCents, setPaymentAmount } from "@/lib/payment-allocation";
 import { cn } from "@/lib/utils";
 import { formatCents } from "@/lib/format";
+import { formatCouponBenefit } from "@/lib/coupon-display";
 
 type PayMethod = "WECHAT" | "ALIPAY" | "CASH" | "BALANCE";
 
@@ -313,9 +314,7 @@ export function Settlement() {
                   title={`券码 ${c.code}，有效期至 ${c.expiresAt.slice(0, 10)}`}
                 >
                   {c.templateName} ·{" "}
-                  {c.type === "FIXED_AMOUNT"
-                    ? `减 ¥${c.value.toFixed(2)}`
-                    : `${(c.value / 10).toFixed(1).replace(/\.0$/, "")}折`}
+                  {formatCouponBenefit(c.type, c.value)}
                   {c.threshold > 0 ? `（满 ¥${c.threshold.toFixed(0)}）` : ""}
                 </Button>
               ))}

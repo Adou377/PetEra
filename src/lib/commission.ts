@@ -45,6 +45,8 @@ export type CommissionStaffMeta = {
   name: string;
   position: string | null;
   active: boolean;
+  /** 离职日期（ISO 日期，可空）；非空 = 已离职 */
+  leaveDate?: string | null;
 };
 
 /**
@@ -126,6 +128,8 @@ export type CommissionStaffRow = {
   staffName: string;
   position: string | null;
   active: boolean;
+  /** 离职日期（ISO 日期，可空）；非空 = 已离职 */
+  leaveDate: string | null;
   /** 未归属行标记 */
   unassigned: boolean;
   /** 有效服务条目数（Σ 有效数量） */
@@ -383,6 +387,7 @@ export function computeCommission(
           : (bucket.staffName ?? meta?.name ?? "未知员工"),
       position: meta?.position ?? null,
       active: meta?.active ?? true,
+      leaveDate: meta?.leaveDate ?? null,
       unassigned: bucket.unassigned,
       serviceCount: bucket.serviceCount,
       orderCount: bucket.orderIds.size,

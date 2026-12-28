@@ -65,3 +65,9 @@ export const resetCommissionPeriod = createInvoke<
   CommissionPeriodResult,
   { id: string }
 >(Channel.commissionResetPeriod);
+
+/** 删除草稿结算单（仅 DRAFT；已锁定 / 已发放不可删，只能作废） */
+export const deleteCommissionPeriod = createInvoke<
+  CommissionPeriodResult,
+  { id: string }
+>(Channel.commissionDeletePeriod);

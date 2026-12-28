@@ -75,5 +75,14 @@ export type AppointmentActionResult =
   | { ok: false; error: string };
 
 export type AppointmentCheckInResult =
-  | { ok: true; orderId?: string }
+  | {
+      ok: true;
+      orderId?: string;
+      /**
+       * 下一步引导：
+       * - `boarding_checkin`：寄养预约已签到，**还需**到寄养管理办入住（选笼位与费率），
+       *   在「关联预约」里选中该预约即可绑定。
+       */
+      nextStep?: "boarding_checkin";
+    }
   | { ok: false; error: string };

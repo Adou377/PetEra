@@ -7,11 +7,14 @@ import type {
   SettingsData,
   StoreInfoInput,
   UpdateBillingInput,
-  UpdatePrefsInput,
   UpdateMemberRulesInput,
   StaffView,
   CreateStaffInput,
   UpdateStaffInput,
+  ResignStaffInput,
+  ReinstateStaffInput,
+  StaffResignPreview,
+  ResignStaffResult,
   ActionResult,
 } from "@/lib/contract/settings";
 
@@ -25,10 +28,6 @@ export const updateStoreInfo = createInvoke<ActionResult, StoreInfoInput>(
 
 export const updateBillingRules = createInvoke<ActionResult, UpdateBillingInput>(
   Channel.settingsUpdateBilling
-);
-
-export const updatePrefs = createInvoke<ActionResult, UpdatePrefsInput>(
-  Channel.settingsUpdatePrefs
 );
 
 export const updateMemberRules = createInvoke<
@@ -51,3 +50,18 @@ export const updateStaff = createInvoke<ActionResult, UpdateStaffInput>(
 export async function toggleStaffActive(id: string, active: boolean): Promise<ActionResult> {
   return invoke<ActionResult>(Channel.settingsStaffToggle, { id, active });
 }
+
+/** 办理离职：记录离职日期与原因，停止指派，并生成离职月提成结算单草稿 */
+export const resignStaff = createInvoke<ResignStaffResult, ResignStaffInput>(
+  Channel.settingsStaffResign
+);
+
+/** 撤销离职：恢复在职并清空离职信息 */
+export const reinstateStaff = createInvoke<ActionResult, ReinstateStaffInput>(
+  Channel.settingsStaffReinstate
+);
+
+/** 离职预检：未发放提成结算单 / 在住寄养 / 未完成预约 */
+export const getStaffResignPreview = createInvoke<StaffResignPreview, { id: string }>(
+  Channel.settingsStaffResignPreview
+);

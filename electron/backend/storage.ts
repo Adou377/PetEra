@@ -7,6 +7,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createClient } from "@libsql/client";
 import { getPrisma, getRuntime } from "./runtime";
+import { currentSchemaVersion } from "@/lib/db/migrate";
+import { deriveDataUpdatedAt as deriveDataUpdatedAtFromTables } from "@/lib/db/data-updated-at";
+import {
+  backupFileName,
+  backupVersionOf,
+  compareBackupVersion,
+} from "@/lib/db/schema-version";
 import type {
   StorageInfo,
   BackupEntry,
@@ -127,16 +134,25 @@ function stamp(d: Date): string {
   )}${pad(d.getSeconds())}-${pad(d.getMilliseconds(), 3)}`;
 }
 
+/**
+ * 数据库「最后更新」= 最近一次**业务数据**变更时间（从数据本身派生）。
+ * 派生逻辑见 src/lib/db/data-updated-at.ts（零依赖，可被测试脚本直接复用）。
+ */
+async function deriveDataUpdatedAt(): Promise<string | null> {
+  return deriveDataUpdatedAtFromTables(getPrisma());
+}
+
 export async function getInfo(_args: unknown): Promise<StorageInfo> {
   const dbFile = getLocalDbFile();
   const { dir, isDefault } = await getConfiguredBackupDir();
   const backupDirExists = await isRealDirectory(dir);
+  const dataUpdatedAt = await deriveDataUpdatedAt();
   try {
     const st = await fs.stat(dbFile);
     return {
       path: dbFile,
       sizeBytes: st.size,
-      updatedAt: st.mtime.toISOString(),
+      updatedAt: dataUpdatedAt,
       backupDir: dir,
       backupDirIsDefault: isDefault,
       backupDirExists,
@@ -145,7 +161,7 @@ export async function getInfo(_args: unknown): Promise<StorageInfo> {
     return {
       path: dbFile,
       sizeBytes: null,
-      updatedAt: null,
+      updatedAt: dataUpdatedAt,
       backupDir: dir,
       backupDirIsDefault: isDefault,
       backupDirExists,
@@ -162,7 +178,8 @@ async function runBackup(prefix: string): Promise<{ ok: true; path: string } | {
     return { ok: false, error: `备份目录无法创建：${dir}` };
   }
 
-  const fileName = `petera-${prefix}${stamp(new Date())}.db`;
+  const version = currentSchemaVersion();
+  const fileName = backupFileName(prefix, stamp(new Date()), version);
   const target = path.join(dir, fileName);
 
   const client = createClient({ url: getRuntime().config.database.url });
@@ -221,7 +238,12 @@ export async function listBackups(_args: unknown): Promise<BackupEntry[]> {
     try {
       const st = await fs.lstat(full);
       if (!st.isFile()) continue;
-      rows.push({ fileName: name, sizeBytes: st.size, createdAt: st.mtime.toISOString() });
+      rows.push({
+        fileName: name,
+        sizeBytes: st.size,
+        createdAt: st.mtime.toISOString(),
+        schemaVersion: backupVersionOf(name),
+      });
     } catch {
       // 单个文件读取失败不影响列表
     }
@@ -249,6 +271,19 @@ export async function restoreBackup(args: RestoreBackupInput): Promise<StorageOp
       return { ok: false, error: "备份文件不是常规文件（不支持符号链接）" };
     }
 
+    // 兼容性校验：备份来自**更新版本**的应用 → 当前版本的代码读不了那份数据，
+    // 强行恢复会得到一个半损坏的库（旧版本备份没问题 —— 恢复后 Electron 启动时
+    // 会自动补跑缺失的 migration）。
+    const backupVersion = backupVersionOf(fileName);
+    const currentVersion = currentSchemaVersion();
+    const relation = compareBackupVersion(backupVersion, currentVersion);
+    if (relation === "newer") {
+      return {
+        ok: false,
+        error: `该备份来自更新版本的应用（数据版本 ${backupVersion}，当前 ${currentVersion}），当前版本无法读取，请先升级应用再恢复`,
+      };
+    }
+
     // 恢复前先自动备份当前库；失败则中止恢复，避免数据不可逆丢失
     const safe = await runBackup("pre-restore-");
     if (!safe.ok) {
@@ -273,7 +308,14 @@ export async function restoreBackup(args: RestoreBackupInput): Promise<StorageOp
       app.exit(0);
     }, 600);
 
-    return { ok: true, message: "备份已恢复，应用将自动重启", path: dbFile };
+    return {
+      ok: true,
+      message:
+        relation === "older"
+          ? "备份已恢复，应用将自动重启并升级数据结构"
+          : "备份已恢复，应用将自动重启",
+      path: dbFile,
+    };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "恢复失败" };
   }

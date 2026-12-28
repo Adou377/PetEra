@@ -18,13 +18,16 @@ import type {
   StockOpResult,
   StockThresholdInput,
   StockStatusInput,
-  StockLogView,
-  BatchView,
+  ListStockLogsInput,
+  ListStockLogsResult,
+  ListBatchesInput,
+  ListBatchesResult,
   StocktakeListInput,
   StocktakeListResult,
   StocktakeDetail,
   StocktakeItemInput,
   StocktakeActionInput,
+  StocktakeImportResult,
   ConfirmStocktakeResult,
   BrandView,
   SupplierView,
@@ -268,18 +271,9 @@ export async function createProduct(args: CreateProductInput, _ctx: Ctx): Promis
 
       // 初始库存记入库流水，并生成默认批次（P1-B）
       if (totalStock > 0) {
-        const batch = await tx.productBatch.create({
-          data: {
-            productId: p.id,
-            batchNo: genBatchNo(),
-            quantity: totalStock,
-            productionDate: null,
-            expiryDate: null,
-          },
-        });
-
         if (skus.length > 0) {
-          // 逐规格建档 + 分规格流水（balanceAfter 记商品累计库存）
+          // P2-8：多规格商品**按规格建批次** —— 一个批次只属于一个规格。
+          //   建一个商品级批次再把规格货记在它头上，会让批次台账从建档起就串味。
           let running = 0;
           for (let idx = 0; idx < skus.length; idx += 1) {
             const s = skus[idx]!;
@@ -297,13 +291,23 @@ export async function createProduct(args: CreateProductInput, _ctx: Ctx): Promis
             });
             if (s.stock > 0) {
               running += s.stock;
+              const skuBatch = await tx.productBatch.create({
+                data: {
+                  productId: p.id,
+                  skuId: created.id,
+                  batchNo: genBatchNo(),
+                  quantity: s.stock,
+                  productionDate: null,
+                  expiryDate: null,
+                },
+              });
               await tx.stockLog.create({
                 data: {
                   productId: p.id,
                   type: "PURCHASE_IN",
                   quantity: s.stock,
                   balanceAfter: running,
-                  batchId: batch.id,
+                  batchId: skuBatch.id,
                   skuId: created.id,
                   remark: `初始库存 · ${s.name}`,
                 },
@@ -311,6 +315,17 @@ export async function createProduct(args: CreateProductInput, _ctx: Ctx): Promis
             }
           }
         } else {
+          // 无规格商品：单个商品级批次
+          const batch = await tx.productBatch.create({
+            data: {
+              productId: p.id,
+              skuId: null,
+              batchNo: genBatchNo(),
+              quantity: totalStock,
+              productionDate: null,
+              expiryDate: null,
+            },
+          });
           await tx.stockLog.create({
             data: {
               productId: p.id,
@@ -370,6 +385,17 @@ export async function recordStockIn(args: StockInInput, _ctx: Ctx): Promise<Stoc
       const product = await tx.product.findUnique({ where: { id: productId } });
       if (!product) throw new Error("商品不存在");
 
+      // 多规格商品必须指定规格入库：否则商品总库存涨了、规格库存没涨，
+      //   破坏「商品总库存 = Σ 规格库存」不变量；下次盘点确认会按 Σ 规格回写商品总库存，
+      //   把多出来的量直接抹掉（无声数据丢失）。前端已强制选规格，后端同样要拦。
+      const skuList = await tx.productSku.findMany({
+        where: { productId },
+        select: { id: true },
+      });
+      if (skuList.length > 0 && !skuId) {
+        throw new Error("该商品有多个规格，请选择规格入库");
+      }
+
       // P0-4：按规格入库时校验归属
       if (skuId) {
         const sku = await tx.productSku.findFirst({
@@ -384,9 +410,11 @@ export async function recordStockIn(args: StockInInput, _ctx: Ctx): Promise<Stoc
       }
 
       // 批次：指定 batchNo 则并入同号批次；否则生成默认批次
+      // P2-8：批次带规格维度 —— 同号批次也必须同规格，
+      //   否则小包的货会被并进大包的批次，批次台账从一开始就串了。
       const batchNo = parsed.data.batchNo?.trim() || genBatchNo();
       let batch = await tx.productBatch.findFirst({
-        where: { productId, batchNo },
+        where: { productId, batchNo, skuId: skuId ?? null },
       });
       if (batch) {
         batch = await tx.productBatch.update({
@@ -401,6 +429,7 @@ export async function recordStockIn(args: StockInInput, _ctx: Ctx): Promise<Stoc
         batch = await tx.productBatch.create({
           data: {
             productId,
+            skuId: skuId ?? null,
             batchNo,
             quantity,
             productionDate,
@@ -410,14 +439,24 @@ export async function recordStockIn(args: StockInInput, _ctx: Ctx): Promise<Stoc
       }
 
       // 商品库存 + 效期（取最新入库批次效期，可空；为空时不覆盖原值）
-      const after = product.stock + quantity;
+      // P2-6：原子递增，不能读-改-写（`product.stock + quantity`）。
+      //   读-改-写在并发入库下会丢增量（两个事务读到同一个旧值，各写各的）。
+      //   同文件另两处（SKU 入库 increment、出库条件 decrement）本来就是原子的，
+      //   这里改为对齐，不再是唯一一处非原子写法。
+      //   多规格商品的规格库存与商品总库存同步递增，保持「总库存 = Σ 规格库存」。
       await tx.product.update({
         where: { id: productId },
         data: {
-          stock: after,
+          stock: { increment: quantity },
           ...(expiryDate ? { expiryDate } : {}),
         },
       });
+      // 回读真实库存作为流水余额（并发下可能大于本次增量之和）
+      const updated = await tx.product.findUnique({
+        where: { id: productId },
+        select: { stock: true },
+      });
+      const after = updated?.stock ?? 0;
       await tx.stockLog.create({
         data: {
           productId,
@@ -492,11 +531,23 @@ export async function updateStockThreshold(args: StockThresholdInput, _ctx: Ctx)
   }
 }
 
+// 商品上下架：状态必须落在枚举内。历史上直接把 args.status 落库，
+// 任意字符串都能写进 enum 字段；非法值落库后会被所有 where: { status: "ON_SALE" }
+// 的查询静默漏掉 —— 商品从收银台消失，且全程无报错。
+const productStatusSchema = z.object({
+  productId: z.string().min(1, "请选择商品"),
+  status: z.enum(["ON_SALE", "OFF_SALE"]),
+});
+
 export async function updateProductStatus(args: StockStatusInput, _ctx: Ctx): Promise<ActionResult> {
+  const parsed = productStatusSchema.safeParse(args);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "参数错误" };
+  }
   try {
     await prisma.product.update({
-      where: { id: args?.productId },
-      data: { status: args?.status },
+      where: { id: parsed.data.productId },
+      data: { status: parsed.data.status },
     });
     return { ok: true };
   } catch {
@@ -504,16 +555,25 @@ export async function updateProductStatus(args: StockStatusInput, _ctx: Ctx): Pr
   }
 }
 
-export async function listStockLogs(args: { productId: string }, _ctx: Ctx): Promise<StockLogView[]> {
-  const logs = await prisma.stockLog.findMany({
-    where: { productId: args?.productId },
-    orderBy: { createdAt: "desc" },
-    take: 50,
-    include: {
-      batch: { select: { batchNo: true } },
-      sku: { select: { name: true } },
-    },
-  });
+export async function listStockLogs(
+  args: ListStockLogsInput,
+  _ctx: Ctx
+): Promise<ListStockLogsResult> {
+  // P2-12：分页 —— 原实现固定 take: 50，商品流水多了就看不到历史。
+  const where = { productId: args?.productId };
+  const [logs, total] = await Promise.all([
+    prisma.stockLog.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: args?.skip ?? 0,
+      take: args?.take ?? 20,
+      include: {
+        batch: { select: { batchNo: true } },
+        sku: { select: { name: true } },
+      },
+    }),
+    prisma.stockLog.count({ where }),
+  ]);
 
   const orderIds = [...new Set(logs.map((l) => l.orderId).filter(Boolean))] as string[];
   const orders = orderIds.length
@@ -524,76 +584,147 @@ export async function listStockLogs(args: { productId: string }, _ctx: Ctx): Pro
     : [];
   const orderNoById = new Map(orders.map((o) => [o.id, o.orderNo]));
 
-  return logs.map((l) => ({
-    id: l.id,
-    type: l.type,
-    quantity: l.quantity,
-    balanceAfter: l.balanceAfter,
-    remark: l.remark,
-    // P1-B：批次号
-    batchNo: l.batch?.batchNo ?? null,
-    // P0-4：规格名
-    skuName: l.sku?.name ?? null,
-    createdAt: l.createdAt.toISOString(),
-    orderNo: l.orderId ? orderNoById.get(l.orderId) ?? null : null,
-  }));
+  return {
+    logs: logs.map((l) => ({
+      id: l.id,
+      type: l.type,
+      quantity: l.quantity,
+      balanceAfter: l.balanceAfter,
+      remark: l.remark,
+      // P1-B：批次号
+      batchNo: l.batch?.batchNo ?? null,
+      // P0-4：规格名
+      skuName: l.sku?.name ?? null,
+      createdAt: l.createdAt.toISOString(),
+      orderNo: l.orderId ? orderNoById.get(l.orderId) ?? null : null,
+    })),
+    total,
+  };
 }
 
 // ============ P1-B：批次列表 ============
 
-export async function listBatches(args: { productId?: string }, _ctx: Ctx): Promise<BatchView[]> {
-  const batches = await prisma.productBatch.findMany({
-    where: { ...(args?.productId ? { productId: args.productId } : {}), quantity: { gt: 0 } },
-    orderBy: { createdAt: "desc" },
-    take: 200,
-  });
+export async function listBatches(
+  args: ListBatchesInput,
+  _ctx: Ctx
+): Promise<ListBatchesResult> {
+  // P2-12：分页 —— 原实现固定 take: 200，批次多了同样看不到历史。
+  const where = {
+    ...(args?.productId ? { productId: args.productId } : {}),
+    quantity: { gt: 0 },
+  };
+  const [batches, total] = await Promise.all([
+    prisma.productBatch.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: args?.skip ?? 0,
+      take: args?.take ?? 20,
+      include: { sku: { select: { name: true } } },
+    }),
+    prisma.productBatch.count({ where }),
+  ]);
   const now = new Date();
-  return batches.map((b) => ({
-    id: b.id,
-    batchNo: b.batchNo,
-    quantity: b.quantity,
-    productionDate: b.productionDate ? b.productionDate.toISOString() : null,
-    expiryDate: b.expiryDate ? b.expiryDate.toISOString() : null,
-    createdAt: b.createdAt.toISOString(),
-    expiryStatus: expiryStatusOf(b.expiryDate, now),
-  }));
+  return {
+    batches: batches.map((b) => ({
+      id: b.id,
+      batchNo: b.batchNo,
+      quantity: b.quantity,
+      productionDate: b.productionDate ? b.productionDate.toISOString() : null,
+      expiryDate: b.expiryDate ? b.expiryDate.toISOString() : null,
+      createdAt: b.createdAt.toISOString(),
+      expiryStatus: expiryStatusOf(b.expiryDate, now),
+      // P2-8：规格名 —— 同商品多规格时批次列表必须能区分
+      skuName: b.sku?.name ?? null,
+    })),
+    total,
+  };
 }
 
 // ============ P1-B：盘点 ============
 
 // 创建盘点单：快照全部启售商品账面数（bookQty = 当前 stock，actualQty 默认 = bookQty）
+//
+// P1-8：多规格商品按**规格**建明细（每个规格一行），无规格商品建商品维度行。
+//   规格维度是扫规格条码能精确落地的前提 —— 只把规格实盘汇总到商品维度再「按顺序分摊」
+//   到规格是不对的（盘盈全进第一个规格、盘亏按顺序扣，与实际盘到的分布不符）。
 export async function createStocktake(args: { remark?: string }, _ctx: Ctx): Promise<ActionResult> {
   const remark = (args?.remark ?? "").trim() || undefined;
   try {
-    const stocktakeNo = await nextStocktakeNo();
     const products = await prisma.product.findMany({
       where: { status: "ON_SALE" },
-      select: { id: true, stock: true },
-      orderBy: { name: "asc" },
-    });
-    const st = await prisma.stocktake.create({
-      data: {
-        stocktakeNo,
-        status: "DRAFT",
-        remark,
-        staffId: undefined,
-        items: {
-          create: products.map((p) => ({
-            productId: p.id,
-            bookQty: p.stock,
-            actualQty: p.stock,
-            diff: 0,
-          })),
+      select: {
+        id: true,
+        stock: true,
+        skus: {
+          select: { id: true, stock: true },
+          orderBy: { sortOrder: "asc" },
         },
       },
+      orderBy: { name: "asc" },
     });
-    return { ok: true, id: st.id };
+    type StocktakeLineInput = {
+      productId: string;
+      skuId: string | null;
+      bookQty: number;
+      actualQty: number;
+      diff: number;
+    };
+    const items: StocktakeLineInput[] = products.flatMap(
+      (p): StocktakeLineInput[] =>
+        p.skus.length > 0
+          ? p.skus.map((s) => ({
+              productId: p.id,
+              skuId: s.id,
+              bookQty: s.stock,
+              actualQty: s.stock,
+              diff: 0,
+            }))
+          : [
+              {
+                productId: p.id,
+                skuId: null,
+                bookQty: p.stock,
+                actualQty: p.stock,
+                diff: 0,
+              },
+            ]
+    );
+    // 建单重试：单号有唯一索引，并发建单可能撞号（P2002）。
+    //   撞号时重新取下一个号再试，最多 5 次 —— 单机单老板场景几乎不会触发，
+    //   但「扫一次枪建一张盘点单」的手势重复足以命中，重试比直接失败友好。
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const stocktakeNo = await nextStocktakeNo();
+      try {
+        const st = await prisma.stocktake.create({
+          data: {
+            stocktakeNo,
+            status: "DRAFT",
+            remark,
+            // 刻意不记经办人：单机单老板形态，盘点由唯一操作者完成。
+            // 员工名册（Staff，不参与登录）与登录账号（User）是两个独立域，无法自动映射。
+            staffId: undefined,
+            items: { create: items },
+          },
+        });
+        return { ok: true, id: st.id };
+      } catch (e) {
+        const code = (e as { code?: string }).code;
+        if (code !== "P2002") throw e;
+      }
+    }
+    return { ok: false, error: "创建盘点单失败：单号冲突，请重试" };
   } catch (e) {
     return { ok: false, error: (e as Error).message || "创建盘点单失败" };
   }
 }
 
 // 盘点单号：PD + yyyyMMdd + 当日 3 位序号
+//
+// 单号有唯一索引（Stocktake_stocktakeNo_key），所以重复不会脏数据，
+// 但 count + 1 在并发下会算到同一个号 → 撞唯一约束 → 建单直接失败。
+// 改为「取当日已存在的最大序号 + 1」：
+//   · 用 max 而非 count —— 中间作废/删除过的单号不会被重复利用
+//   · 撞号时由 createStocktake 捕获 P2002 后重试下一个号
 async function nextStocktakeNo(): Promise<string> {
   const d = new Date();
   const date =
@@ -601,10 +732,16 @@ async function nextStocktakeNo(): Promise<string> {
       d.getDate()
     ).padStart(2, "0")}`;
   const prefix = `PD${date}-`;
-  const todays = await prisma.stocktake.count({
+  const existing = await prisma.stocktake.findMany({
     where: { stocktakeNo: { startsWith: prefix } },
+    select: { stocktakeNo: true },
   });
-  return `${prefix}${String(todays + 1).padStart(3, "0")}`;
+  let max = 0;
+  for (const row of existing) {
+    const seq = Number.parseInt(row.stocktakeNo.slice(prefix.length), 10);
+    if (Number.isFinite(seq) && seq > max) max = seq;
+  }
+  return `${prefix}${String(max + 1).padStart(3, "0")}`;
 }
 
 // 修改实盘数量（仅 DRAFT 允许）
@@ -638,10 +775,18 @@ export async function updateStocktakeItem(args: StocktakeItemInput, _ctx: Ctx): 
 }
 
 // CSV 导入实盘数：入参 [{ barcode, actualQty }]，按条码匹配该盘点单内商品
+//
+// 历史实现的三处静默丢数据（全部已修）：
+//   1. 未匹配到商品的条码被 `continue` 跳过，只要有一行匹配成功就整体返回「成功」——
+//      用户不知道哪些数据根本没导进去；
+//   2. 同一条码在文件里出现多次时，后一行覆盖前一行，只有最后一个数生效；
+//   3. 同一条码对应多个商品时（历史数据 / 商品码与规格码撞车），
+//      Map 构造时后者覆盖前者，无法判定该写到哪个商品。
+// 现在：重复条码与歧义条码**直接拒绝并说明原因**；部分匹配时逐条报告未导入的条码与原因。
 export async function importStocktakeItems(
   args: { stocktakeId: string; rows: { barcode: string; actualQty: number }[] },
   _ctx: Ctx
-): Promise<ActionResult> {
+): Promise<StocktakeImportResult> {
   const parsed = z
     .object({
       stocktakeId: z.string().min(1),
@@ -661,31 +806,126 @@ export async function importStocktakeItems(
     });
     if (!st || st.status !== "DRAFT") return { ok: false, error: "仅草稿状态的盘点单可导入" };
 
+    // 1. 同一条码在文件里出现多次 → 只有最后一个数生效，先拒绝让用户合并
+    const countByBarcode = new Map<string, number>();
+    for (const r of rows) {
+      countByBarcode.set(r.barcode, (countByBarcode.get(r.barcode) ?? 0) + 1);
+    }
+    const duplicated = [...countByBarcode.entries()]
+      .filter(([, c]) => c > 1)
+      .map(([bc]) => bc);
+    if (duplicated.length > 0) {
+      return {
+        ok: false,
+        error: `导入数据中有重复条码（${duplicated.slice(0, 5).join("、")}${duplicated.length > 5 ? " 等" : ""}），同一商品只能有一行实盘数，请先合并`,
+      };
+    }
+
+    // 2. 条码 → 商品 / 规格：同一条码既命中商品又命中规格（或多个商品）时无法判定归属，拒绝导入
     const products = await prisma.product.findMany({
-      where: { barcode: { in: [...new Set(rows.map((r) => r.barcode))] } },
+      where: { barcode: { in: [...countByBarcode.keys()] } },
       select: { id: true, barcode: true },
     });
-    const idByBarcode = new Map(products.map((p) => [p.barcode, p.id]));
+    const skus = await prisma.productSku.findMany({
+      where: { barcode: { in: [...countByBarcode.keys()] } },
+      select: { id: true, barcode: true, productId: true },
+    });
+    const productIdsByBarcode = new Map<string, string[]>();
+    for (const p of products) {
+      const key = p.barcode!;
+      const list = productIdsByBarcode.get(key) ?? [];
+      list.push(p.id);
+      productIdsByBarcode.set(key, list);
+    }
+    const skuIdsByBarcode = new Map<string, string[]>();
+    for (const s of skus) {
+      const key = s.barcode!;
+      const list = skuIdsByBarcode.get(key) ?? [];
+      list.push(s.id);
+      skuIdsByBarcode.set(key, list);
+    }
+    const ambiguous = [
+      ...[...productIdsByBarcode.entries()].filter(([, ids]) => ids.length > 1),
+      ...[...skuIdsByBarcode.entries()].filter(([, ids]) => ids.length > 1),
+      // 同一条码既是商品码又是规格码
+      ...[...productIdsByBarcode.keys()].filter((bc) => skuIdsByBarcode.has(bc)),
+    ];
+    if (ambiguous.length > 0) {
+      return {
+        ok: false,
+        error: `条码对应多个商品或规格，无法导入（${ambiguous.join("、")}），请先修正条码`,
+      };
+    }
+    const productIdByBarcode = new Map(
+      [...productIdsByBarcode.entries()].map(([bc, ids]) => [bc, ids[0]!])
+    );
+    const skuIdByBarcode = new Map(
+      [...skuIdsByBarcode.entries()].map(([bc, ids]) => [bc, ids[0]!])
+    );
+
+    // 3. 商品 / 规格 → 盘点明细
     const items = await prisma.stocktakeItem.findMany({
       where: { stocktakeId },
-      select: { id: true, productId: true, bookQty: true },
+      select: { id: true, productId: true, skuId: true, bookQty: true },
     });
+    // 商品维度明细（skuId = null）
+    const itemByProductId = new Map(
+      items.filter((i) => !i.skuId).map((i) => [i.productId, i])
+    );
+    // 规格维度明细
+    const itemBySkuId = new Map(
+      items.filter((i) => i.skuId).map((i) => [i.skuId!, i])
+    );
 
     let matched = 0;
+    const skipped: { barcode: string; reason: string }[] = [];
     for (const r of rows) {
-      const productId = idByBarcode.get(r.barcode);
-      if (!productId) continue;
-      const item = items.find((i) => i.productId === productId);
-      if (!item) continue;
+      // 规格条码优先：多规格商品的实盘必须落到规格明细上
+      const skuId = skuIdByBarcode.get(r.barcode);
+      if (skuId) {
+        const item = itemBySkuId.get(skuId);
+        if (!item) {
+          skipped.push({ barcode: r.barcode, reason: "该规格不在本盘点单内" });
+          continue;
+        }
+        matched += 1;
+        await prisma.stocktakeItem.update({
+          where: { id: item.id },
+          data: { actualQty: r.actualQty, diff: r.actualQty - item.bookQty },
+        });
+        continue;
+      }
+
+      const productId = productIdByBarcode.get(r.barcode);
+      if (!productId) {
+        skipped.push({ barcode: r.barcode, reason: "系统中没有该条码的商品或规格" });
+        continue;
+      }
+      const item = itemByProductId.get(productId);
+      if (!item) {
+        skipped.push({
+          barcode: r.barcode,
+          reason: "该商品有规格，请扫规格条码（商品总条码不适用于多规格商品）",
+        });
+        continue;
+      }
       matched += 1;
       await prisma.stocktakeItem.update({
         where: { id: item.id },
         data: { actualQty: r.actualQty, diff: r.actualQty - item.bookQty },
       });
     }
-    return matched > 0
-      ? { ok: true, id: `${matched}` }
-      : { ok: false, error: "未匹配到任何商品（请检查条码）" };
+    if (matched === 0) {
+      const detail = skipped
+        .slice(0, 5)
+        .map((s) => `${s.barcode}（${s.reason}）`)
+        .join("、");
+      return {
+        ok: false,
+        error: `未匹配到任何商品${detail ? `：${detail}${skipped.length > 5 ? " 等" : ""}` : "（请检查条码）"}`,
+      };
+    }
+    return { ok: true, matched, skipped };
   } catch (e) {
     return { ok: false, error: (e as Error).message || "导入失败" };
   }
@@ -693,21 +933,32 @@ export async function importStocktakeItems(
 
 // P0-4：把盘点差异分摊到规格库存（商品维度盘点 → 规格维度同步），
 // 盘盈计入首个规格，盘亏按规格顺序扣减，避免商品总库存与规格库存之和脱节。
-async function adjustSkuStockForDiff(tx: Tx, productId: string, delta: number): Promise<void> {
-  if (delta === 0) return;
+//
+// P2-8：返回**每个规格实际分摊到的量**，让批次同步能用同一份分摊明细落位 ——
+//   否则规格库存按顺序分摊、批次却按另一个口径调整，两边对不上。
+async function adjustSkuStockForDiff(
+  tx: Tx,
+  productId: string,
+  delta: number
+): Promise<Map<string, number>> {
+  const spread = new Map<string, number>();
+  if (delta === 0) return spread;
+
   const skus = await tx.productSku.findMany({
     where: { productId },
     orderBy: { sortOrder: "asc" },
     select: { id: true, stock: true },
   });
-  if (skus.length === 0) return;
+  if (skus.length === 0) return spread;
 
   if (delta > 0) {
+    const first = skus[0]!;
     await tx.productSku.update({
-      where: { id: skus[0]!.id },
+      where: { id: first.id },
       data: { stock: { increment: delta } },
     });
-    return;
+    spread.set(first.id, delta);
+    return spread;
   }
 
   let need = -delta;
@@ -719,8 +970,78 @@ async function adjustSkuStockForDiff(tx: Tx, productId: string, delta: number): 
       where: { id: sku.id },
       data: { stock: { decrement: take } },
     });
+    spread.set(sku.id, take);
     need -= take;
   }
+  return spread;
+}
+
+// 盘点差异同步批次：保持「Σ 批次数量 == 商品库存」这一不变量。
+//   · 盘盈：加到该商品**最早到期**的批次（不论当前余量 —— 余量为 0 的批次仍带着效期信息，
+//     计入其中才能让后续 FEFO 出库按效期先出它）。
+//   · 盘亏：按 FEFO 从有余量的批次扣。批次余量不足时剩余部分不再扣批次
+//     （商品库存已按条件扣减；批次是台账，不允许扣成负数）。
+//   · 该商品**没有任何批次**时（老数据 / 无批次库存）：差异全部落在「无批次库存」上，
+//     不凭空造批次 —— 造出来的批次没有效期来源，反而会让批次台账看起来比实际更可信。
+//   历史缺陷：盘点只改商品 / 规格库存，不动批次，导致批次总量与商品库存脱节 ——
+//   后续出库会因「批次余量不足」退化到直接从商品库存扣的兜底路径，
+//   批次台账与效期预警双双失真。
+// P2-8：批次带规格维度，盘点差异必须落到**同规格**的批次上 ——
+//   否则小包盘盈会加到大包的批次，两边的批次台账同时失真。
+async function adjustBatchStockForDiff(
+  tx: Tx,
+  productId: string,
+  delta: number,
+  skuId?: string | null
+): Promise<void> {
+  if (delta === 0) return;
+
+  // 规格维度：只看该规格自己的批次；无规格商品看商品级批次。
+  const skuFilter = skuId ? { skuId } : { skuId: null };
+
+  if (delta > 0) {
+    const all = await tx.productBatch.findMany({
+      where: { productId, ...skuFilter },
+      select: { id: true, quantity: true, expiryDate: true, createdAt: true },
+    });
+    if (all.length === 0) return; // 无批次库存：不造批次
+    all.sort((a, b) => {
+      const ea = a.expiryDate ? a.expiryDate.getTime() : Infinity;
+      const eb = b.expiryDate ? b.expiryDate.getTime() : Infinity;
+      if (ea !== eb) return ea - eb;
+      return a.createdAt.getTime() - b.createdAt.getTime();
+    });
+    await tx.productBatch.update({
+      where: { id: all[0]!.id },
+      data: { quantity: { increment: delta } },
+    });
+    return;
+  }
+
+  // 盘亏：只扣有余量的批次，按 FEFO 顺序
+  let remaining = -delta;
+  const batches = await tx.productBatch.findMany({
+    where: { productId, ...skuFilter, quantity: { gt: 0 } },
+    select: { id: true, quantity: true, expiryDate: true, createdAt: true },
+  });
+  batches.sort((a, b) => {
+    const ea = a.expiryDate ? a.expiryDate.getTime() : Infinity;
+    const eb = b.expiryDate ? b.expiryDate.getTime() : Infinity;
+    if (ea !== eb) return ea - eb;
+    return a.createdAt.getTime() - b.createdAt.getTime();
+  });
+  for (const batch of batches) {
+    if (remaining <= 0) break;
+    const take = Math.min(batch.quantity, remaining);
+    if (take <= 0) continue;
+    await tx.productBatch.update({
+      where: { id: batch.id },
+      data: { quantity: { decrement: take } },
+    });
+    remaining -= take;
+  }
+  // remaining > 0：批次台账总量本就小于商品库存（历史数据不一致），
+  //   批次不得扣成负数，超出部分不再调整。
 }
 
 // 确认盘点：事务内逐 SKU 计算 diff，条件 update 调整库存，写 ADJUST 日志，回填 confirmedAt
@@ -740,7 +1061,120 @@ export async function confirmStocktake(args: StocktakeActionInput, _ctx: Ctx): P
       let gainQty = 0;
       let lossQty = 0;
 
+      // 按商品分组：一个商品要么是**规格维度**（多条 skuId 行，P1-8 起的新盘点单），
+      // 要么是**商品维度**（一条 skuId=null 行：无规格商品与历史盘点单）。
+      const byProduct = new Map<string, (typeof st.items)[number][]>();
       for (const item of st.items) {
+        const list = byProduct.get(item.productId) ?? [];
+        list.push(item);
+        byProduct.set(item.productId, list);
+      }
+
+      for (const [productId, items] of byProduct) {
+        const skuItems = items.filter((i) => i.skuId);
+
+        // ============ 规格维度：逐规格精确调整 ============
+        if (skuItems.length > 0) {
+          // 实际库存变动量（盘亏超过现库存时与账面差异不等）
+          const appliedByItemId = new Map<string, number>();
+          for (const item of items) {
+            const diff = item.actualQty - item.bookQty;
+            await tx.stocktakeItem.update({
+              where: { id: item.id },
+              data: { diff },
+            });
+            if (diff === 0 || !item.skuId) continue;
+            diffCount += 1;
+
+            let applied = diff;
+            if (diff > 0) {
+              await tx.productSku.update({
+                where: { id: item.skuId },
+                data: { stock: { increment: diff } },
+              });
+            } else {
+              const need = -diff;
+              const r = await tx.productSku.updateMany({
+                where: { id: item.skuId, stock: { gte: need } },
+                data: { stock: { decrement: need } },
+              });
+              if (r.count === 0) {
+                // 现库存不足以扣至 0，按实际扣到 0
+                const sku = await tx.productSku.findUnique({
+                  where: { id: item.skuId },
+                  select: { stock: true },
+                });
+                const current = sku?.stock ?? 0;
+                await tx.productSku.update({
+                  where: { id: item.skuId },
+                  data: { stock: 0 },
+                });
+                await tx.stocktakeItem.update({
+                  where: { id: item.id },
+                  data: { diff: -current, actualQty: item.bookQty - current },
+                });
+                applied = -current;
+              }
+            }
+            appliedByItemId.set(item.id, applied);
+            if (applied > 0) gainQty += applied;
+            else lossQty += -applied;
+          }
+
+          // 商品总库存 = Σ 各规格库存
+          const skuSum = await tx.productSku.aggregate({
+            where: { productId },
+            _sum: { stock: true },
+          });
+          const newStock = skuSum._sum.stock ?? 0;
+          const before = await tx.product.findUnique({
+            where: { id: productId },
+            select: { stock: true },
+          });
+          const productDelta = newStock - (before?.stock ?? 0);
+          await tx.product.update({
+            where: { id: productId },
+            data: { stock: newStock },
+          });
+          // P2-8：批次同步必须**按规格逐个**做 —— 批次属于规格，不属于商品。
+          //   把所有规格的差异合并成一个商品级 delta 再落到某个批次上，
+          //   会让 A 规格的盘盈记到 B 规格的批次里。
+          for (const item of skuItems) {
+            const applied = appliedByItemId.get(item.id);
+            if (applied === undefined || applied === 0) continue;
+            await adjustBatchStockForDiff(tx, productId, applied, item.skuId);
+          }
+          // 规格差异合计与商品总差不一致时（历史数据规格不齐），把差额落到商品级批次
+          const skuDeltaSum = [...appliedByItemId.values()].reduce((s, v) => s + v, 0);
+          const residual = productDelta - skuDeltaSum;
+          if (residual !== 0) {
+            await adjustBatchStockForDiff(tx, productId, residual, null);
+          }
+
+          // 日志：每个规格一条（balanceAfter 记商品总库存，与 deductStockFEFO 口径一致）
+          const after = await tx.product.findUnique({
+            where: { id: productId },
+            select: { stock: true },
+          });
+          for (const item of skuItems) {
+            const applied = appliedByItemId.get(item.id);
+            if (applied === undefined || applied === 0) continue;
+            await tx.stockLog.create({
+              data: {
+                productId,
+                type: "ADJUST",
+                quantity: applied,
+                balanceAfter: after?.stock ?? 0,
+                skuId: item.skuId!,
+                remark: `盘点单 ${st.stocktakeNo}`,
+              },
+            });
+          }
+          continue;
+        }
+
+        // ============ 商品维度（无规格商品 / 历史盘点单）============
+        const item = items[0]!;
         const diff = item.actualQty - item.bookQty;
         // 更新明细 diff（库存可能已变化，diff 以快照 bookQty 为基准，写死口径）
         await tx.stocktakeItem.update({
@@ -754,24 +1188,24 @@ export async function confirmStocktake(args: StocktakeActionInput, _ctx: Ctx): P
         let applied = diff;
         if (diff > 0) {
           await tx.product.update({
-            where: { id: item.productId },
+            where: { id: productId },
             data: { stock: { increment: diff } },
           });
         } else {
           const need = -diff;
           const r = await tx.product.updateMany({
-            where: { id: item.productId, stock: { gte: need } },
+            where: { id: productId, stock: { gte: need } },
             data: { stock: { decrement: need } },
           });
           const product = await tx.product.findUnique({
-            where: { id: item.productId },
+            where: { id: productId },
             select: { stock: true },
           });
           if (r.count === 0) {
             // 现库存不足以扣至 0，按实际扣到 0
             const current = product?.stock ?? 0;
             await tx.product.update({
-              where: { id: item.productId },
+              where: { id: productId },
               data: { stock: 0 },
             });
             await tx.stocktakeItem.update({
@@ -786,18 +1220,31 @@ export async function confirmStocktake(args: StocktakeActionInput, _ctx: Ctx): P
         }
         if (diff > 0) gainQty += diff;
 
-        // P0-4：盘点单为商品维度，多规格商品的差异按规格顺序分摊，保持总库存 = 各规格之和
-        await adjustSkuStockForDiff(tx, item.productId, applied);
+        // 历史盘点的多规格商品只有商品维度一行：差异按规格顺序分摊，保持总库存 = 各规格之和
+        const skuSpread = await adjustSkuStockForDiff(tx, productId, applied);
+
+        // P2-8：批次同步用**同一份规格分摊明细** —— 批次属于规格，不属于商品。
+        //   规格库存分摊到哪，批次就得调整到哪，两边口径必须一致。
+        if (skuSpread.size > 0) {
+          for (const [skuId, spread] of skuSpread) {
+            await adjustBatchStockForDiff(tx, productId, spread, skuId);
+          }
+        } else {
+          // 无规格商品：差异落到商品级批次
+          await adjustBatchStockForDiff(tx, productId, applied, null);
+        }
 
         const after = await tx.product.findUnique({
-          where: { id: item.productId },
+          where: { id: productId },
           select: { stock: true },
         });
         await tx.stockLog.create({
           data: {
-            productId: item.productId,
+            productId,
             type: "ADJUST",
-            quantity: diff,
+            // 记实际库存变动量（applied），不是账面差异 diff ——
+            // 盘亏超过现库存时两者不等（diff=-5、实扣 -3），记 diff 会与余额对不上
+            quantity: applied,
             balanceAfter: after?.stock ?? 0,
             remark: `盘点单 ${st.stocktakeNo}`,
           },
@@ -881,7 +1328,12 @@ export async function getStocktakeDetail(args: { stocktakeId: string }, _ctx: Ct
   const st = await prisma.stocktake.findUnique({
     where: { id: args?.stocktakeId },
     include: {
-      items: { include: { product: { select: { name: true, barcode: true } } } },
+      items: {
+        include: {
+          product: { select: { name: true, barcode: true } },
+          sku: { select: { name: true, barcode: true } },
+        },
+      },
     },
   });
   if (!st) throw new Error("盘点单不存在");
@@ -900,6 +1352,8 @@ export async function getStocktakeDetail(args: { stocktakeId: string }, _ctx: Ct
       id: i.id,
       productId: i.productId,
       productName: i.product.name,
+      skuName: i.sku?.name ?? null,
+      skuBarcode: i.sku?.barcode ?? null,
       barcode: i.product.barcode,
       bookQty: i.bookQty,
       actualQty: i.actualQty,

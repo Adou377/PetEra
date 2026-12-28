@@ -3,6 +3,7 @@
 // 预约 / 寄养 / 收银台 / 顶栏查档均复用本文件的 queryMemberDirectory 与 toMemberDirectoryItem。
 import { prisma } from "@/lib/prisma";
 import { resolveMemberBenefit } from "@/lib/ledger";
+import { memberMatchRank } from "@/lib/member-lookup-rank";
 import type { Ctx } from "../src/ipc";
 import type { MemberLookupItem } from "@/lib/contract/member-lookup";
 import type { PosMember } from "@/lib/contract/pos";
@@ -87,7 +88,6 @@ export function toPosMember(
 export async function queryMemberDirectory(qRaw?: string): Promise<DirectoryRow[]> {
   const q = (qRaw ?? "").trim();
   if (!q) return [];
-  const lower = q.toLowerCase();
 
   const candidates = await prisma.member.findMany({
     where: {
@@ -109,14 +109,17 @@ export async function queryMemberDirectory(qRaw?: string): Promise<DirectoryRow[
   });
 
   return candidates
-    .map((m) => {
-      const name = m.name.toLowerCase();
-      let rank = 3;
-      if (name === lower) rank = 0;
-      else if (name.startsWith(lower)) rank = 1;
-      else if (m.pets.some((p) => p.name.toLowerCase().includes(lower))) rank = 2;
-      return { m, rank };
-    })
+    .map((m) => ({
+      m,
+      // P2-17：排序判定必须与检索（SQLite LIKE）用同一套大小写规则 ——
+      //   SQLite 只对 ASCII 不区分大小写，JS toLowerCase 对全部 Unicode 转小写。
+      //   两者不一致会让「精确命中」的记录排在「前缀命中」后面。
+      rank: memberMatchRank(
+        m.name,
+        m.pets.map((p) => p.name),
+        q
+      ),
+    }))
     .sort((a, b) => a.rank - b.rank || b.m.createdAt.getTime() - a.m.createdAt.getTime())
     .slice(0, RESULT_LIMIT)
     .map((r) => r.m);

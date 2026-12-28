@@ -1,7 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Check, Pencil, Plus, Power, RefreshCw, X } from "lucide-react";
+import {
+  AlertTriangle,
+  CalendarX2,
+  Check,
+  Pencil,
+  Plus,
+  Power,
+  RefreshCw,
+  RotateCcw,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,11 +28,14 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   createStaff,
   listStaff,
+  reinstateStaff,
   toggleStaffActive,
   updateStaff,
 } from "@/app/(app)/settings/actions";
 import type { StaffView } from "@/lib/contract/settings";
 import { SettingsCard, SettingsSection } from "@/components/settings/settings-form";
+import { StaffResignDialog } from "@/components/settings/sections/staff-resign-dialog";
+import { staffStatus, staffStatusLabel } from "@/lib/staff";
 import { cn } from "@/lib/utils";
 
 export function StaffSection() {
@@ -44,7 +57,10 @@ function StaffRoster() {
   const [reloadToken, setReloadToken] = useState(0);
   const [editing, setEditing] = useState<StaffView | "new" | null>(null);
   const [disableTarget, setDisableTarget] = useState<StaffView | null>(null);
+  const [resignTarget, setResignTarget] = useState<StaffView | null>(null);
+  const [reinstateTarget, setReinstateTarget] = useState<StaffView | null>(null);
   const [togglePending, setTogglePending] = useState(false);
+  const [reinstatePending, setReinstatePending] = useState(false);
 
   const reload = useCallback(() => {
     setListError(null);
@@ -82,11 +98,26 @@ function StaffRoster() {
     }
   };
 
+  const reinstate = async (target: StaffView) => {
+    setReinstatePending(true);
+    try {
+      const result = await reinstateStaff({ id: target.id });
+      if (!result.ok) throw new Error(result.error);
+      toast.success(`已恢复「${target.name}」在职`);
+      setReinstateTarget(null);
+      reload();
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "撤销离职失败");
+    } finally {
+      setReinstatePending(false);
+    }
+  };
+
   return (
     <>
       <SettingsCard
         title="员工名册"
-        description="员工不创建登录账号，只停用不删除"
+        description="员工不创建登录账号，只停用或离职、不删除"
       >
         <div className="mb-4 flex items-center justify-between gap-3">
           <span className="text-caption text-muted-foreground">
@@ -117,12 +148,12 @@ function StaffRoster() {
             <table className="w-full text-body">
               <thead className="text-caption text-muted-foreground">
                 <tr className="border-b border-border/60">
-                  <th className="whitespace-nowrap px-4 py-3 text-left font-medium">姓名</th>
-                  <th className="whitespace-nowrap px-4 py-3 text-left font-medium">岗位</th>
-                  <th className="whitespace-nowrap px-4 py-3 text-left font-medium">电话</th>
-                  <th className="whitespace-nowrap px-4 py-3 text-left font-medium">入职日期</th>
-                  <th className="whitespace-nowrap px-4 py-3 text-right font-medium">底薪</th>
-                  <th className="whitespace-nowrap px-4 py-3 text-left font-medium">状态</th>
+                  <th className="whitespace-nowrap px-4 py-3 text-center font-medium">姓名</th>
+                  <th className="whitespace-nowrap px-4 py-3 text-center font-medium">岗位</th>
+                  <th className="whitespace-nowrap px-4 py-3 text-center font-medium">电话</th>
+                  <th className="whitespace-nowrap px-4 py-3 text-center font-medium">入职日期</th>
+                  <th className="whitespace-nowrap px-4 py-3 text-center font-medium">底薪</th>
+                  <th className="whitespace-nowrap px-4 py-3 text-center font-medium">状态</th>
                   <th className="whitespace-nowrap px-4 py-3 text-right font-medium">操作</th>
                 </tr>
               </thead>
@@ -140,40 +171,49 @@ function StaffRoster() {
                     </td>
                   </tr>
                 ) : (
-                  staff.map((member) => (
+                  staff.map((member) => {
+                    const status = staffStatus(member);
+                    return (
                     <tr key={member.id} className="border-b border-border/40 last:border-0">
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 text-center">
                         <div className="whitespace-nowrap font-medium">{member.name}</div>
                         {member.note ? (
-                          <div className="text-caption text-muted-foreground">{member.note}</div>
+                          <div className="whitespace-nowrap text-caption text-muted-foreground">
+                            {member.note}
+                          </div>
                         ) : null}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+                      <td className="whitespace-nowrap px-4 py-3 text-center text-muted-foreground">
                         {member.position || "—"}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-caption text-muted-foreground">
+                      <td className="whitespace-nowrap px-4 py-3 text-center text-caption text-muted-foreground">
                         {member.phone || "—"}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-caption text-muted-foreground">
+                      <td className="whitespace-nowrap px-4 py-3 text-center text-caption text-muted-foreground">
                         {formatDate(member.hireDate)}
                       </td>
-                      <td className="whitespace-nowrap tabular px-4 py-3 text-right">
+                      <td className="whitespace-nowrap tabular px-4 py-3 text-center">
                         ¥{member.baseSalary.toFixed(2)}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3">
+                      <td className="whitespace-nowrap px-4 py-3 text-center">
                         <span
                           className={cn(
                             "inline-flex items-center gap-1.5 text-caption",
-                            member.active ? "text-success" : "text-muted-foreground"
+                            status === "ACTIVE" ? "text-success" : "text-muted-foreground"
                           )}
                         >
                           <span
                             className={cn(
                               "h-1.5 w-1.5 rounded-full",
-                              member.active ? "bg-success" : "bg-muted-foreground"
+                              status === "ACTIVE" ? "bg-success" : "bg-muted-foreground"
                             )}
                           />
-                          {member.active ? "在职" : "已停用"}
+                          {staffStatusLabel(status)}
+                          {status === "RESIGNED" && member.leaveDate ? (
+                            <span className="tabular text-muted-foreground">
+                              · {member.leaveDate}
+                            </span>
+                          ) : null}
                         </span>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
@@ -182,21 +222,44 @@ function StaffRoster() {
                             <Pencil className="h-3.5 w-3.5" />
                             编辑
                           </Button>
-                          <Button
-                            variant="text"
-                            size="md"
-                            onClick={() => {
-                              if (member.active) setDisableTarget(member);
-                              else void setActive(member, true);
-                            }}
-                          >
-                            <Power className="h-3.5 w-3.5" />
-                            {member.active ? "停用" : "启用"}
-                          </Button>
+                          {status === "RESIGNED" ? (
+                            <Button
+                              variant="text"
+                              size="md"
+                              onClick={() => setReinstateTarget(member)}
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              恢复在职
+                            </Button>
+                          ) : (
+                            <>
+                              <Button
+                                variant="text"
+                                size="md"
+                                onClick={() => {
+                                  if (member.active) setDisableTarget(member);
+                                  else void setActive(member, true);
+                                }}
+                              >
+                                <Power className="h-3.5 w-3.5" />
+                                {member.active ? "停用" : "启用"}
+                              </Button>
+                              <Button
+                                variant="text"
+                                danger
+                                size="md"
+                                onClick={() => setResignTarget(member)}
+                              >
+                                <CalendarX2 className="h-3.5 w-3.5" />
+                                办理离职
+                              </Button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -231,6 +294,35 @@ function StaffRoster() {
         pending={togglePending}
         onConfirm={() => {
           if (disableTarget) void setActive(disableTarget, false);
+        }}
+      />
+
+      {resignTarget ? (
+        <StaffResignDialog
+          key={resignTarget.id}
+          staff={resignTarget}
+          open
+          onOpenChange={(open) => {
+            if (!open) setResignTarget(null);
+          }}
+          onDone={() => {
+            setResignTarget(null);
+            reload();
+          }}
+        />
+      ) : null}
+
+      <ConfirmDialog
+        open={reinstateTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setReinstateTarget(null);
+        }}
+        title={reinstateTarget ? `恢复「${reinstateTarget.name}」在职？` : "恢复在职？"}
+        description="恢复后该员工重新出现在开单 / 预约 / 寄养的员工选择中，离职日期与原因将被清空。"
+        confirmLabel="恢复在职"
+        pending={reinstatePending}
+        onConfirm={() => {
+          if (reinstateTarget) void reinstate(reinstateTarget);
         }}
       />
     </>

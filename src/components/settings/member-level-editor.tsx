@@ -2,8 +2,10 @@
 
 import {
   Fragment,
+  forwardRef,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useState,
   type ReactNode,
@@ -12,7 +14,6 @@ import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
-import { useUnsavedGuard } from "@/components/settings/unsaved-guard";
 import { LevelBadge } from "@/components/members/level-badge";
 import { resolveLevelVisuals } from "@/lib/member-level-visual";
 import type { MemberLevelConfig } from "@/lib/member-level";
@@ -296,17 +297,14 @@ export function draftsToLevelConfigs(
  * - 取消只回滚当前行；新增行取消直接移除
  * - 数量多时表格内滚动；窄窗口降级为紧凑行，不做横向滚动
  */
-export function MemberLevelsEditor({
-  levels,
-  baseKey,
-  onChange,
-  onCommit,
-  onRequestDelete,
-  onEditingChange,
-  pending = false,
-  rowError = null,
-  footer,
-}: {
+export type MemberLevelsEditorHandle = {
+  /** 供页面层统一未保存守卫调用：完成当前行编辑并保存 */
+  finishEdit: () => Promise<boolean>;
+};
+
+type MemberLevelsEditorProps = {
+  title?: string;
+  description?: string;
   levels: LevelDraft[];
   /** 基础等级的 key：排序后仍以它为准标记「基础」，而不是表格行号 */
   baseKey: string;
@@ -318,7 +316,27 @@ export function MemberLevelsEditor({
   pending?: boolean;
   rowError?: LevelValidationError | null;
   footer?: ReactNode;
-}) {
+};
+
+export const MemberLevelsEditor = forwardRef<
+  MemberLevelsEditorHandle,
+  MemberLevelsEditorProps
+>(function MemberLevelsEditor(
+  {
+    title,
+    description,
+    levels,
+    baseKey,
+    onChange,
+    onCommit,
+    onRequestDelete,
+    onEditingChange,
+    pending = false,
+    rowError = null,
+    footer,
+  },
+  ref
+) {
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editingBackup, setEditingBackup] = useState<LevelDraft | null>(null);
   const [editingIsNew, setEditingIsNew] = useState(false);
@@ -377,7 +395,9 @@ export function MemberLevelsEditor({
     return true;
   }, [editingKey, levels, onCommit]);
 
-  useUnsavedGuard({ isDirty: activeEditingKey !== null, onSave: finishEdit });
+  // 未保存守卫由页面层统一注册（同一页可能与会员规则卡同时有改动），
+  // 这里只把「完成当前行编辑」的能力暴露给页面层串行调用。
+  useImperativeHandle(ref, () => ({ finishEdit }), [finishEdit]);
 
   const cancelEdit = () => {
     if (editingIsNew) {
@@ -464,7 +484,14 @@ export function MemberLevelsEditor({
   return (
     <div className="rounded-xl bg-card p-6 ring-1 ring-foreground/10">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <Hint inline label="等级规则说明">门槛需唯一，保存后按门槛从低到高重排</Hint>
+        {title ? (
+          <h2 className="relative text-body font-medium pr-5">
+            {title}
+            {description ? <Hint>{description}</Hint> : null}
+          </h2>
+        ) : (
+          <Hint inline label="等级规则说明">门槛需唯一，保存后按门槛从低到高重排</Hint>
+        )}
         <Button
           type="button"
           variant="outline"
@@ -480,7 +507,7 @@ export function MemberLevelsEditor({
 
       {/* 常规窗口：一行一个等级，列对齐便于横向比较 */}
       <div className="mt-4 hidden xl:block">
-        <div className="max-h-[26rem] overflow-y-auto rounded-lg border border-border/60">
+        <div className="max-h-[26rem] overflow-x-hidden overflow-y-auto rounded-lg border border-border/60">
           <table className="w-full table-fixed text-body">
             {/* 等级标识列弹性占满剩余宽度；门槛列按 5 位数留足宽度；折扣列保证编辑输入框完整显示；操作列仅容纳图标按钮 */}
             <colgroup>
@@ -494,12 +521,12 @@ export function MemberLevelsEditor({
             </colgroup>
             <thead className="sticky top-0 z-10 bg-card text-caption text-muted-foreground">
               <tr className="border-b border-border/60">
-                <th className="px-3 py-2.5 text-left font-medium">等级标识</th>
-                <th className="whitespace-nowrap px-2 py-2.5 text-right font-medium">充值门槛</th>
-                <th className="whitespace-nowrap px-2 py-2.5 text-right font-medium">保级门槛</th>
-                <th className="whitespace-nowrap px-1.5 py-2.5 text-right font-medium">服务折扣</th>
-                <th className="whitespace-nowrap px-1.5 py-2.5 text-right font-medium">商品折扣</th>
-                <th className="whitespace-nowrap px-1.5 py-2.5 text-right font-medium">寄养折扣</th>
+                <th className="px-3 py-2.5 text-center font-medium">等级标识</th>
+                <th className="whitespace-nowrap px-2 py-2.5 text-center font-medium">充值门槛</th>
+                <th className="whitespace-nowrap px-2 py-2.5 text-center font-medium">保级门槛</th>
+                <th className="whitespace-nowrap px-1.5 py-2.5 text-center font-medium">服务折扣</th>
+                <th className="whitespace-nowrap px-1.5 py-2.5 text-center font-medium">商品折扣</th>
+                <th className="whitespace-nowrap px-1.5 py-2.5 text-center font-medium">寄养折扣</th>
                 <th className="px-3 py-2.5 text-right font-medium">操作</th>
               </tr>
             </thead>
@@ -514,8 +541,8 @@ export function MemberLevelsEditor({
                         id={`level-row-${level.key}`}
                         className="border-b border-border/40 last:border-0"
                       >
-                        <td className="px-2 py-1.5">
-                          <div className="flex flex-col items-start gap-1.5">
+                        <td className="px-2 py-1.5 text-center">
+                          <div className="flex flex-col items-center gap-1.5">
                             <Input
                               value={level.label}
                               maxLength={20}
@@ -523,7 +550,7 @@ export function MemberLevelsEditor({
                               aria-label="等级名称"
                               aria-invalid={error?.field === "label"}
                               data-level-field="label"
-                              className="min-w-0"
+                              className="min-w-0 text-center"
                               onChange={(event) =>
                                 updateLevel(index, { label: event.target.value })
                               }
@@ -542,7 +569,7 @@ export function MemberLevelsEditor({
                             aria-label="充值门槛（元）"
                             aria-invalid={error?.field === "recharge"}
                             data-level-field="recharge"
-                            className="tabular min-w-0 px-2 text-right"
+                            className="tabular min-w-0 px-2 text-center"
                             onChange={(event) =>
                               updateLevel(index, { rechargeYuan: event.target.value })
                             }
@@ -559,7 +586,7 @@ export function MemberLevelsEditor({
                             aria-label="保级门槛（元）"
                             aria-invalid={error?.field === "renew"}
                             data-level-field="renew"
-                            className="tabular min-w-0 px-2 text-right"
+                            className="tabular min-w-0 px-2 text-center"
                             onChange={(event) =>
                               updateLevel(index, { renewYuan: event.target.value })
                             }
@@ -577,7 +604,7 @@ export function MemberLevelsEditor({
                             aria-label="服务折扣率"
                             aria-invalid={error?.field === "service"}
                             data-level-field="service"
-                            className="tabular px-2 text-right"
+                            className="tabular px-2 text-center"
                             onChange={(event) =>
                               updateLevel(index, { serviceDiscount: event.target.value })
                             }
@@ -595,7 +622,7 @@ export function MemberLevelsEditor({
                             aria-label="商品折扣率"
                             aria-invalid={error?.field === "product"}
                             data-level-field="product"
-                            className="tabular px-2 text-right"
+                            className="tabular px-2 text-center"
                             onChange={(event) =>
                               updateLevel(index, { productDiscount: event.target.value })
                             }
@@ -613,13 +640,13 @@ export function MemberLevelsEditor({
                             aria-label="寄养折扣率"
                             aria-invalid={error?.field === "boarding"}
                             data-level-field="boarding"
-                            className="tabular px-2 text-right"
+                            className="tabular px-2 text-center"
                             onChange={(event) =>
                               updateLevel(index, { boardingDiscount: event.target.value })
                             }
                           />
                         </td>
-                        <td className="px-1.5 py-1.5">
+                        <td className="px-1.5 py-1.5 text-right">
                           <div className="flex items-center justify-end gap-1">
                             <Button
                               type="button"
@@ -650,7 +677,7 @@ export function MemberLevelsEditor({
                         <tr>
                           <td
                             colSpan={7}
-                            className="px-3 pb-2 pt-0 text-caption text-destructive"
+                            className="px-3 pb-2 pt-0 text-center text-caption text-destructive"
                           >
                             {error.message}
                           </td>
@@ -665,27 +692,27 @@ export function MemberLevelsEditor({
                     id={`level-row-${level.key}`}
                     className="border-b border-border/40 last:border-0"
                   >
-                    <td className="px-3 py-2.5">
-                      <div className="flex min-w-0 items-center">
+                    <td className="px-3 py-2.5 text-center">
+                      <div className="flex min-w-0 items-center justify-center">
                         {renderPreview(level)}
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-2 py-2.5 text-right tabular">
+                    <td className="whitespace-nowrap px-2 py-2.5 text-center tabular">
                       {formatYuanText(level.rechargeYuan)}
                     </td>
-                    <td className="whitespace-nowrap px-2 py-2.5 text-right tabular">
+                    <td className="whitespace-nowrap px-2 py-2.5 text-center tabular">
                       {formatYuanText(level.renewYuan)}
                     </td>
-                    <td className="whitespace-nowrap px-1.5 py-2.5 text-right tabular">
+                    <td className="whitespace-nowrap px-1.5 py-2.5 text-center tabular">
                       {formatDiscount(level.serviceDiscount)}
                     </td>
-                    <td className="whitespace-nowrap px-1.5 py-2.5 text-right tabular">
+                    <td className="whitespace-nowrap px-1.5 py-2.5 text-center tabular">
                       {formatDiscount(level.productDiscount)}
                     </td>
-                    <td className="whitespace-nowrap px-1.5 py-2.5 text-right tabular">
+                    <td className="whitespace-nowrap px-1.5 py-2.5 text-center tabular">
                       {formatDiscount(level.boardingDiscount)}
                     </td>
-                    <td className="px-1.5 py-2.5">
+                    <td className="px-1.5 py-2.5 text-right">
                       <div className="flex items-center justify-end gap-1">
                         <Button
                           type="button"
@@ -948,4 +975,4 @@ export function MemberLevelsEditor({
       ) : null}
     </div>
   );
-}
+});

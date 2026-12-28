@@ -6,6 +6,7 @@ import { Layers, Search } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
 import { SelectField } from "@/components/ui/select-field";
+import { Pagination, usePageSize } from "@/components/ui/pagination";
 import { cn } from "@/lib/utils";
 import { listProducts, listBatches } from "@/app/(app)/inventory/actions";
 import type { ProductView, BatchView, ExpiryStatus } from "@/app/(app)/inventory/actions";
@@ -26,7 +27,14 @@ export function BatchPanel({
 }) {
   const [products, setProducts] = useState<ProductView[]>([]);
   const [productId, setProductId] = useState<string>("");
-  const [batchResult, setBatchResult] = useState<{ productId: string; rows: BatchView[] } | null>(null);
+  const [batchResult, setBatchResult] = useState<{
+    productId: string;
+    rows: BatchView[];
+    total: number;
+  } | null>(null);
+  // P2-12：批次分页
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize();
 
   useEffect(() => {
     if (!open) return;
@@ -45,13 +53,15 @@ export function BatchPanel({
   useEffect(() => {
     if (!productId) return;
     let cancelled = false;
-    void listBatches(productId).then((rows) => {
-      if (!cancelled) setBatchResult({ productId, rows });
-    });
+    void listBatches(productId, { skip: (page - 1) * pageSize, take: pageSize }).then(
+      (r) => {
+        if (!cancelled) setBatchResult({ productId, rows: r.batches, total: r.total });
+      }
+    );
     return () => {
       cancelled = true;
     };
-  }, [productId]);
+  }, [productId, page, pageSize]);
 
   // 当前商品的结果未就绪时视为加载中；切换商品时不会残留上一商品的批次
   const loadingBatches = productId !== "" && batchResult?.productId !== productId;
@@ -71,7 +81,10 @@ export function BatchPanel({
             <Search className="pointer-events-none absolute left-2.5 top-1/2 z-10 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <SelectField
               value={productId}
-              onValueChange={setProductId}
+              onValueChange={(v) => {
+                setProductId(v);
+                setPage(1); // 换商品回到第一页，否则可能停在越界页码
+              }}
               className="pl-8"
               options={products.map((p) => ({
                 value: p.id,
@@ -92,6 +105,7 @@ export function BatchPanel({
                 <thead>
                   <tr className="border-b border-border/60 bg-muted/40">
                     <th className="px-4 py-2 text-label font-medium text-muted-foreground">批次号</th>
+                    <th className="px-4 py-2 text-label font-medium text-muted-foreground">规格</th>
                     <th className="px-4 py-2 text-right text-label font-medium text-muted-foreground">余量</th>
                     <th className="px-4 py-2 text-label font-medium text-muted-foreground">生产日期</th>
                     <th className="px-4 py-2 text-label font-medium text-muted-foreground">效期</th>
@@ -104,6 +118,9 @@ export function BatchPanel({
                     return (
                       <tr key={b.id} className="border-b border-border/40 last:border-0 hover:bg-secondary/40">
                         <td className="px-4 py-2.5 font-medium">{b.batchNo}</td>
+                        <td className="px-4 py-2.5 text-caption text-muted-foreground">
+                          {b.skuName ?? "—"}
+                        </td>
                         <td className="tabular px-4 py-2.5 text-right font-semibold">{b.quantity}</td>
                         <td className="tabular px-4 py-2.5 text-caption text-muted-foreground">
                           {b.productionDate ? new Date(b.productionDate).toLocaleDateString("zh-CN") : "—"}
@@ -121,6 +138,18 @@ export function BatchPanel({
               </table>
             </div>
           )}
+          {/* P2-12：批次分页 */}
+          <Pagination
+            page={page}
+            pageSize={pageSize}
+            total={batchResult?.productId === productId ? batchResult.total : 0}
+            unit="个"
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
         </div>
       </SheetContent>
     </Sheet>

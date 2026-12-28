@@ -192,8 +192,15 @@ model Staff {
   baseSalary Decimal   @default(0)
   active     Boolean   @default(true)
   note       String?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  // 离职日期（办理离职时写入；null = 未离职）。与 active=false 的区别：
+  // 停用是可逆的临时禁用，离职是终态并带离职日期与原因。
+  leaveDate DateTime?
+  // 离职原因（主动离职 / 合同到期 / 试用期未通过 / 解雇 / 其他）
+  leaveReason String?
+  // 离职备注 / 交接说明
+  leaveNote   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   orders       Order[]
   orderItems   OrderItem[]
@@ -548,7 +555,7 @@ model Product {
   reminders   Reminder[]
   // P1-B：批次
   batches     ProductBatch[]
-  // P1-B：盘点明细
+  // P0-4：盘点明细（多规格商品按规格建行）
   stocktakeItems StocktakeItem[]
   // P0-4：多规格 SKU（无 SKU 的商品沿用 Product.stock/costPrice/retailPrice）
   skus        ProductSku[]
@@ -572,6 +579,10 @@ model ProductSku {
   product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
   orderItems OrderItem[]
   stockLogs  StockLog[]
+  // P1-8：规格维度盘点明细
+  stocktakeItems StocktakeItem[]
+  // P2-8：规格维度批次
+  batches   ProductBatch[]
 
   @@index([productId])
 }
@@ -766,11 +777,16 @@ model Package {
 }
 
 model PackageRedemption {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   packageId   String
   orderItemId String?
-  quantity    Int      @default(1)
-  createdAt   DateTime @default(now())
+  // P2-4：核销的项目类型（自足字段）。
+  //   原本只能从 orderItem.redeemKind 反查 —— 明细被删（重新结算会 deleteMany 明细）
+  //   核销记录就成了孤儿，已用次数漏算、剩余次数虚高，甚至能超额核销。
+  //   这里冗余存一份，核销记录不再依赖 orderItem 存活。
+  redeemKind  ItemKind?
+  quantity    Int       @default(1)
+  createdAt   DateTime  @default(now())
 
   package   Package    @relation(fields: [packageId], references: [id], onDelete: Cascade)
   orderItem OrderItem? @relation(fields: [orderItemId], references: [id])
@@ -859,6 +875,10 @@ model Appointment {
 model ProductBatch {
   id             String    @id @default(cuid())
   productId      String
+  // P2-8：规格维度（可空；无规格商品为 null）。
+  // 批次必须能定位到规格 —— 否则同一商品不同规格的批次混在一起，
+  // 按规格出库/回库时分不清批次归属，效期预警与退款回库都会串味。
+  skuId          String?
   batchNo        String
   quantity       Int // 当前剩余
   productionDate DateTime?
@@ -866,9 +886,11 @@ model ProductBatch {
   createdAt      DateTime  @default(now())
 
   product   Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku       ProductSku? @relation(fields: [skuId], references: [id])
   stockLogs StockLog[]
 
   @@index([productId, expiryDate])
+  @@index([productId, skuId, expiryDate])
 }
 
 // 盘点单（P1-B）：账面快照 → 实盘 → diff 调整，不做全量覆盖
@@ -877,6 +899,8 @@ model Stocktake {
   stocktakeNo String          @unique // generateNo("PD")
   status      StocktakeStatus @default(DRAFT)
   remark      String?
+  // 预留字段：**当前刻意不记经办人**（单机单老板形态，盘点由唯一操作者完成）。
+  // 不与登录账号关联 —— 员工名册（Staff，不参与登录）与登录账号（User）是两个独立域。
   staffId     String?
   createdAt   DateTime        @default(now())
   confirmedAt DateTime?
@@ -889,6 +913,9 @@ model StocktakeItem {
   id          String    @id @default(cuid())
   stocktakeId String
   productId   String
+  // 规格维度盘点：多规格商品按**规格**建行（扫规格条码即可精确到规格）；
+  // 无规格商品与历史盘点单为 null（商品维度）。
+  skuId       String?
   bookQty     Int // 创建盘点单时快照的账面数
   actualQty   Int // 实盘数，默认 = bookQty
   // 差异 = actualQty - bookQty，确认时按 diff 调整库存（diff=0 不产生日志）
@@ -896,8 +923,13 @@ model StocktakeItem {
 
   stocktake Stocktake @relation(fields: [stocktakeId], references: [id], onDelete: Cascade)
   product   Product   @relation(fields: [productId], references: [id])
+  sku       ProductSku? @relation(fields: [skuId], references: [id], onDelete: Cascade)
 
-  @@unique([stocktakeId, productId])
+  // 注意：SQLite 的唯一索引不约束 NULL，skuId=null 的行（无规格商品 / 历史单）
+  //       不会被此索引挡住 —— 「一个商品要么一条无规格行、要么 N 条规格行」
+  //       由盘点单创建逻辑保证。
+  @@unique([stocktakeId, productId, skuId])
+  @@index([stocktakeId])
 }
 
 model StockLog {
@@ -1019,7 +1051,7 @@ model StoreSettings {
   boardingSmallDailyRate  Decimal  @default(0)
   boardingMediumDailyRate Decimal  @default(0)
   boardingLargeDailyRate  Decimal  @default(0)
-  // 智能提醒总开关（关闭后引擎不生成新提醒，已有提醒保留）
+  // 历史字段：智能提醒已改为常开，不再读取；保留列以避免存量库迁移
   reminderEnabled        Boolean  @default(true)
 
   // ===== 会员体系（储值即会员）=====

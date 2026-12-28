@@ -4,6 +4,8 @@ export type SessionUser = {
   id: string;
   name: string;
   username: string;
+  /** 头像引用：压缩后的 data URL；null 表示默认头像（未来可扩展为云端 URL） */
+  image: string | null;
 };
 
 export type SignInResult =

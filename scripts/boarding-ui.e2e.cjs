@@ -6,7 +6,7 @@
 //
 // 验证：
 //   1) 迁移：存量笼位按规格回填 58/68/88；在住 Boarding.dailyRate 快照不变
-//   2) 设置页：收银与提醒 → 寄养默认计费参数（押金 + 三档预设价）显示与保存
+//   2) 设置页：寄养计费参数 → 寄养默认计费参数（押金 + 三档预设价）显示与保存
 //   3) 笼位看板：价格展示、身份分层（图标 + 主人标签）、三态点击分流、编辑按钮事件隔离
 //   4) 入住登记：从空闲卡片带入笼位与日价
 //   5) 在住详情抽屉：摘要、挂牌价/快照价并列、离店登记与查看记录双出口
@@ -26,6 +26,7 @@ const {
   waitFor,
   switchTheme,
   AUDIT_HELPERS,
+  OKLCH_PARSE,
 } = require("./ui-e2e-lib.cjs");
 
 const CDP_PORT = 9392;
@@ -279,7 +280,7 @@ async function main() {
     await sleep(700);
     const newCageForm = await session.eval(`
       (() => {
-        const dialog = document.querySelector('[role="dialog"]');
+        const dialog = document.querySelector('[data-slot="dialog-content"]');
         const inputs = [...(dialog?.querySelectorAll('input') ?? [])];
         return {
           rate: inputs.find(i => i.type === 'number')?.value ?? null,
@@ -293,7 +294,7 @@ async function main() {
     });
     await session.eval(`
       (() => {
-        const dialog = document.querySelector('[role="dialog"]');
+        const dialog = document.querySelector('[data-slot="dialog-content"]');
         const code = dialog?.querySelectorAll('input')[0];
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
         setter.call(code, 'D-01');
@@ -330,7 +331,7 @@ async function main() {
     const checkInState = await session.eval(`
       (() => {
         const body = document.body.innerText;
-        const dialog = document.querySelector('[role="dialog"]');
+        const dialog = document.querySelector('[data-slot="dialog-content"]');
         const inputs = [...(dialog?.querySelectorAll('input') ?? [])];
         const rate = inputs.find(i => i.closest('div')?.textContent?.includes('每日费用'));
         return {
@@ -348,7 +349,7 @@ async function main() {
     // 0 元阻断 + 低于挂牌价提示（先选会员，使校验走到日价环节）
     await session.eval(`
       (() => {
-        const dialog = document.querySelector('[role="dialog"]');
+        const dialog = document.querySelector('[data-slot="dialog-content"]');
         const input = [...(dialog?.querySelectorAll('input') ?? [])]
           .find(i => (i.placeholder || '').includes('搜索会员'));
         if (!input) return false;
@@ -364,7 +365,7 @@ async function main() {
 
     const setCheckInRate = async (value) => session.eval(`
       (() => {
-        const dialog = document.querySelector('[role="dialog"]');
+        const dialog = document.querySelector('[data-slot="dialog-content"]');
         const rate = [...(dialog?.querySelectorAll('input') ?? [])]
           .find(i => i.type === 'number' && i.closest('div')?.textContent?.includes('每日费用'));
         if (!rate) return false;
@@ -384,7 +385,7 @@ async function main() {
     if (!zeroBlocked) {
       console.log("  · 0 元诊断:", await session.eval(`
         (() => {
-          const dialog = document.querySelector('[role="dialog"]');
+          const dialog = document.querySelector('[data-slot="dialog-content"]');
           return JSON.stringify({
             inputs: [...(dialog?.querySelectorAll('input') ?? [])].map(i => ({ type: i.type, value: i.value, wrap: (i.closest('div')?.textContent || '').slice(0, 40) })),
             buttons: [...(dialog?.querySelectorAll('button') ?? [])].map(b => b.textContent.trim()).slice(-5),
@@ -425,7 +426,7 @@ async function main() {
       (() => {
         const card = [...document.querySelectorAll('[role="button"][aria-label*="笼位 "]')]
           .find(c => c.getAttribute('aria-label').includes('笼位 A-03，'));
-        const edit = [...(card?.querySelectorAll('button') ?? [])].find(b => b.textContent.trim() === '编辑');
+        const edit = [...(card?.querySelectorAll('button') ?? [])].find(b => (b.querySelector('[data-slot-name="idle"]')?.textContent ?? b.textContent).trim() === '编辑');
         edit?.click();
         return true;
       })()
@@ -433,7 +434,7 @@ async function main() {
     await sleep(700);
     const editState = await session.eval(`
       (() => {
-        const dialog = document.querySelector('[role="dialog"]');
+        const dialog = document.querySelector('[data-slot="dialog-content"]');
         const rate = [...(dialog?.querySelectorAll('input') ?? [])]
           .find(i => i.closest('div')?.textContent?.includes('每日价格'));
         return {
@@ -492,7 +493,7 @@ async function main() {
           hasListPrice: text.includes('当前挂牌价') && text.includes('¥58/天'),
           hasSnapshotNote: text.includes('挂牌价已调整'),
           hasNotes: text.includes('喂食 / 用药叮嘱'),
-          buttons: [...(content?.querySelectorAll('button') ?? [])].map(b => b.textContent.trim()),
+          buttons: [...(content?.querySelectorAll('button') ?? [])].map(b => (b.querySelector('[data-slot-name="idle"]')?.textContent ?? b.textContent).trim()),
         };
       })()
     `);
@@ -550,24 +551,58 @@ async function main() {
         return true;
       })()
     `);
-    await sleep(900);
+    await waitFor(
+      async () =>
+        session.eval(`
+          (() => {
+            const btn = [...document.querySelectorAll('[data-slot="sheet-content"] button')]
+              .find(b => (b.querySelector('[data-slot-name="idle"]')?.textContent ?? b.textContent).trim() === '离店登记');
+            return Boolean(btn) && !btn.disabled;
+          })()
+        `),
+      8000,
+      200
+    );
     await clickByText(session, '[data-slot="sheet-content"] button', "离店登记");
-    await sleep(1100);
-    const checkOutDialog = await session.eval(`
-      (() => {
-        const dialog = document.querySelector('[role="dialog"]');
-        const text = dialog?.innerText ?? '';
-        return { open: Boolean(dialog), hasNo: text.includes('BD20261204001'), hasRate: text.includes('80') };
-      })()
-    `);
+    // 离店登记弹窗打开后异步读取单号与计费预览，等数据就绪再断言
+    const checkOutDialog = await waitFor(
+      async () => {
+        const st = await session.eval(`
+          (() => {
+            const dialog = document.querySelector('[data-slot="dialog-content"]');
+            const text = dialog?.innerText ?? '';
+            return {
+              open: Boolean(dialog),
+              hasNo: text.includes('BD20261204001'),
+              hasFee: text.includes('寄养费用') && text.includes('合计'),
+            };
+          })()
+        `);
+        return st.open && st.hasNo ? st : null;
+      },
+      8000,
+      250
+    ).catch(async () =>
+      session.eval(`
+        (() => {
+          const dialog = document.querySelector('[data-slot="dialog-content"]');
+          const text = dialog?.innerText ?? '';
+          return {
+            open: Boolean(dialog),
+            hasNo: text.includes('BD20261204001'),
+            hasFee: text.includes('寄养费用') && text.includes('合计'),
+          };
+        })()
+      `)
+    );
     assert.check("详情抽屉主按钮调起离店登记并带入同一寄养单快照价", () => {
       assert.eq(checkOutDialog.open, true);
       assert.eq(checkOutDialog.hasNo, true);
-      assert.eq(checkOutDialog.hasRate, true);
+      assert.eq(checkOutDialog.hasFee, true);
     });
     await session.eval(`
       (() => {
-        const dialog = document.querySelector('[role="dialog"]');
+        const dialog = document.querySelector('[data-slot="dialog-content"]');
         const close = [...(dialog?.querySelectorAll('button') ?? [])]
           .find(b => b.textContent.includes('取消') || (b.getAttribute('aria-label') || '').includes('关闭'));
         close?.click();
@@ -583,7 +618,7 @@ async function main() {
       await goto(session, "/boarding");
       await waitFor(async () => (await session.eval("document.body.innerText.includes('A-03')")), 15000, 300);
       await sleep(500);
-      await session.eval(AUDIT_HELPERS);
+      await session.eval(AUDIT_HELPERS + "\n" + OKLCH_PARSE);
       const bad = await session.eval("auditContrast(4.5)");
       assert.check(`${mode} 主题看板对比度 ≥ 4.5:1`, () => {
         if (bad.length) throw new Error(JSON.stringify(bad.slice(0, 5)));

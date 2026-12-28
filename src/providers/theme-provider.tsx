@@ -9,19 +9,17 @@
 //   也避免 SSR 初始化读到 localStorage 造成的 hydration 不一致。
 //
 // 落盘规则（theme-entry-ux.md §3.10）：
-// - 离散操作（点顶栏 / 点分段 / 点预设 / 恢复默认 / 色相输入提交）立即写；
-// - 连续操作（拖色相环 / 拖滑块 / 连按方向键）250ms 防抖；
+// - 离散操作（点顶栏 / 点分段 / 点预设 / 恢复默认 / 色值输入提交）立即写；
+// - 连续操作（拖取色器）250ms 防抖；
 // - unmount / pagehide / visibilitychange→hidden / beforeunload 强制 flush。
 import { useEffect, useSyncExternalStore } from "react";
 import {
-  DEFAULT_CHROMA,
-  DEFAULT_HUE,
+  DEFAULT_HEX,
   DEFAULT_THEME_TOKENS,
   THEME_CSS_VAR_KEYS,
-  clampChroma,
-  clampHue,
   deriveTokens,
   isDefaultColor,
+  normalizeHex,
   type ResolvedMode,
   type ThemeMode,
   type ThemeTokens,
@@ -39,8 +37,7 @@ import {
 export type ThemeStatus = "idle" | "updating" | "saved";
 
 type ThemeState = {
-  hue: number;
-  chroma: number;
+  hex: string;
   mode: ThemeMode;
   /** 系统偏好；matchMedia 不可用时为 null（按浅色兜底） */
   systemPref: ResolvedMode | null;
@@ -50,8 +47,7 @@ type ThemeState = {
 };
 
 const DEFAULT_STATE: ThemeState = {
-  hue: DEFAULT_HUE,
-  chroma: DEFAULT_CHROMA,
+  hex: DEFAULT_HEX,
   mode: "system",
   systemPref: null,
   tokens: DEFAULT_THEME_TOKENS,
@@ -102,7 +98,7 @@ function applyToDom(next: ThemeState) {
   }
 }
 
-/** 只给「整页色彩」加 180ms 过渡：切明暗时用，拖色相环/滑块时不用（跟手优先） */
+/** 只给「整页色彩」加 180ms 过渡：切明暗时用，拖取色器时不用（跟手优先） */
 function beginSwitching() {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
@@ -144,7 +140,7 @@ function markSaved() {
 function broadcast() {
   if (!channel) return;
   try {
-    channel.postMessage({ hue: state.hue, chroma: state.chroma, mode: state.mode });
+    channel.postMessage({ hex: state.hex, mode: state.mode });
   } catch {
     /* 广播失败不影响本地 */
   }
@@ -159,8 +155,7 @@ function persistNow() {
   lastLocalEditAt = Date.now();
 
   const snapshot: ThemeSnapshot = {
-    hue: state.hue,
-    chroma: state.chroma,
+    hex: state.hex,
     mode: state.mode,
     tokens: state.tokens,
   };
@@ -185,25 +180,17 @@ function scheduleWrite() {
 // ============ 远端（多窗口） ============
 
 function receiveRemote(data: unknown) {
-  // 本地手指优先：正在拖环/滑块时丢弃远端，避免颜色被别的窗口拉回去
+  // 本地手指优先：正在拖取色器时丢弃远端，避免颜色被别的窗口拉回去
   if (Date.now() - lastLocalEditAt < LOCAL_PRIORITY_MS) return;
   const snapshot = coerceSnapshot(data);
   if (!snapshot) return;
 
   const before = resolveModeOf(state);
-  const nextState: ThemeState = {
-    ...state,
-    hue: snapshot.hue,
-    chroma: snapshot.chroma,
-    mode: snapshot.mode,
-    tokens: snapshot.tokens,
-  };
-  const resolvedChanged = resolveModeOf(nextState) !== before;
+  const resolvedChanged = resolveModeOf({ ...state, mode: snapshot.mode }) !== before;
   // 远端已经落过盘：本窗口只应用，不写回、不再广播（防回声）
   commit(
     {
-      hue: snapshot.hue,
-      chroma: snapshot.chroma,
+      hex: snapshot.hex,
       mode: snapshot.mode,
       tokens: snapshot.tokens,
       status: "updating",
@@ -250,17 +237,26 @@ function start() {
   state = stored
     ? {
         ...DEFAULT_STATE,
-        hue: stored.hue,
-        chroma: stored.chroma,
+        hex: stored.hex,
         mode: stored.mode,
-        // 运行时一律以 hue/chroma 重算为准：快照里的 tokens 只为首帧服务，
+        // 运行时一律以 hex 重算为准：快照里的 tokens 只为首帧服务，
         // 派生规则升级后快照自动收敛（下一次写盘就回写新的 tokens）
-        tokens: deriveTokens(stored.hue, stored.chroma),
+        tokens: deriveTokens(stored.hex),
         systemPref,
       }
     : { ...DEFAULT_STATE, systemPref };
 
   applyToDom(state);
+  // 旧版 { hue, chroma } 快照已在 coerceSnapshot 中迁移到 hex，这里补写一次让落盘格式收敛
+  try {
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === "object" && !normalizeHex(parsed.hex)) {
+      writeThemeSnapshot({ hex: state.hex, mode: state.mode, tokens: state.tokens });
+    }
+  } catch {
+    /* 忽略：损坏快照已回退默认 */
+  }
   emit();
 
   mediaQuery?.addEventListener("change", handleSystemPrefChange);
@@ -294,34 +290,19 @@ function getServerThemeState() {
 
 // ============ 动作 ============
 
-/** 连续操作：拖色相环 / 方向键微调 */
-export function setHue(hue: number) {
-  const next = clampHue(hue);
-  commit({ hue: next, tokens: deriveTokens(next, state.chroma), status: "updating" });
+/** 连续操作：拖取色器 */
+export function setHex(hex: string) {
+  const next = normalizeHex(hex);
+  if (!next || next === state.hex) return;
+  commit({ hex: next, tokens: deriveTokens(next), status: "updating" });
   scheduleWrite();
 }
 
-/** 连续操作：拖饱和度滑块 */
-export function setChroma(chroma: number) {
-  const next = clampChroma(chroma);
-  commit({ chroma: next, tokens: deriveTokens(state.hue, next), status: "updating" });
-  scheduleWrite();
-}
-
-/** 离散操作：色相数值输入提交 */
-export function setHueCommit(hue: number) {
-  const next = clampHue(hue);
-  if (next === state.hue) return;
-  commit({ hue: next, tokens: deriveTokens(next, state.chroma), status: "updating" });
-  persistNow();
-}
-
-/** 离散操作：点预设色板（hue 与 chroma 同时变，不产生中间态） */
-export function applyPreset(preset: { hue: number; chroma: number }) {
-  const hue = clampHue(preset.hue);
-  const chroma = clampChroma(preset.chroma);
-  if (hue === state.hue && chroma === state.chroma) return;
-  commit({ hue, chroma, tokens: deriveTokens(hue, chroma), status: "updating" });
+/** 离散操作：HEX 输入提交 / 点预设色板（立即落盘，不产生中间态） */
+export function setHexCommit(hex: string) {
+  const next = normalizeHex(hex);
+  if (!next || next === state.hex) return;
+  commit({ hex: next, tokens: deriveTokens(next), status: "updating" });
   persistNow();
 }
 
@@ -334,7 +315,7 @@ export function setMode(mode: ThemeMode) {
   persistNow();
 }
 
-/** 顶栏一键翻转：把「生效外观」取反写成显式值（hue / chroma 一律不动） */
+/** 顶栏一键翻转：把「生效外观」取反写成显式值（主色一律不动） */
 export function toggleMode() {
   setMode(resolveModeOf(state) === "dark" ? "light" : "dark");
 }
@@ -342,10 +323,10 @@ export function toggleMode() {
 /** 恢复默认：珊瑚橙 + 跟随系统 */
 export function resetTheme() {
   const before = resolveModeOf(state);
-  const tokens = deriveTokens(DEFAULT_HUE, DEFAULT_CHROMA);
+  const tokens = deriveTokens(DEFAULT_HEX);
   const changed = resolveModeOf({ ...state, mode: "system" }) !== before;
   commit(
-    { hue: DEFAULT_HUE, chroma: DEFAULT_CHROMA, mode: "system", tokens, status: "updating" },
+    { hex: DEFAULT_HEX, mode: "system", tokens, status: "updating" },
     { transition: changed }
   );
   persistNow();
@@ -354,8 +335,7 @@ export function resetTheme() {
 // ============ React 接口 ============
 
 export type ThemeApi = {
-  hue: number;
-  chroma: number;
+  hex: string;
   mode: ThemeMode;
   /** 生效外观：system 时取系统偏好（读不到按浅色） */
   resolvedMode: ResolvedMode;
@@ -366,10 +346,8 @@ export type ThemeApi = {
   storageAvailable: boolean;
   /** 是否已是默认外观（珊瑚橙 + 跟随系统） */
   isDefault: boolean;
-  setHue: (hue: number) => void;
-  setChroma: (chroma: number) => void;
-  setHueCommit: (hue: number) => void;
-  applyPreset: (preset: { hue: number; chroma: number }) => void;
+  setHex: (hex: string) => void;
+  setHexCommit: (hex: string) => void;
   setMode: (mode: ThemeMode) => void;
   reset: () => void;
   toggleMode: () => void;
@@ -378,19 +356,16 @@ export type ThemeApi = {
 export function useTheme(): ThemeApi {
   const snapshot = useSyncExternalStore(subscribeTheme, getThemeState, getServerThemeState);
   return {
-    hue: snapshot.hue,
-    chroma: snapshot.chroma,
+    hex: snapshot.hex,
     mode: snapshot.mode,
     resolvedMode: resolveModeOf(snapshot),
     systemPref: snapshot.systemPref,
     tokens: snapshot.tokens,
     status: snapshot.status,
     storageAvailable: snapshot.storageAvailable,
-    isDefault: snapshot.mode === "system" && isDefaultColor(snapshot.hue, snapshot.chroma),
-    setHue,
-    setChroma,
-    setHueCommit,
-    applyPreset,
+    isDefault: snapshot.mode === "system" && isDefaultColor(snapshot.hex),
+    setHex,
+    setHexCommit,
     setMode,
     reset: resetTheme,
     toggleMode,

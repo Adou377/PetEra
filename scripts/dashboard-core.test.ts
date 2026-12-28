@@ -13,6 +13,7 @@ import {
   aggregatePeriod,
   aggregateProfit,
   aggregateRevenue,
+  aggregateSalesRank,
   buildBuckets,
   buildKpis,
   buildProfitTrend,
@@ -23,13 +24,18 @@ import {
   computeBreakEven,
   computeCashPosition,
   computeCustomerHealth,
+  computeGoodsExport,
   computeOpsHealth,
   computePackageBalance,
+  computePackageRedemptionRate,
+  computePackageUsages,
   computeStaffEfficiency,
   computeStorageBalanceSeries,
   computeStoragePosition,
   computeUnitPrices,
   fixedExpense,
+  packageQuotas,
+  redemptionKindOf,
   serviceRatio,
   MOM_LABEL,
   previousRange,
@@ -1056,6 +1062,255 @@ check("M5 利润表导出：比率列按百分比输出，null 输出空", () =>
   if (!lines[1].includes("100.0%")) throw new Error("营业额占比错误");
   if (!lines[2].includes("31.8%")) throw new Error("成本占比错误");
   if (!lines[3].endsWith(",")) throw new Error("null 比率应输出空");
+});
+
+// ============ 口径收敛：销量排行 / 商品导出 / 套餐次数（P1-1 / P1-2 / P1-3 / P1-4） ============
+
+check("P1-1 销量排行：有效销量 = 数量 − 已退数量", () => {
+  const net = aggregateSalesRank([
+    { refId: "s1", quantity: 10, refundedQuantity: 0 },
+    { refId: "s1", quantity: 5, refundedQuantity: 2 },
+  ]);
+  eq(net.get("s1"), 13, "s1 有效销量");
+});
+
+check("P1-1 销量排行：全退的条目不进榜", () => {
+  const net = aggregateSalesRank([
+    { refId: "s1", quantity: 10, refundedQuantity: 10 },
+    { refId: "s2", quantity: 3, refundedQuantity: 0 },
+  ]);
+  eq(net.has("s1"), false, "s1 应被剔除");
+  eq(net.get("s2"), 3, "s2 有效销量");
+});
+
+check("P1-1 销量排行：缺失 refId 的行被忽略", () => {
+  const net = aggregateSalesRank([
+    { refId: null, quantity: 5, refundedQuantity: 0 },
+  ]);
+  eq(net.size, 0, "条目数");
+});
+
+check("P1-2 商品导出：销售额 = 行级实付净额（非折前小计）", () => {
+  const rows = computeGoodsExport([
+    {
+      productId: "p1",
+      name: "狗粮",
+      barcode: "6901",
+      quantity: 2,
+      refundedQuantity: 0,
+      paidAmount: 60, // 行级实付（已分摊折扣 / 券 / 抹零）
+      refundedAmount: 0,
+      costPrice: 20,
+      currentCostPrice: 20,
+    },
+  ]);
+  eq(rows.length, 1, "行数");
+  eq(rows[0]!.sales, 60, "销售额");
+  eq(rows[0]!.quantity, 2, "净销量");
+  eq(rows[0]!.cost, 40, "净成本");
+  eq(rows[0]!.grossProfit, 20, "毛利");
+});
+
+check("P1-2 商品导出：退款同时扣销售额与销量", () => {
+  const rows = computeGoodsExport([
+    {
+      productId: "p1",
+      name: "狗粮",
+      barcode: null,
+      quantity: 4,
+      refundedQuantity: 1,
+      paidAmount: 120,
+      refundedAmount: 30,
+      costPrice: 20,
+      currentCostPrice: 20,
+    },
+  ]);
+  eq(rows[0]!.sales, 90, "净额销售额");
+  eq(rows[0]!.quantity, 3, "净销量");
+  eq(rows[0]!.cost, 60, "净成本按净数量");
+  eq(rows[0]!.grossProfit, 30, "毛利");
+});
+
+check("P1-2 商品导出：进价快照缺失时回退当前进价", () => {
+  const rows = computeGoodsExport([
+    {
+      productId: "p1",
+      name: "狗粮",
+      barcode: null,
+      quantity: 2,
+      refundedQuantity: 0,
+      paidAmount: 50,
+      refundedAmount: 0,
+      costPrice: null,
+      currentCostPrice: 18,
+    },
+  ]);
+  eq(rows[0]!.cost, 36, "回退成本");
+});
+
+check("P1-2 商品导出：全退净的商品不进汇总", () => {
+  const rows = computeGoodsExport([
+    {
+      productId: "p1",
+      name: "狗粮",
+      barcode: null,
+      quantity: 4,
+      refundedQuantity: 4,
+      paidAmount: 100,
+      refundedAmount: 100,
+      costPrice: 20,
+      currentCostPrice: 20,
+    },
+  ]);
+  eq(rows.length, 0, "行数");
+});
+
+check("P1-4 套餐次数：按项目类型分列，汇总不掩盖某类型已用满", () => {
+  const usages = computePackageUsages([
+    {
+      packageId: "pk1",
+      status: "ACTIVE",
+      price: 500,
+      quotas: [
+        { kind: "SERVICE", quantity: 3 },
+        { kind: "PRODUCT", quantity: 2 },
+      ],
+      usages: [
+        { kind: "SERVICE", quantity: 3 },
+        { kind: "PRODUCT", quantity: 1 },
+      ],
+    },
+  ]);
+  const u = usages[0]!;
+  eq(u.byKind.length, 2, "类型数");
+  eq(u.byKind[0]!.usedQuantity, 3, "服务已用");
+  eq(u.byKind[0]!.remainingQuantity, 0, "服务剩余");
+  eq(u.byKind[1]!.usedQuantity, 1, "商品已用");
+  eq(u.byKind[1]!.remainingQuantity, 1, "商品剩余");
+  eq(u.totalQuantity, 5, "汇总总数");
+  eq(u.usedQuantity, 4, "汇总已用");
+  eq(u.remainingQuantity, 1, "汇总剩余（服务 0 + 商品 1）");
+});
+
+check("P1-4 套餐次数：已用满的类型不被其它类型的核销抵扣", () => {
+  const usages = computePackageUsages([
+    {
+      packageId: "pk1",
+      status: "ACTIVE",
+      price: 500,
+      quotas: [
+        { kind: "SERVICE", quantity: 3 },
+        { kind: "PRODUCT", quantity: 2 },
+      ],
+      // 只核销了商品 2 次，服务一次没用
+      usages: [
+        { kind: "PRODUCT", quantity: 2 },
+      ],
+    },
+  ]);
+  const u = usages[0]!;
+  eq(u.byKind[0]!.usedQuantity, 0, "服务已用（不被商品核销抵扣）");
+  eq(u.byKind[0]!.remainingQuantity, 3, "服务剩余");
+  eq(u.byKind[1]!.remainingQuantity, 0, "商品剩余");
+});
+
+check("P1-4 套餐次数：类型未知的旧核销记录不占用任何类型额度", () => {
+  const usages = computePackageUsages([
+    {
+      packageId: "pk1",
+      status: "ACTIVE",
+      price: 500,
+      quotas: [{ kind: "SERVICE", quantity: 10 }],
+      usages: [{ kind: null, quantity: 1 }],
+    },
+  ]);
+  eq(usages[0]!.byKind[0]!.usedQuantity, 0, "服务已用");
+  eq(usages[0]!.byKind[0]!.remainingQuantity, 10, "服务剩余");
+});
+
+check("P1-3 套餐核销率：分母是可核销次数，恒 ≤ 100%", () => {
+  // 次卡：1 张含 10 次，核销满 10 次 → 旧口径会算出 1000%
+  const usages = computePackageUsages([
+    {
+      packageId: "pk1",
+      status: "USED_UP",
+      price: 500,
+      quotas: [{ kind: "SERVICE", quantity: 10 }],
+      usages: [{ kind: "SERVICE", quantity: 10 }],
+    },
+  ]);
+  const rate = computePackageRedemptionRate(usages);
+  eq(rate.totalTimes, 10, "总可核销次数");
+  eq(rate.redeemedTimes, 10, "已核销次数");
+  eq(rate.rate, 100, "核销率");
+});
+
+check("P1-3 套餐核销率：多张卡按次数总量算分母", () => {
+  const usages = computePackageUsages([
+    {
+      packageId: "pk1",
+      status: "ACTIVE",
+      price: 500,
+      quotas: [{ kind: "SERVICE", quantity: 10 }],
+      usages: [{ kind: "SERVICE", quantity: 3 }],
+    },
+    {
+      packageId: "pk2",
+      status: "ACTIVE",
+      price: 500,
+      quotas: [{ kind: "SERVICE", quantity: 10 }],
+      usages: [],
+    },
+  ]);
+  const rate = computePackageRedemptionRate(usages);
+  eq(rate.totalTimes, 20, "总可核销次数");
+  eq(rate.redeemedTimes, 3, "已核销次数");
+  eq(rate.rate, 15, "核销率");
+});
+
+check("P1-3 套餐核销率：零次数不产生 NaN", () => {
+  const rate = computePackageRedemptionRate([]);
+  eq(rate.totalTimes, 0, "总次数");
+  eq(rate.rate, 0, "核销率");
+});
+
+check("套餐类型判定：只认 SERVICE / PRODUCT", () => {
+  eq(redemptionKindOf("SERVICE"), "SERVICE", "SERVICE");
+  eq(redemptionKindOf("PRODUCT"), "PRODUCT", "PRODUCT");
+  eq(redemptionKindOf("PACKAGE"), null, "PACKAGE 不参与");
+  eq(redemptionKindOf(null), null, "null");
+  eq(redemptionKindOf(undefined), null, "undefined");
+});
+
+check("套餐次数配额：非服务 / 商品的构成项不参与计数", () => {
+  const quotas = packageQuotas([
+    { kind: "SERVICE", quantity: 3 },
+    { kind: "PACKAGE", quantity: 1 },
+  ]);
+  eq(quotas.length, 1, "配额数");
+  eq(quotas[0]!.kind, "SERVICE", "类型");
+});
+
+check("次卡余量：剩余次数优先用按类型分列的汇总值", () => {
+  const out = computePackageBalance([
+    {
+      id: "pk1",
+      status: "ACTIVE",
+      totalTimes: 5,
+      redeemedTimes: 4,
+      remainingTimes: 1, // 服务 0 + 商品 1
+      price: 500,
+    },
+  ]);
+  eq(out.remainingTimes, 1, "剩余次数");
+  eq(out.activeCount, 1, "有剩余的张数");
+});
+
+check("次卡余量：缺省 remainingTimes 时回退旧口径", () => {
+  const out = computePackageBalance([
+    { id: "pk1", status: "ACTIVE", totalTimes: 10, redeemedTimes: 3, price: 500 },
+  ]);
+  eq(out.remainingTimes, 7, "剩余次数");
 });
 
 // ============ 输出 ============

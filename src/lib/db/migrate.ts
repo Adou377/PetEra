@@ -87,6 +87,24 @@ export type MigrateResult = {
   migrationsDir: string | null;
 };
 
+/**
+ * 当前应用的 schema 版本（最后一个 migration 目录名的时间戳前缀，yyyyMMddHHmmss）。
+ *
+ * 用于备份 / 恢复的兼容性判断：
+ *   · 备份版本 **大于** 当前版本 → 备份来自更新的应用，当前版本读不了 → 拒绝恢复；
+ *   · 备份版本 **小于** 当前版本 → 恢复后 Electron 启动时会自动补跑缺失的 migration，可安全恢复；
+ *   · 版本未知（老备份没有版本段）→ 按兼容处理。
+ */
+export function currentSchemaVersion(): string | null {
+  const dir = resolveMigrationsDir();
+  if (!dir) return null;
+  const folders = listDirectories(dir);
+  if (folders.length === 0) return null;
+  const last = folders[folders.length - 1]!;
+  const m = /^(\d{14})/.exec(last);
+  return m ? m[1] : null;
+}
+
 export async function runMigrations(
   url: string = process.env.DATABASE_URL ?? "file:./prisma/dev.db"
 ): Promise<MigrateResult> {

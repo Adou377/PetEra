@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
 import { SettingsSectionView } from "@/components/settings/settings-section-view";
 import {
-  SETTINGS_SECTION_IDS,
+  SETTINGS_ROUTE_IDS,
   findSettingsSection,
 } from "@/components/settings/settings-nav";
 
-// 静态导出：只生成注册表中的 6 个子页，其余路径不参与预渲染
+// 静态导出：生成 6 个子页与历史别名路径，其余路径不参与预渲染
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return SETTINGS_SECTION_IDS.map((section) => ({ section }));
+  return SETTINGS_ROUTE_IDS.map((section) => ({ section }));
 }
 
 export async function generateMetadata({

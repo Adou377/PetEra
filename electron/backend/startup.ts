@@ -38,9 +38,7 @@ export async function runStartup(opts: { demo?: boolean; log?: (msg: string) => 
   // 3. 智能提醒扫描（幂等：生日 / 疫苗 / 寄养到期 / 库存预警）
   try {
     const result = await scanReminders();
-    if (result.disabled) {
-      log("智能提醒已关闭，跳过扫描");
-    } else if (result.created > 0 || result.resolved > 0) {
+    if (result.created > 0 || result.resolved > 0) {
       log(`智能提醒扫描：新增 ${result.created} 条，库存恢复自动完成 ${result.resolved} 条`);
     }
   } catch (e) {

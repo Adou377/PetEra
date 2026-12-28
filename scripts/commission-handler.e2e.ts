@@ -314,12 +314,30 @@ async function main() {
     close(p?.commission ?? 0, 24, "锁定金额不变");
   });
 
+  // --- 7.5) 同一月多员工：drift 按员工各算各的（P2-15：按周期缓存不能串号）---
+  const linGen = await handler.generateCommissionPeriod(
+    { staffId: lin.id, period },
+    ctx
+  );
+  await handler.confirmCommissionPeriod({ id: linGen.id! }, ctx);
+  const listMulti = await handler.listCommissionPeriods({ period }, ctx);
+  check("P2-15 同月多员工：陈晓有漂移、林悦无漂移（缓存不串号）", () => {
+    const chenPeriod = listMulti.find((x) => x.id === gen1.id);
+    const linPeriodRow = listMulti.find((x) => x.id === linGen.id);
+    ok(chenPeriod?.drift, "陈晓 drift 非空");
+    ok(
+      Math.abs(chenPeriod?.drift?.amount ?? 0) > 0,
+      `陈晓漂移应非 0，实际 ${chenPeriod?.drift?.amount}`,
+    );
+    ok(linPeriodRow?.drift, "林悦 drift 非空");
+    eq(linPeriodRow?.drift?.amount ?? 0, 0, "林悦漂移应为 0");
+  });
+
   // --- 8) 作废后可重置 ---
   const voided = await handler.voidCommissionPeriod(
     { id: gen1.id!, reason: "测试作废" },
     ctx
-  );
-  check("作废结算单：PAID → VOID", () => {
+  );  check("作废结算单：PAID → VOID", () => {
     eq(voided.ok, true, "ok");
   });
   const resetVoid = await handler.resetCommissionPeriod({ id: gen1.id! }, ctx);
@@ -340,6 +358,46 @@ async function main() {
   const linPeriod = list5.find((x) => x.id === gen3.id);
   eq(linPeriod?.status, "DRAFT", "重置后状态");
   close(linPeriod?.commission ?? 0, 10, "重置后金额按当前计算");
+
+  // --- 10) 草稿结算单可删除（P1-5） ---
+  const itemsBefore = await prisma.commissionPeriodItem.count({
+    where: { periodId: gen3.id! },
+  });
+  const delDraft = await handler.deleteCommissionPeriod({ id: gen3.id! }, ctx);
+  check("草稿结算单可删除", () => {
+    eq(delDraft.ok, true, "ok");
+  });
+  const list6 = await handler.listCommissionPeriods({ period }, ctx);
+  check("删除后列表中不再有该单", () => {
+    eq(list6.some((x) => x.id === gen3.id), false, "仍在列表");
+  });
+  const itemsAfter = await prisma.commissionPeriodItem.count({
+    where: { periodId: gen3.id! },
+  });
+  check("删除后明细级联清除", () => {
+    ok(itemsBefore > 0, "删除前应存在明细");
+    eq(itemsAfter, 0, "残留明细数");
+  });
+
+  // 已锁定 / 已发放的结算单不可删（那是工资凭据，只能作废）
+  const genLock = await handler.generateCommissionPeriod(
+    { staffId: lin.id, period },
+    ctx
+  );
+  await handler.confirmCommissionPeriod({ id: genLock.id! }, ctx);
+  const delLocked = await handler.deleteCommissionPeriod({ id: genLock.id! }, ctx);
+  check("已锁定结算单不可删除", () => {
+    eq(delLocked.ok, false, "被拒绝");
+  });
+  const list7 = await handler.listCommissionPeriods({ period }, ctx);
+  check("已锁定单未被删除", () => {
+    eq(list7.some((x) => x.id === genLock.id), true, "仍在列表");
+  });
+
+  const delMissing = await handler.deleteCommissionPeriod({ id: "not-exist" }, ctx);
+  check("删除不存在的结算单被拒绝", () => {
+    eq(delMissing.ok, false, "被拒绝");
+  });
   } finally {
     await prisma.$disconnect();
     try {

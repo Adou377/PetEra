@@ -238,27 +238,18 @@ export function StoragePanel() {
           </span>
         </div>
 
-        <dl className="mt-5 space-y-3 text-body">
-          <div className="flex items-start justify-between gap-6">
-            <dt className="shrink-0 text-muted-foreground">数据库位置</dt>
-            <dd className="min-w-0 break-all text-right font-mono text-caption">
-              {info.path}
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-6">
-            <dt className="shrink-0 text-muted-foreground">文件大小</dt>
-            <dd className="tabular">{formatBytes(info.sizeBytes)}</dd>
-          </div>
-          <div className="flex items-center justify-between gap-6">
-            <dt className="shrink-0 text-muted-foreground">最后更新</dt>
-            <dd className="tabular">{formatTime(info.updatedAt)}</dd>
-          </div>
-          <div className="flex items-start justify-between gap-6">
-            <dt className="shrink-0 text-muted-foreground">备份目录</dt>
-            <dd className="min-w-0 break-all text-right font-mono text-caption">
-              {info.backupDir}
-            </dd>
-          </div>
+        <dl className="mt-5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-3 text-body">
+          <dt className="text-muted-foreground">数据库位置</dt>
+          <dd className="min-w-0 break-all font-mono text-caption">{info.path}</dd>
+          <dt className="text-muted-foreground">文件大小</dt>
+          <dd className="tabular">{formatBytes(info.sizeBytes)}</dd>
+          <dt className="text-muted-foreground">最后更新</dt>
+          <dd className="tabular">
+            {formatTime(info.updatedAt)}
+            <span className="ml-1.5 text-caption text-muted-foreground">（数据最后变更）</span>
+          </dd>
+          <dt className="text-muted-foreground">备份目录</dt>
+          <dd className="min-w-0 break-all font-mono text-caption">{info.backupDir}</dd>
         </dl>
 
         <div className="mt-5 flex flex-wrap justify-end gap-2">
@@ -400,18 +391,25 @@ export function StoragePanel() {
             <table className="w-full text-body">
               <thead className="text-caption text-muted-foreground">
                 <tr className="border-b border-border/60">
-                  <th className="px-3 py-2 text-left font-medium">备份文件</th>
-                  <th className="px-3 py-2 text-left font-medium">大小</th>
-                  <th className="px-3 py-2 text-left font-medium">创建时间</th>
+                  <th className="px-3 py-2 text-center font-medium">备份文件</th>
+                  <th className="px-3 py-2 text-center font-medium">大小</th>
+                  <th className="px-3 py-2 text-center font-medium">创建时间</th>
                   <th className="px-3 py-2 text-right font-medium">操作</th>
                 </tr>
               </thead>
               <tbody>
                 {backups.map((b) => (
-                  <tr key={b.fileName} className="border-b border-border/40 last:border-0">
-                    <td className="px-3 py-2 font-mono text-caption break-all">{b.fileName}</td>
-                    <td className="px-3 py-2 tabular">{formatBytes(b.sizeBytes)}</td>
-                    <td className="px-3 py-2 tabular">{formatTime(b.createdAt)}</td>
+                <tr key={b.fileName} className="border-b border-border/40 last:border-0">
+                  <td className="px-3 py-2 text-center font-mono text-caption break-all">
+                    {b.fileName}
+                    {b.schemaVersion && (
+                      <span className="mt-0.5 block font-sans text-[10px] text-muted-foreground">
+                        数据版本 {b.schemaVersion}
+                      </span>
+                    )}
+                  </td>
+                    <td className="px-3 py-2 text-center tabular">{formatBytes(b.sizeBytes)}</td>
+                    <td className="px-3 py-2 text-center tabular">{formatTime(b.createdAt)}</td>
                     <td className="px-3 py-2 text-right">
                       <Button
                         variant="text"
@@ -437,7 +435,11 @@ export function StoragePanel() {
           if (!open && !pending) setRestoreTarget(null);
         }}
         title="恢复此备份？"
-        description={`将使用「${restoreTarget?.fileName ?? ""}」覆盖当前数据库，恢复完成后应用会自动重启。`}
+        description={`将使用「${restoreTarget?.fileName ?? ""}」覆盖当前数据库，恢复完成后应用会自动重启。${
+          restoreTarget?.schemaVersion
+            ? "该备份来自较早版本，恢复后应用会自动升级数据结构。"
+            : ""
+        }`}
         confirmLabel="覆盖并恢复"
         tone="destructive"
         pending={pending}

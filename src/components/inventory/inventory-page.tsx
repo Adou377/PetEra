@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Pagination, usePageSize } from "@/components/ui/pagination";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Th, Td } from "@/components/ui/table";
@@ -339,6 +340,19 @@ function ProductActions({
   const [op, setOp] = useState<"in" | "out" | "wastage" | null>(null);
   const [logs, setLogs] = useState<StockLogView[] | null>(null);
   const [logsOpen, setLogsOpen] = useState(false);
+  // P2-12：流水分页
+  const [logsTotal, setLogsTotal] = useState(0);
+  const [logsPage, setLogsPage] = useState(1);
+  const [logsPageSize, setLogsPageSize] = usePageSize();
+
+  const loadLogs = async (page: number, pageSize: number) => {
+    const r = await listStockLogs(product.id, {
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    });
+    setLogs(r.logs);
+    setLogsTotal(r.total);
+  };
 
   return (
     <>
@@ -357,7 +371,8 @@ function ProductActions({
           onClick={async () => {
             setLogsOpen(true);
             setLogs(null);
-            setLogs(await listStockLogs(product.id));
+            setLogsPage(1);
+            await loadLogs(1, logsPageSize);
           }}
         >
           <History className="h-3.5 w-3.5 text-info" />
@@ -422,6 +437,24 @@ function ProductActions({
                 </div>
               ))
             )}
+          </div>
+          {/* P2-12：流水分页 */}
+          <div className="border-t border-border/60 px-6 py-3">
+            <Pagination
+              page={logsPage}
+              pageSize={logsPageSize}
+              total={logsTotal}
+              unit="条"
+              onPageChange={(p) => {
+                setLogsPage(p);
+                void loadLogs(p, logsPageSize);
+              }}
+              onPageSizeChange={(size) => {
+                setLogsPageSize(size);
+                setLogsPage(1);
+                void loadLogs(1, size);
+              }}
+            />
           </div>
         </SheetContent>
       </Sheet>

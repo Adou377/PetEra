@@ -6,14 +6,18 @@ import { computeCommission, type CommissionSourceItem } from "@/lib/commission";
 import { dayStart } from "@/lib/date";
 import {
   aggregatePeriod,
+  aggregateSalesRank,
   buildKpis,
   buildProfitWaterfall,
   buildTrendSeries,
   computeBreakEven,
   computeCashPosition,
   computeCustomerHealth,
+  computeGoodsExport,
   computeOpsHealth,
   computePackageBalance,
+  computePackageRedemptionRate,
+  computePackageUsages,
   computeStaffEfficiency,
   computeStorageBalanceSeries,
   computeStoragePosition,
@@ -22,6 +26,8 @@ import {
   FIXED_EXPENSE_CATEGORIES,
   PURCHASE_CATEGORY,
   MOM_LABEL,
+  packageQuotas,
+  redemptionKindOf,
   serviceRatio,
   previousRange,
   resolveRange,
@@ -76,7 +82,7 @@ export async function getTodayOverview(): Promise<TodayOverview> {
   const [paidOrders, cages, products] = await Promise.all([
     prisma.order.findMany({
       where: { status: "PAID", createdAt: { gte: start, lt: end } },
-      select: { actualAmount: true, refundedAmount: true, totalAmount: true, items: { select: { kind: true } } },
+      select: { actualAmount: true, refundedAmount: true, totalAmount: true },
     }),
     prisma.cage.findMany({ select: { status: true } }),
     prisma.product.findMany({
@@ -90,11 +96,14 @@ export async function getTodayOverview(): Promise<TodayOverview> {
 
   // 今日营业额（净额：实付 − 已退）
   let todayRevenue = 0;
+  // 今日有效订单数：已支付且未全额退款。口径与首屏 KPI「客流」（orderCount）完全一致 ——
+  // 历史实现只统计「含服务条目」的订单，与首屏「客流」同名不同口径：
+  // 选中周期 = 今天时，同一天的两个「客流」数字却对不上。
   let todayOrders = 0;
   for (const o of paidOrders) {
     if (Number(o.refundedAmount) >= Number(o.totalAmount)) continue;
     todayRevenue += Number(o.actualAmount) - Number(o.refundedAmount);
-    if (o.items.some((i) => i.kind === "SERVICE")) todayOrders += 1;
+    todayOrders += 1;
   }
 
   const totalCages = cages.length;
@@ -169,27 +178,36 @@ export async function getServiceRanking(
   end: Date,
   limit = 5
 ): Promise<SalesRankItem[]> {
-  const grouped = await prisma.orderItem.groupBy({
-    by: ["serviceId"],
+  // 净额口径：有效销量 = 数量 − 已退数量。
+  // 历史实现用 groupBy 的 SUM(quantity)，退款掉的销量仍进榜，与同页营业额口径打架。
+  const rows = await prisma.orderItem.findMany({
     where: {
       serviceId: { not: null },
       order: { status: "PAID", createdAt: { gte: start, lt: end } },
     },
-    _sum: { quantity: true },
-    orderBy: { _sum: { quantity: "desc" } },
-    take: limit,
+    select: { serviceId: true, quantity: true, refundedQuantity: true },
   });
-  const ids = grouped.map((g) => g.serviceId).filter(Boolean) as string[];
+  const net = aggregateSalesRank(
+    rows.map((r) => ({
+      refId: r.serviceId,
+      quantity: r.quantity,
+      refundedQuantity: r.refundedQuantity,
+    }))
+  );
+  const ids = [...net.keys()];
   const services = await prisma.service.findMany({
     where: { id: { in: ids } },
     select: { id: true, name: true },
   });
   const nameMap = new Map(services.map((s) => [s.id, s.name]));
-  return grouped.map((g) => ({
-    id: g.serviceId ?? "",
-    name: nameMap.get(g.serviceId ?? "") ?? "未知",
-    quantity: g._sum.quantity ?? 0,
-  }));
+  return [...net.entries()]
+    .map(([id, quantity]) => ({
+      id,
+      name: nameMap.get(id) ?? "未知",
+      quantity,
+    }))
+    .sort((a, b) => b.quantity - a.quantity)
+    .slice(0, limit);
 }
 
 export async function getProductRanking(
@@ -197,27 +215,34 @@ export async function getProductRanking(
   end: Date,
   limit = 5
 ): Promise<SalesRankItem[]> {
-  const grouped = await prisma.orderItem.groupBy({
-    by: ["productId"],
+  const rows = await prisma.orderItem.findMany({
     where: {
       productId: { not: null },
       order: { status: "PAID", createdAt: { gte: start, lt: end } },
     },
-    _sum: { quantity: true },
-    orderBy: { _sum: { quantity: "desc" } },
-    take: limit,
+    select: { productId: true, quantity: true, refundedQuantity: true },
   });
-  const ids = grouped.map((g) => g.productId).filter(Boolean) as string[];
+  const net = aggregateSalesRank(
+    rows.map((r) => ({
+      refId: r.productId,
+      quantity: r.quantity,
+      refundedQuantity: r.refundedQuantity,
+    }))
+  );
+  const ids = [...net.keys()];
   const products = await prisma.product.findMany({
     where: { id: { in: ids } },
     select: { id: true, name: true },
   });
   const nameMap = new Map(products.map((p) => [p.id, p.name]));
-  return grouped.map((g) => ({
-    id: g.productId ?? "",
-    name: nameMap.get(g.productId ?? "") ?? "未知",
-    quantity: g._sum.quantity ?? 0,
-  }));
+  return [...net.entries()]
+    .map(([id, quantity]) => ({
+      id,
+      name: nameMap.get(id) ?? "未知",
+      quantity,
+    }))
+    .sort((a, b) => b.quantity - a.quantity)
+    .slice(0, limit);
 }
 
 export async function getStockWarnings(): Promise<StockWarningItem[]> {
@@ -243,37 +268,44 @@ export async function getPackageRedemptionRate(): Promise<PackageRedemptionStat[
     select: {
       id: true,
       name: true,
-      _count: { select: { packages: true } },
+      items: { select: { kind: true, quantity: true } },
+      packages: {
+        select: {
+          id: true,
+          status: true,
+          redemptions: {
+            select: { quantity: true, orderItem: { select: { redeemKind: true } } },
+          },
+        },
+      },
     },
   });
-  const redeemed = await prisma.packageRedemption.groupBy({
-    by: ["packageId"],
-    _sum: { quantity: true },
-  });
-  const pkgs = await prisma.package.findMany({
-    select: { id: true, packageTypeId: true },
-  });
-  const typeOfPkg = new Map(pkgs.map((p) => [p.id, p.packageTypeId]));
-  const redeemedByType = new Map<string, number>();
-  for (const r of redeemed) {
-    const typeId = typeOfPkg.get(r.packageId);
-    if (typeId) {
-      redeemedByType.set(
-        typeId,
-        (redeemedByType.get(typeId) ?? 0) + (r._sum.quantity ?? 0)
-      );
-    }
-  }
+
   return packageTypes
-    .filter((pt) => pt._count.packages > 0)
+    .filter((pt) => pt.packages.length > 0)
     .map((pt) => {
-      const sold = pt._count.packages;
-      const redeemed = redeemedByType.get(pt.id) ?? 0;
+      const quotas = packageQuotas(pt.items);
+      const usages = computePackageUsages(
+        pt.packages.map((p) => ({
+          packageId: p.id,
+          status: p.status,
+          price: 0,
+          quotas,
+          usages: p.redemptions.map((r) => ({
+            kind: redemptionKindOf(r.orderItem?.redeemKind ?? null),
+            quantity: r.quantity,
+          })),
+        }))
+      );
+      // 分母是总可核销次数（不是张数）—— 历史口径用张数当分母，
+      // 次卡核销满会算出 1000% 的核销率。
+      const rate = computePackageRedemptionRate(usages);
       return {
         name: pt.name,
-        sold,
-        redeemed,
-        rate: Math.round((redeemed / sold) * 100),
+        sold: pt.packages.length,
+        redeemed: rate.redeemedTimes,
+        totalTimes: rate.totalTimes,
+        rate: rate.rate,
       };
     });
 }
@@ -363,33 +395,42 @@ export async function loadCustomerOrders(
  * 见 `src/lib/ledger.ts` 的 `totalQty` 计算）。
  */
 export async function loadSoldPackages(): Promise<SoldPackageRow[]> {
-  const [packages, redeemed] = await Promise.all([
-    prisma.package.findMany({
-      select: {
-        id: true,
-        status: true,
-        packageType: {
-          select: {
-            price: true,
-            items: { select: { quantity: true } },
-          },
+  const packages = await prisma.package.findMany({
+    select: {
+      id: true,
+      status: true,
+      packageType: {
+        select: {
+          price: true,
+          items: { select: { kind: true, quantity: true } },
         },
       },
-    }),
-    prisma.packageRedemption.groupBy({
-      by: ["packageId"],
-      _sum: { quantity: true },
-    }),
-  ]);
-  const redeemedByPkg = new Map(
-    redeemed.map((r) => [r.packageId, r._sum.quantity ?? 0])
+      redemptions: {
+        select: { quantity: true, orderItem: { select: { redeemKind: true } } },
+      },
+    },
+  });
+  // 已用 / 剩余次数按**项目类型分列**（与结算时的核销限制一致），
+  // 汇总值由分列结果相加得出。
+  const usages = computePackageUsages(
+    packages.map((p) => ({
+      packageId: p.id,
+      status: p.status,
+      price: Number(p.packageType.price),
+      quotas: packageQuotas(p.packageType.items),
+      usages: p.redemptions.map((r) => ({
+        kind: redemptionKindOf(r.orderItem?.redeemKind ?? null),
+        quantity: r.quantity,
+      })),
+    }))
   );
-  return packages.map((p) => ({
-    id: p.id,
-    status: p.status,
-    totalTimes: p.packageType.items.reduce((s, i) => s + i.quantity, 0),
-    redeemedTimes: redeemedByPkg.get(p.id) ?? 0,
-    price: Number(p.packageType.price),
+  return usages.map((u) => ({
+    id: u.packageId,
+    status: u.status,
+    totalTimes: u.totalQuantity,
+    redeemedTimes: u.usedQuantity,
+    remainingTimes: u.remainingQuantity,
+    price: u.price,
   }));
 }
 
@@ -478,39 +519,34 @@ export async function getExportGoodsSummary(input?: DashboardRangeInput): Promis
     select: {
       productId: true,
       quantity: true,
-      subtotal: true,
+      refundedQuantity: true,
+      paidAmount: true,
+      refundedAmount: true,
       costPrice: true,
       product: { select: { name: true, barcode: true, costPrice: true } },
     },
   });
-  const buckets = new Map<
-    string,
-    { name: string; barcode: string | null; quantity: number; sales: number; cost: number }
-  >();
-  for (const it of items) {
-    if (!it.product) continue;
-    const key = it.productId!;
-    const b = buckets.get(key) ?? {
-      name: it.product.name,
-      barcode: it.product.barcode,
-      quantity: 0,
-      sales: 0,
-      cost: 0,
-    };
-    b.quantity += it.quantity;
-    b.sales += Number(it.subtotal);
-    const unit = it.costPrice ?? it.product.costPrice;
-    if (unit !== null) b.cost += Number(unit) * it.quantity;
-    buckets.set(key, b);
-  }
-  return [...buckets.values()]
-    .map((b) => ({
-      ...b,
-      sales: round2(b.sales),
-      cost: round2(b.cost),
-      grossProfit: round2(b.sales - b.cost),
-    }))
-    .sort((a, b) => b.sales - a.sales);
+  // 净额口径：与看板「收入构成」「商品成本」同源。
+  // 历史实现用折前 subtotal 且不扣退款，导出的数字与页面上的收入构成对不上。
+  return computeGoodsExport(
+    items.flatMap((it) =>
+      it.product
+        ? [
+            {
+              productId: it.productId,
+              name: it.product.name,
+              barcode: it.product.barcode,
+              quantity: it.quantity,
+              refundedQuantity: it.refundedQuantity,
+              paidAmount: Number(it.paidAmount ?? 0),
+              refundedAmount: Number(it.refundedAmount ?? 0),
+              costPrice: it.costPrice === null ? null : Number(it.costPrice),
+              currentCostPrice: Number(it.product.costPrice),
+            },
+          ]
+        : []
+    )
+  );
 }
 
 // ============ 储值余额快照（时点回溯） ============

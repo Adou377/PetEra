@@ -38,7 +38,10 @@ function buildStaff() {
       hireDate,
       baseSalary,
       active,
-      note: active ? null : "2026年8月离职",
+      // 离职走正式字段（leaveDate / leaveReason），不再把「离职」写进备注
+      note: null,
+      leaveDate: left,
+      leaveReason: left ? "其他" : null,
       createdAt: hireDate,
     });
   }

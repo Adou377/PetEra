@@ -36,7 +36,7 @@
 | 直达 | 系统设置 | `/settings` |
 | — | 全局搜索 | 顶栏命令面板（无独立路由） |
 
-系统设置共 6 个子页：门店信息 / 收银与提醒 / 会员规则 / 等级与折扣 / 员工名册 / 存储与备份。
+系统设置共 6 个子页：门店与账号 / 员工名册 / 寄养计费 / 会员与等级 / 数据备份 / 界面外观。内容区填满可用宽度，会员有效期、权益、退卡规则与等级折扣合并于「会员与等级」一页。
 
 ## 目录结构
 
@@ -202,7 +202,7 @@ npm run build:mac-arm -- --dir --skip-next
 
 **跨架构原理**：`@libsql` 的 `.node` 二进制按平台/架构拆包，`npm install` 只装本机那份。`libsql-bins.cjs` 会按目标平台解析二进制（本机已安装 → `node_modules/.cache/libsql-native` 缓存 → 通过 `npm pack` 自动下载），再由 `electron-prepare.cjs` 注入 `dist/app`，并在生成的 `dist/app/package.json` 中声明依赖，避免 electron-builder 的依赖收集器回退到项目根 `node_modules` 而打错二进制。
 
-> 提醒扫描由桌面端启动时自动执行（见 `electron/backend/startup.ts`），也可在「设置 → 收银与提醒」中控制。
+> 提醒扫描常开、无总开关，由桌面端启动时自动执行（见 `electron/backend/startup.ts`），也可在提醒中心点击「立即扫描」手动触发。
 
 ## Electron 桌面端
 

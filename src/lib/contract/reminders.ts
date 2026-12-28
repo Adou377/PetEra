@@ -45,5 +45,5 @@ export type ReminderActionResult =
   | { ok: false; error: string };
 
 export type ReminderScanResult =
-  | { ok: true; created: number; resolved: number; disabled: boolean }
+  | { ok: true; created: number; resolved: number }
   | { ok: false; error: string };

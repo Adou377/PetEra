@@ -435,7 +435,7 @@ function CageForm({
               <span>
                 未设置{SIZE_LABEL[size]}笼预设价，可在{" "}
                 <Link href="/settings" className="text-primary underline underline-offset-2">
-                  系统设置 → 收银与提醒
+                  系统设置 → 寄养计费
                 </Link>{" "}
                 中配置
               </span>

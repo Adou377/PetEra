@@ -324,11 +324,21 @@ Prisma 模型（`prisma/schema.prisma`，SQLite）：
 
 - 入口：`/settings/staff`（`src/components/settings/sections/staff-section.tsx`）。
 
-- 能力：员工新增 / 编辑 / 停用，维护姓名、岗位、电话、入职日期、月底薪与备注；不创建登录账号、不分配权限。
+- 能力：员工新增 / 编辑 / 停用 / **办理离职 / 恢复在职**，维护姓名、岗位、电话、入职日期、月底薪与备注；不创建登录账号、不分配权限。
 
-- 信道：`settingsStaffList` `settingsStaffCreate` `settingsStaffUpdate` `settingsStaffToggle`。
+- 信道：`settingsStaffList` `settingsStaffCreate` `settingsStaffUpdate` `settingsStaffToggle` `settingsStaffResign` `settingsStaffReinstate` `settingsStaffResignPreview`。
 
 - 要点：`Staff` 仅作为业务人员档案；老板本人不出现在名册中。底薪与入职日期仅录入展示，本期不做工资核算。
+
+- **在职三态**：在职 / 已停用（可逆临时禁用）/ 已离职（终态，带离职日期与原因），判定唯一实现在 `src/lib/staff.ts` 的 `staffStatus`。`Staff` 表新增 `leaveDate` / `leaveReason` / `leaveNote` 三列。
+
+- **办理离职**：记录离职日期与原因 + 自动置 `active=false`（开单 / 预约 / 寄养按 `active=true` 过滤，故离职后不可再被指派）+ 自动生成**离职月提成草稿结算单**（复用 `generateCommissionPeriod`，同月已有单幂等复用）。校验：离职日期不得晚于今天、不得早于入职日期、不得重复办理。
+
+- **撤销离职**：清空离职三字段并恢复 `active=true`；离职**前预检**（`settingsStaffResignPreview`）只提示不阻断，统计未发放提成结算单、在住寄养（`CHECKED_IN`）、未完成预约。
+
+- 历史数据不受影响：订单与提成明细照算，提成页显示「已离职 + 离职日期」。日期字段一律输出本地自然日 `yyyy-MM-dd`（`formatLocalDate`），不用 `toISOString()`（本地零点转 UTC 会退一天）。
+
+- **旧数据回填**：在 `leaveDate` 列出现之前，离职只能靠「`active=false` + 备注写明离职」表达（演示数据写「2026年8月离职」），应用分不清「临时停用」与「已离职」，于是旧记录仍显示「已停用」且能重复办理离职。迁移 `20261228140000_staff_resign_backfill` 把**备注里明确写了「离职」且已停用**的旧记录补成正式离职记录：离职日期取备注中的年/月/日（缺日按当月最后一天），解析不到日期时用迁移当天；离职原因填「其他」（旧数据没有原因字段，备注原文保留）。普通「临时停用」记录不受影响。时间写法用 SQLite `datetime(..., 'utc')` 换算本地零点，各时区读回的本地日期一致。
 
 ### 6.9 预约管理
 
@@ -374,7 +384,9 @@ Prisma 模型（`prisma/schema.prisma`，SQLite）：
 
 - 入口：`/marketing`（`src/components/marketing/marketing-page.tsx`）。
 
-- 能力：**优惠券模板**（满减 FIXED\_AMOUNT / 折扣 DISCOUNT，门槛/发行量/限领/有效期/启停）、**发券**（选中会员或匿名，生成券码、一键复制全部）、券列表（按券码 / 会员姓名 / 手机号搜索、模板筛选、状态含已作废、使用订单与时间、复制与作废）、**收银台可用券一键使用**。
+- 能力：**优惠券模板**（满减 FIXED\_AMOUNT / 折扣 DISCOUNT，门槛/发行量/限领/有效期/启停）、**发券**（必须归属到具体会员，生成券码、一键复制全部）、券列表（按券码 / 会员姓名 / 手机号搜索、模板筛选、状态含已作废、使用订单与时间、复制与作废）、**收银台可用券一键使用**。
+
+> 发券**不支持匿名**：券始终绑定一个会员（`Coupon.memberId` 必填），核销、限领、退款恢复都以会员为单位。早期文档曾写「选中会员或匿名」，但匿名券没有归属主体 —— 谁领、怎么核销、限领怎么算都没有定义，该路径已取消。
 
 - 信道：`marketingListTemplates` `marketingCreateTemplate` `marketingToggleTemplate` `marketingIssueCoupon` `marketingListCoupons` `marketingCancelCoupon` `marketingMemberCoupons` `marketingClaimCoupon` `marketingPreviewCoupon`。
 
@@ -388,7 +400,7 @@ Prisma 模型（`prisma/schema.prisma`，SQLite）：
 
 - 信道：`reminderList` `reminderMarkDone` `reminderDismiss` `reminderScan`。
 
-- 要点：引擎 `src/lib/reminders.ts`，`refKey` 幂等键（`type:refId[:年度]`）；启动链第4步自动扫描；`StoreSettings.reminderEnabled` 总开关。
+- 要点：引擎 `src/lib/reminders.ts`，`refKey` 幂等键（`type:refId[:年度]`）；启动链第4步自动扫描；提醒常开、无总开关（历史字段 `StoreSettings.reminderEnabled` 保留列但不再读取）。
 
 ### 6.15 忘记密码（登录页本地重置）
 
@@ -402,18 +414,20 @@ Prisma 模型（`prisma/schema.prisma`，SQLite）：
 
 ### 6.16 系统设置
 
-入口：`/settings/[section]`，6 个子页（`settings-nav.ts` 为唯一注册表）：
+入口：`/settings/[section]`，6 个子页（`settings-nav.ts` 为唯一注册表，按「主体 → 业务规则 → 系统维护」排列；历史别名 `member-levels` 归一到 `member-rules`）：
 
 | 子页 | 能力 |
 | ----- | ------------------------------------------------------------------------- |
-| 门店信息  | 店名/电话/营业时间 |
-| 收银与提醒 | 智能提醒总开关、寄养默认押金 |
-| 会员规则  | 会员有效期、权益判定、退卡规则 |
-| 等级与折扣 | 等级数量 / 名称 / 充值门槛 / 保级门槛 / 三类折扣 |
-| 员工名册  | 员工新增 / 编辑 / 停用，岗位 / 入职日期 / 底薪 |
-| 存储与备份 | 本地库路径/大小展示、打开数据目录、**手动备份 / 恢复**（VACUUM INTO 一致性快照） |
+| 门店与账号 | 店名 / 电话 + 登录账号头像与昵称（压缩 data URL 存 `User.image`，仅本机，随 DB 备份） |
+| 员工名册 | 员工新增 / 编辑 / 停用 / 办理离职（离职日期 / 原因 / 交接说明），岗位 / 入职日期 / 底薪 |
+| 寄养计费 | 寄养默认押金与笼位预设日价（路由 ID 保留 `cashier`） |
+| 会员与等级 | 会员有效期、到期提醒、权益判定、退卡规则 + 等级数量 / 名称 / 充值门槛 / 保级门槛 / 三类折扣（路由 ID 保留 `member-rules`） |
+| 数据备份 | 本地库路径/大小展示、打开数据目录、**手动备份 / 恢复**（VACUUM INTO 一致性快照） |
+| 界面外观 | 界面明暗与品牌色，即时生效并自动保存 |
 
-信道：`settingsGet` `settingsUpdateStore` `settingsUpdateBilling` `settingsUpdateMemberRules` `settingsUpdatePrefs` `settingsStaffList` `settingsStaffCreate` `settingsStaffUpdate` `settingsStaffToggle`；数据存储 `storageInfo` `storageBackup` `storageListBackups` `storageRestore` `storageOpenDir` `storageOpenBackupDir` `storageChooseBackupDir` `storageResetBackupDir`。
+内容区统一填满可用宽度（不复设 `max-w-*`），表单控件局部限宽、表格自然铺满；会员与等级页内「等级与折扣」表置顶，三张规则卡按网格排布，规则卡与等级表各自保存、统一未保存守卫。
+
+信道：`settingsGet` `settingsUpdateStore`（一次事务写 `StoreSettings` 与当前 `User`，可选 `accountProfile`）`settingsUpdateBilling` `settingsUpdateMemberRules` `settingsStaffList` `settingsStaffCreate` `settingsStaffUpdate` `settingsStaffToggle` `settingsStaffResign` `settingsStaffReinstate` `settingsStaffResignPreview`；数据存储 `storageInfo` `storageBackup` `storageListBackups` `storageRestore` `storageOpenDir` `storageOpenBackupDir` `storageChooseBackupDir` `storageResetBackupDir`。
 
 ### 6.17 全局搜索
 
@@ -450,7 +464,7 @@ Prisma 模型（`prisma/schema.prisma`，SQLite）：
 6. **退款**：`refundedAmount` 累计校验防超额；库存回库、套餐作废、余额按比例回补；优惠券恢复（已过期则恢复为 `EXPIRED`）。
 7. **寄养**：押金抵充（DEPOSIT，多退到余额）；离店单事务结算。
 8. **员工**：`Staff` 为唯一人员来源，关联订单 / 预约 / 寄养；老板本人不建员工档案，开单不强制选人。
-9. **提醒**：幂等键 `refKey`；生日按年度区分；关总开关不再生成新提醒。
+9. **提醒**：幂等键 `refKey`；生日按年度区分；提醒常开，不再提供关闭总开关。
 10. **试用/订阅/买断（未实施，仅设计目标）**：规划为试用 30 天、到期→只读+导出、订阅到期降级试用、买断永久、离线宽限 72h；当前版本无此机制，不要在业务代码中假设它存在。
 
 ***

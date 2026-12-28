@@ -1451,6 +1451,11 @@ export type SoldPackageRow = {
   totalTimes: number;
   /** 已核销次数 */
   redeemedTimes: number;
+  /**
+   * 剩余次数（按项目类型分列后汇总）。
+   * 缺省时回退 `totalTimes − redeemedTimes`（旧口径，仅单类型次卡等价）。
+   */
+  remainingTimes?: number;
   /** 套餐售价（元） */
   price: number;
 };
@@ -1472,12 +1477,15 @@ export function computePackageBalance(rows: SoldPackageRow[]): {
 } {
   let totalTimes = 0;
   let redeemedTimes = 0;
+  let remainingTimes = 0;
   let remainingValue = 0;
   let activeCount = 0;
   for (const r of rows) {
     totalTimes += r.totalTimes;
     redeemedTimes += r.redeemedTimes;
-    const remaining = Math.max(0, r.totalTimes - r.redeemedTimes);
+    // 剩余次数优先用「按项目类型分列」的汇总值（COMBO 套餐下与汇总口径不等）
+    const remaining = Math.max(0, r.remainingTimes ?? (r.totalTimes - r.redeemedTimes));
+    remainingTimes += remaining;
     if (r.status === "ACTIVE" && remaining > 0) {
       activeCount += 1;
       // 售价按次数折算剩余价值
@@ -1489,9 +1497,267 @@ export function computePackageBalance(rows: SoldPackageRow[]): {
     activeCount,
     totalTimes,
     redeemedTimes,
-    remainingTimes: Math.max(0, totalTimes - redeemedTimes),
+    remainingTimes,
     redeemRate: totalTimes > 0 ? round4(redeemedTimes / totalTimes) : null,
     remainingValue: round2(remainingValue),
+  };
+}
+
+// ============ 销量排行（净额口径） ============
+
+/** 排行明细行（服务 / 商品） */
+export type SalesRankSourceRow = {
+  /** 服务 id / 商品 id */
+  refId: string | null;
+  quantity: number;
+  refundedQuantity: number;
+};
+
+/**
+ * 销量排行聚合（净额口径）。
+ *
+ * 有效销量 = 数量 − 已退数量。
+ *
+ * 历史实现用 SQL 的 `SUM(quantity)`，把退款掉的商品 / 服务仍算进销量：
+ * 卖 10 件全退的商品，排行榜仍显示销量 10 并排第一 —— 与同页「营业额 / 收入构成」
+ * 已按净额扣减的口径打架，也会让「滞销（本期没卖）」的判定失真。
+ *
+ * 有效销量为 0 的条目不进榜（与「本期零销量」不冲突）。
+ */
+export function aggregateSalesRank(rows: SalesRankSourceRow[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    if (!r.refId) continue;
+    const net = Math.max(0, r.quantity - r.refundedQuantity);
+    if (net === 0) continue;
+    out.set(r.refId, (out.get(r.refId) ?? 0) + net);
+  }
+  return out;
+}
+
+// ============ 商品销售汇总（导出用） ============
+
+export type GoodsExportSourceRow = {
+  productId: string | null;
+  name: string;
+  barcode: string | null;
+  quantity: number;
+  refundedQuantity: number;
+  /** 行级实付（已分摊整单优惠 / 券 / 抹零） */
+  paidAmount: number;
+  /** 行级已退金额 */
+  refundedAmount: number;
+  /** 进价快照（结算时冻结）；历史订单可能为 null */
+  costPrice: number | null;
+  /** 商品当前进价（快照缺失时兜底，与看板一致） */
+  currentCostPrice: number | null;
+};
+
+export type GoodsExportRow = {
+  name: string;
+  barcode: string | null;
+  /** 净销量（已扣退款数量） */
+  quantity: number;
+  /** 净销售额（元） */
+  sales: number;
+  /** 净成本（元） */
+  cost: number;
+  grossProfit: number;
+};
+
+/**
+ * 商品销售汇总（导出用）—— 与看板「收入构成」「商品成本」**同口径**。
+ *
+ * 历史实现用折前 `subtotal` 且不扣退款，导出的数字与页面上看到的收入构成对不上，
+ * 财务对账时两个数字打架。现在统一为：
+ *   · 销售额 = 行级实付净额（`paidAmount` − `refundedAmount`），与收入构成同源
+ *   · 净销量 = `quantity` − `refundedQuantity`
+ *   · 成本   = 进价快照 × 净销量（快照缺失用当前进价，与看板一致）
+ */
+export function computeGoodsExport(rows: GoodsExportSourceRow[]): GoodsExportRow[] {
+  const buckets = new Map<string, GoodsExportRow>();
+  for (const r of rows) {
+    if (!r.productId) continue;
+    const netQty = Math.max(0, r.quantity - r.refundedQuantity);
+    const netAmount = r.paidAmount - r.refundedAmount;
+    const unit = r.costPrice ?? r.currentCostPrice;
+    const b = buckets.get(r.productId) ?? {
+      name: r.name,
+      barcode: r.barcode,
+      quantity: 0,
+      sales: 0,
+      cost: 0,
+      grossProfit: 0,
+    };
+    b.quantity += netQty;
+    b.sales += netAmount;
+    if (netQty > 0 && unit !== null && unit !== undefined) b.cost += unit * netQty;
+    buckets.set(r.productId, b);
+  }
+  return [...buckets.values()]
+    .map((b) => ({
+      ...b,
+      sales: round2(b.sales),
+      cost: round2(b.cost),
+      grossProfit: round2(b.sales - b.cost),
+    }))
+    // 完全退净（净销量 0）的商品不进汇总，避免导出一堆 0 行
+    .filter((b) => b.quantity > 0)
+    .sort((a, b) => b.sales - a.sales);
+}
+
+// ============ 套餐次数（按项目类型分列） ============
+
+export type PackageItemKind = "SERVICE" | "PRODUCT";
+
+/**
+ * 套餐核销的项目类型判定：只认 SERVICE / PRODUCT。
+ * 其余值（含 null —— 旧数据的 orderItem 被删）视为「类型未知」，
+ * 与结算校验（`usedForKind` 只匹配同 kind）的行为保持一致。
+ */
+export function redemptionKindOf(
+  kind: string | null | undefined
+): PackageItemKind | null {
+  return kind === "SERVICE" || kind === "PRODUCT" ? kind : null;
+}
+
+/** 套餐构成 → 次数配额（只保留 SERVICE / PRODUCT，其余类型不参与核销计数） */
+export function packageQuotas(
+  items: { kind: string; quantity: number }[]
+): PackageQuota[] {
+  return items.flatMap((i) => {
+    const kind = redemptionKindOf(i.kind);
+    return kind ? [{ kind, quantity: i.quantity }] : [];
+  });
+}
+
+/** 套餐内一个项目类型的次数配额（每张卡相同） */
+export type PackageQuota = {
+  kind: PackageItemKind;
+  /** 该类型的总次数 */
+  quantity: number;
+};
+
+/** 一次核销（带被核销的项目类型） */
+export type PackageUsageRow = {
+  /** 被核销的项目类型；null = 旧数据无法判定 */
+  kind: PackageItemKind | null;
+  quantity: number;
+};
+
+/** 一张已售套餐卡的输入 */
+export type PackageUsageInput = {
+  packageId: string;
+  /** ACTIVE / EXPIRED / USED_UP / CANCELLED */
+  status: string;
+  /** 套餐售价（元） */
+  price: number;
+  /** 每张卡各项目类型的次数配额 */
+  quotas: PackageQuota[];
+  /** 该卡的核销记录 */
+  usages: PackageUsageRow[];
+};
+
+/** 分类型的次数账 */
+export type PackageKindUsage = {
+  kind: PackageItemKind;
+  /** 该类型的总次数 */
+  totalQuantity: number;
+  /** 已核销次数（仅统计同类型） */
+  usedQuantity: number;
+  /** 剩余次数 */
+  remainingQuantity: number;
+};
+
+export type PackageUsage = {
+  packageId: string;
+  status: string;
+  price: number;
+  /** 汇总：各类型次数之和 */
+  totalQuantity: number;
+  /** 汇总：各类型已用之和 */
+  usedQuantity: number;
+  /** 汇总：各类型剩余之和 */
+  remainingQuantity: number;
+  /** 分类型明细（权威口径） */
+  byKind: PackageKindUsage[];
+  /** 是否还有可用次数（任一类型剩余 > 0） */
+  hasRemaining: boolean;
+};
+
+/**
+ * 按项目类型分列计算每张套餐卡的已用 / 剩余次数。
+ *
+ * 口径必须与结算时的核销限制一致（见 `src/lib/ledger.ts` 的 `usedForKind`）：
+ * 已用次数**只统计同一项目类型**的核销记录。
+ *
+ * 历史实现用「总次数 − 总核销」的汇总口径，在 COMBO 套餐上会失真：
+ * 服务 3 次已用满、洗护 2 次没用，汇总说「剩 2 次」，实际服务已 0 次 ——
+ * 收银台核销服务会报「套餐次数不足」，而页面看着还有次数。
+ *
+ * `kind = null` 的核销记录（旧数据：orderItem 被删）不计入任何类型 ——
+ * 这与结算校验的行为一致（`usedForKind` 只匹配同 kind），避免统计比校验更严。
+ */
+export function computePackageUsages(rows: PackageUsageInput[]): PackageUsage[] {
+  return rows.map((r) => {
+    const byKind: PackageKindUsage[] = r.quotas.map((q) => {
+      const used = r.usages
+        .filter((u) => u.kind === q.kind)
+        .reduce((s, u) => s + u.quantity, 0);
+      const total = Math.max(0, q.quantity);
+      return {
+        kind: q.kind,
+        totalQuantity: total,
+        usedQuantity: used,
+        remainingQuantity: Math.max(0, total - used),
+      };
+    });
+    const totalQuantity = byKind.reduce((s, x) => s + x.totalQuantity, 0);
+    const usedQuantity = byKind.reduce((s, x) => s + x.usedQuantity, 0);
+    const remainingQuantity = byKind.reduce((s, x) => s + x.remainingQuantity, 0);
+    return {
+      packageId: r.packageId,
+      status: r.status,
+      price: r.price,
+      totalQuantity,
+      usedQuantity,
+      remainingQuantity,
+      byKind,
+      hasRemaining: remainingQuantity > 0,
+    };
+  });
+}
+
+export type PackageRedemptionRate = {
+  /** 总可核销次数（各卡各项目类型次数之和） */
+  totalTimes: number;
+  /** 已核销次数 */
+  redeemedTimes: number;
+  /** 核销率（0-100，恒 ≤ 100） */
+  rate: number;
+};
+
+/**
+ * 套餐核销率。
+ *
+ * 分母是**总可核销次数**（每张卡各项目类型次数之和），不是套餐张数。
+ * 历史实现用「张数」当分母、「核销次数」当分子 —— 次卡（1 张含 10 次）核销满
+ * 会算出 1000% 的核销率，是明显的错误指标。
+ */
+export function computePackageRedemptionRate(usages: PackageUsage[]): PackageRedemptionRate {
+  let totalTimes = 0;
+  let redeemedTimes = 0;
+  for (const u of usages) {
+    totalTimes += u.totalQuantity;
+    redeemedTimes += u.usedQuantity;
+  }
+  return {
+    totalTimes,
+    redeemedTimes,
+    rate:
+      totalTimes > 0
+        ? Math.min(100, Math.round((redeemedTimes / totalTimes) * 100))
+        : 0,
   };
 }
 

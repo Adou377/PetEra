@@ -215,12 +215,19 @@ function TypesTab({ onCreate, reloadKey }: { onCreate: () => void; reloadKey: nu
                   ))}
                 </div>
 
-                <div className="mt-3 flex items-center justify-between border-t border-border/40 pt-2.5 text-caption text-muted-foreground">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 border-t border-border/40 pt-2.5 text-caption text-muted-foreground">
                   <span>
                     已售 <span className="tabular font-medium">{t.soldCount}</span> 份
                   </span>
                   <span>
-                    已核销 <span className="tabular font-medium">{t.redeemedCount}</span> 次
+                    已核销{" "}
+                    <span className="tabular font-medium">
+                      {t.redeemedCount}/{t.totalTimes}
+                    </span>{" "}
+                    次
+                  </span>
+                  <span className="tabular font-medium text-foreground">
+                    {t.redemptionRate}%
                   </span>
                 </div>
               </motion.div>
@@ -292,8 +299,27 @@ function SoldTab() {
                   <StatusBadge status={p.status} />
                 </Td>
                 <Td className="tabular text-right">
-                  <span className="font-medium">{p.usedQuantity}</span>
-                  <span className="text-muted-foreground"> / {p.totalQuantity}</span>
+                  {/* COMBO 套餐按项目类型分列展示：汇总值会失真
+                      （服务用满、洗护没用时汇总说「剩 2 次」，实际服务已 0 次） */}
+                  {p.items.length > 1 ? (
+                    <div className="space-y-0.5">
+                      {p.items.map((it) => (
+                        <div key={it.kind} className="text-caption">
+                          {it.name}{" "}
+                          <span className="font-medium">{it.usedQuantity}</span>
+                          <span className="text-muted-foreground">
+                            {" "}
+                            / {it.totalQuantity}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <>
+                      <span className="font-medium">{p.usedQuantity}</span>
+                      <span className="text-muted-foreground"> / {p.totalQuantity}</span>
+                    </>
+                  )}
                 </Td>
                 <Td className="tabular text-right text-caption text-muted-foreground">
                   {formatDate(p.purchasedAt)}

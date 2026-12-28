@@ -134,8 +134,7 @@ export function RemindersPage() {
     startScan(async () => {
       const r = await scanRemindersNow();
       if (r.ok) {
-        if (r.disabled) toast.info("智能提醒总开关已关闭");
-        else if (r.created === 0 && r.resolved === 0) toast.success("没有新的提醒");
+        if (r.created === 0 && r.resolved === 0) toast.success("没有新的提醒");
         else
           toast.success(
             `扫描完成：新增 ${r.created} 条${r.resolved ? `，自动完成 ${r.resolved} 条` : ""}`

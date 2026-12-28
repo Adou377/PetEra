@@ -1,18 +1,16 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { updateBillingRules, updatePrefs } from "@/app/(app)/settings/actions";
+import { updateBillingRules } from "@/app/(app)/settings/actions";
 import { SettingsDataGate, useSettingsData } from "@/components/settings/settings-data-provider";
 import { useUnsavedGuard } from "@/components/settings/unsaved-guard";
 import {
-  SettingsCard,
   SettingsField,
   SettingsFormCard,
   SettingsSection,
   focusInvalidField,
   type SettingsSaveOutcome,
 } from "@/components/settings/settings-form";
-import { SwitchField } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 
 export function CashierSection() {
@@ -22,9 +20,6 @@ export function CashierSection() {
     </SettingsDataGate>
   );
 }
-
-type SwitchKey = "reminder";
-type SwitchStatus = { tone: "pending" | "saved" | "error"; text: string };
 
 const RATE_FIELDS = [
   { key: "small", id: "cashier-small-rate", label: "小笼预设日价（元）" },
@@ -39,10 +34,6 @@ const EMPTY_ERRORS: Partial<Record<keyof BillingFields, string>> = {};
 
 function CashierForm() {
   const { data, mutate } = useSettingsData();
-  const [reminderEnabled, setReminderEnabled] = useState(data!.prefs.reminderEnabled);
-  const [pendingKey, setPendingKey] = useState<SwitchKey | null>(null);
-  const [switchStatus, setSwitchStatus] = useState<Partial<Record<SwitchKey, SwitchStatus>>>({});
-
   const toRateInput = (value: number) => (value === 0 ? "" : String(Number(value.toFixed(2))));
   const initialFields: BillingFields = {
     deposit: String(Number(data!.billing.boardingDefaultDeposit.toFixed(2))),
@@ -66,38 +57,6 @@ function CashierForm() {
     setErrors((prev) => ({ ...prev, [key]: undefined }));
     setOutcome("idle");
     setErrorMessage(null);
-  };
-
-  const toggle = async (key: SwitchKey, next: boolean) => {
-    if (pendingKey) return;
-    const previous = reminderEnabled;
-
-    // 乐观更新：先给反馈，失败再回滚，成功不弹 toast
-    setReminderEnabled(next);
-    setPendingKey(key);
-    setSwitchStatus((status) => ({ ...status, [key]: { tone: "pending", text: "保存中…" } }));
-
-    try {
-      const result = await updatePrefs({ reminderEnabled: next });
-      if (!result.ok) throw new Error(result.error);
-
-      mutate((previousData) => ({
-        ...previousData,
-        prefs: { ...previousData.prefs, reminderEnabled: next },
-      }));
-      setSwitchStatus((status) => ({ ...status, [key]: { tone: "saved", text: "已保存" } }));
-    } catch (reason) {
-      setReminderEnabled(previous);
-      setSwitchStatus((status) => ({
-        ...status,
-        [key]: {
-          tone: "error",
-          text: reason instanceof Error ? reason.message : "保存失败，已恢复原状态",
-        },
-      }));
-    } finally {
-      setPendingKey(null);
-    }
   };
 
   const saveBilling = useCallback(async (): Promise<boolean> => {
@@ -186,22 +145,6 @@ function CashierForm() {
 
   return (
     <SettingsSection>
-      <SettingsCard
-        title="收银台偏好"
-        description="切换即生效并自动保存"
-      >
-        <div className="divide-y divide-border/50">
-          <SwitchField
-            label="智能提醒"
-            description="关闭后不再生成新提醒，已有提醒保留"
-            checked={reminderEnabled}
-            onCheckedChange={(next) => toggle("reminder", next)}
-            disabled={pendingKey === "reminder"}
-            status={switchStatus.reminder}
-          />
-        </div>
-      </SettingsCard>
-
       <SettingsFormCard
         title="寄养默认计费参数"
         description="预设价只影响后续新增笼位"
@@ -218,7 +161,7 @@ function CashierForm() {
         }}
         saveLabel="保存计费参数"
       >
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <SettingsField
             id="cashier-deposit"
             label="默认押金（元）"

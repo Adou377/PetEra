@@ -25,6 +25,7 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatYuan } from "@/lib/format";
+import { formatCouponBenefit, formatCouponFactor } from "@/lib/coupon-display";
 import { MEMBER_LOOKUP_HINT, searchMemberDirectory } from "@/lib/member-lookup";
 import {
   listCouponTemplates,
@@ -208,7 +209,7 @@ export function MarketingPage() {
                             {t.type === "FIXED_AMOUNT" ? "满减" : "折扣"}
                             {t.type === "FIXED_AMOUNT"
                               ? ` ¥${formatYuan(t.value)}`
-                              : ` ${t.value}%`}
+                              : ` ${formatCouponFactor(t.value)} 折`}
                             {t.threshold > 0 ? `（满 ${formatYuan(t.threshold)} 可用）` : "（无门槛）"}
                           </div>
                         </div>
@@ -286,7 +287,7 @@ export function MarketingPage() {
                           <Td className="tabular font-mono text-sm font-semibold">{c.code}</Td>
                           <Td>{c.templateName}</Td>
                           <Td className="tabular text-caption">
-                            {c.type === "FIXED_AMOUNT" ? `减 ¥${formatYuan(c.value)}` : `${c.value}% 折`}
+                            {formatCouponBenefit(c.type, c.value)}
                             {c.threshold > 0 ? ` / 满${formatYuan(c.threshold)}` : ""}
                           </Td>
                           <Td className="text-caption">
@@ -401,6 +402,9 @@ function NewTemplateDialog({ onCreated }: { onCreated: () => void }) {
     if (!name.trim()) return toast.error("请填写模板名称");
     const val = Number(value);
     if (!(val > 0)) return toast.error("请填写优惠值");
+    if (type === "DISCOUNT" && !(val >= 1 && val <= 99)) {
+      return toast.error("折扣券的减免百分比需在 1-99 之间");
+    }
     if (!startAt || !endAt) return toast.error("请选择活动起止时间");
 
     setPending(true);
@@ -435,7 +439,7 @@ function NewTemplateDialog({ onCreated }: { onCreated: () => void }) {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent size="form">
           <DialogHeader>
-            <DialogTitle hint="折扣券按百分比（1–99）">新建券模板</DialogTitle>
+            <DialogTitle hint="折扣券填减免百分比（1–99）：填 10 = 减 10%，即 9 折">新建券模板</DialogTitle>
           </DialogHeader>
           <form onSubmit={submit} className="space-y-3">
             <div>
@@ -451,18 +455,18 @@ function NewTemplateDialog({ onCreated }: { onCreated: () => void }) {
                   className="mt-1"
                   options={[
                     { value: "FIXED_AMOUNT", label: "满减（减 Y 元）" },
-                    { value: "DISCOUNT", label: "折扣（Y%）" },
+                    { value: "DISCOUNT", label: "折扣（减 Y%）" },
                   ]}
                 />
               </div>
               <div>
-                <Label>{type === "FIXED_AMOUNT" ? "减额（元）" : "折扣百分比"}</Label>
+                <Label>{type === "FIXED_AMOUNT" ? "减额（元）" : "减免百分比"}</Label>
                 <Input
                   type="number"
                   min={0}
                   value={value}
                   onChange={(e) => setValue(e.target.value)}
-                  placeholder={type === "FIXED_AMOUNT" ? "如 20" : "如 9（即 9%）"}
+                  placeholder={type === "FIXED_AMOUNT" ? "如 20" : "如 10（即减 10%，9 折）"}
                 />
               </div>
               <div>
@@ -617,9 +621,7 @@ function IssueDialog({ template, onDone }: { template: CouponTemplateView; onDon
               <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted/40 px-3 py-2 text-caption">
                 <span className="text-muted-foreground">
                   优惠：
-                  {template.type === "FIXED_AMOUNT"
-                    ? `减 ¥${formatYuan(template.value)}`
-                    : `${template.value}% 折扣`}
+                  {formatCouponBenefit(template.type, template.value)}
                 </span>
                 <span className="text-muted-foreground">
                   门槛：{template.threshold > 0 ? `满 ¥${formatYuan(template.threshold)}` : "无门槛"}

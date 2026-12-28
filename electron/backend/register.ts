@@ -140,9 +140,9 @@ export function registerAll(): void {
   registerChannel(Channel.appointmentSearchMembers, appointments.searchAppointmentMembers);
   registerChannel(Channel.appointmentCreate, appointments.createAppointment);
   registerChannel(Channel.appointmentCheckIn, appointments.checkInAppointment);
-  // 取消=状态置 CANCELLED，与更新共用同一 handler
+  // 取消=独立 handler（只允许置 CANCELLED），与「更新状态」不是一回事
   registerChannel(Channel.appointmentUpdate, appointments.updateAppointmentStatus);
-  registerChannel(Channel.appointmentCancel, appointments.updateAppointmentStatus);
+  registerChannel(Channel.appointmentCancel, appointments.cancelAppointment);
 
   // ===== 寄养 =====
   registerChannel(Channel.boardingSummary, boarding.getBoardingSummary);
@@ -181,6 +181,7 @@ export function registerAll(): void {
   registerChannel(Channel.commissionMarkPaid, commission.markCommissionPeriodPaid);
   registerChannel(Channel.commissionVoidPeriod, commission.voidCommissionPeriod);
   registerChannel(Channel.commissionResetPeriod, commission.resetCommissionPeriod);
+  registerChannel(Channel.commissionDeletePeriod, commission.deleteCommissionPeriod);
 
   // ===== P1-D：营销 =====
   registerChannel(Channel.marketingListTemplates, marketing.listCouponTemplates);
@@ -202,7 +203,9 @@ export function registerAll(): void {
   registerChannel(Channel.settingsStaffCreate, settings.createStaff);
   registerChannel(Channel.settingsStaffUpdate, settings.updateStaff);
   registerChannel(Channel.settingsStaffToggle, settings.toggleStaffActive);
-  registerChannel(Channel.settingsUpdatePrefs, settings.updatePrefs);
+  registerChannel(Channel.settingsStaffResign, settings.resignStaff);
+  registerChannel(Channel.settingsStaffReinstate, settings.reinstateStaff);
+  registerChannel(Channel.settingsStaffResignPreview, settings.getStaffResignPreview);
   // 会员体系规则（储值即会员）
   registerChannel(Channel.settingsUpdateMemberRules, settings.updateMemberRules);
 
