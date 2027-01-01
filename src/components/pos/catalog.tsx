@@ -759,7 +759,7 @@ function PackageCard({
   );
 }
 
-// 空态提示：带菜单名时，名称以品牌色文本按钮呈现并跳转对应管理页
+// 空态提示：带菜单名时，名称以品牌色下划线链接呈现并跳转对应管理页（与系统设置内联跳转链接同款）
 function EmptyHint({
   message,
   href,
@@ -778,7 +778,7 @@ function EmptyHint({
         <Button
           variant="link"
           size="sm"
-          className="h-auto px-0 text-caption font-medium"
+          className="h-auto px-0 text-caption font-medium underline underline-offset-2"
           render={<Link href={href} />}
         >
           {cta}

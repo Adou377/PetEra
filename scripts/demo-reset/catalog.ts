@@ -5,7 +5,7 @@ import { catalog, type Cage, type PkgType, type Prod, type Sku, type Staff, type
 export function buildCatalog(now: Date) {
   buildStaff();
   buildServices();
-  buildProducts(now);
+  buildProducts();
   buildCages();
   buildPkgTypes();
 }
@@ -117,7 +117,7 @@ let barcodeSeq = 50001;
 function nextBarcode(): string {
   return `69${String(barcodeSeq++).padStart(11, "0")}`;
 }
-function buildProducts(now: Date) {
+function buildProducts() {
   const brandIds: Record<string, string> = {};
   for (const b of ["萌宠优选", "爱宠堂", "汪汪队", "皇家精选", "猫界严选"]) {
     const id = genId("brd");

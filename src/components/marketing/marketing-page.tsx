@@ -40,6 +40,7 @@ import type {
   CouponTemplateView,
   CouponView,
 } from "@/app/(app)/marketing/actions";
+import { EmptyState } from "@/components/ui/empty-state";
 
 const COUPON_STATUS: Record<string, { text: string; cls: string }> = {
   AVAILABLE: { text: "可用", cls: "bg-success/10 text-success" },
@@ -264,7 +265,13 @@ export function MarketingPage() {
               {coupons === null ? (
                 <DataTableState>加载中…</DataTableState>
               ) : coupons.coupons.length === 0 ? (
-                <DataTableState>暂无券记录</DataTableState>
+                <DataTableState>
+                <EmptyState
+                  compact
+                  title="还没有发出的券"
+                  hint="在「券模板」创建模板并发放后，券会显示在这里"
+                />
+              </DataTableState>
               ) : (
                 <table className="w-full text-left">
                   <thead>

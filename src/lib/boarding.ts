@@ -219,7 +219,7 @@ async function resolveExtraLinesRaw(
         include: { orderItem: { select: { redeemKind: true } } },
       });
       const usedForKind = redemptions
-        .filter((r) => r.orderItem?.redeemKind === line.redeemKind)
+        .filter((r) => (r.redeemKind ?? r.orderItem?.redeemKind) === line.redeemKind)
         .reduce((s, r) => s + r.quantity, 0);
       if (usedForKind + line.quantity > pkgItem.quantity) {
         throw new Error(`套餐次数不足：${pkg.packageType.name}`);

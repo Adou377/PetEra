@@ -2,6 +2,7 @@
 
 // 数据存储：本地 SQLite 路径/大小、打开数据目录、备份与恢复。
 // 全部为本地文件操作，不依赖网络。
+import { formatDateTimeWithSeconds as formatTime } from "@/lib/date";
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
@@ -38,12 +39,6 @@ function formatBytes(n: number | null): string {
   return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-function formatTime(iso: string | null): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("zh-CN", { hour12: false });
-}
 
 export function StoragePanel() {
   const [info, setInfo] = useState<StorageInfo | null>(null);

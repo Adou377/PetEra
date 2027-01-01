@@ -15,30 +15,59 @@ import {
 import { useAuth } from "@/providers/auth-provider";
 import { cn } from "@/lib/utils";
 import { resolveAvatarSrc } from "@/lib/avatar";
+import { isDesktopEnv } from "@/lib/ipc/client";
+import { setPostSignOutPath } from "@/providers/auth-provider";
 import { toast } from "sonner";
 import { useMemberLookup } from "@/providers/member-lookup-provider";
 import { MEMBER_LOOKUP_HINT } from "@/lib/contract/member-lookup";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { ClientDownloadIconButton } from "@/components/download/client-download-entry";
 import { NewMemberDialog } from "@/components/members/new-member-dialog";
 import { listReminders } from "@/app/(app)/reminders/actions";
 
 export function Topbar() {
   const router = useRouter();
-  const { user, signOut } = useAuth();
+  const { user, signOut, mode, storeId, stores, switchStore, cloudSignOut } = useAuth();
   const { open: openLookup } = useMemberLookup();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [newMemberOpen, setNewMemberOpen] = useState(false);
+  const [pendingStoreId, setPendingStoreId] = useState<string | null>(null);
+  const [switching, setSwitching] = useState(false);
 
   const name = user?.name || "老板";
   const avatarSrc = resolveAvatarSrc(user?.image);
   const isMac =
     typeof window !== "undefined" && window.desktop?.platform === "darwin";
 
+  // Popover 关闭与 Dialog 打开若在同一事件内完成，Base UI 的 outside-press 会把新弹窗一起关掉；
+  // 延后一帧再开确认弹窗，保证菜单先完成卸载。
+  const openAfterMenuClose = (open: () => void) => {
+    setMenuOpen(false);
+    setTimeout(open, 60);
+  };
+
   const handleSignOut = async () => {
-    await signOut();
+    // 退出落点与刚退出的模式一致：本机回本机入口、云端回云端入口（浏览器只有云端）
+    const target = mode === "LOCAL" && isDesktopEnv() ? "/login" : "/cloud";
+    setPostSignOutPath(target);
+    if (mode === "CLOUD") await cloudSignOut();
+    else await signOut();
     toast.success("已退出登录");
-    router.push("/login");
+    router.push(target);
+  };
+
+  const handleSwitchStore = async () => {
+    if (!pendingStoreId) return;
+    setSwitching(true);
+    try {
+      const res = await switchStore(pendingStoreId);
+      if (res.ok) toast.success("已切换门店");
+      else toast.error(res.error ?? "切换门店失败");
+    } finally {
+      setSwitching(false);
+      setPendingStoreId(null);
+    }
   };
 
   return (
@@ -69,6 +98,8 @@ export function Topbar() {
         <ReminderBell />
 
         <ThemeToggle />
+
+        <ClientDownloadIconButton />
 
         <Popover.Root open={menuOpen} onOpenChange={setMenuOpen}>
           <Popover.Trigger
@@ -127,13 +158,29 @@ export function Topbar() {
                     </div>
                   </div>
                 </div>
+                {mode === "CLOUD" && stores.length > 1 && (
+                  <div className="border-b border-border/60 py-1">
+                    <div className="px-2.5 py-1 text-[11px] font-medium text-muted-foreground">切换门店</div>
+                    {stores.map((s) => (
+                      <Button
+                        key={s.id}
+                        variant="text"
+                        size="md"
+                        bareContent
+                        disabled={s.id === storeId}
+                        onClick={() => openAfterMenuClose(() => setPendingStoreId(s.id))}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm text-foreground transition-colors outline-none hover:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-60"
+                      >
+                        <span className="truncate">{s.name}</span>
+                        {s.id === storeId && <span className="text-[11px] text-primary-ink">当前</span>}
+                      </Button>
+                    ))}
+                  </div>
+                )}
                 <div className="pt-1">
                   <Button variant="text" size="md" bareContent
                     type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setConfirmOpen(true);
-                    }}
+                    onClick={() => openAfterMenuClose(() => setConfirmOpen(true))}
                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-foreground transition-colors outline-none hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/50"
                   >
                     <LogOut className="h-4 w-4" />
@@ -152,15 +199,16 @@ export function Topbar() {
             <DialogTitle>退出登录</DialogTitle>
           </DialogHeader>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            退出后将返回登录页，如需继续使用请重新登录。
+            退出后将返回当前使用模式的登录入口，如需继续使用请重新登录。
           </p>
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setConfirmOpen(false)}>
+            <Button variant="secondary" data-offline-allowed onClick={() => setConfirmOpen(false)}>
               <X className="h-4 w-4" />
               取消
             </Button>
             <Button
               variant="text" danger
+              data-offline-allowed
               onClick={() => {
                 setConfirmOpen(false);
                 handleSignOut();
@@ -168,6 +216,26 @@ export function Topbar() {
             >
               <LogOut className="h-4 w-4" />
               退出登录
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={pendingStoreId !== null} onOpenChange={(open) => !open && setPendingStoreId(null)}>
+        <DialogContent size="confirm">
+          <DialogHeader>
+            <DialogTitle>切换门店</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            切换将清空当前未保存内容，并退出到新门店上下文；确认继续？
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" data-offline-allowed onClick={() => setPendingStoreId(null)}>
+              <X className="h-4 w-4" />
+              取消
+            </Button>
+            <Button loading={switching} loadingLabel="切换中…" onClick={handleSwitchStore}>
+              确认切换
             </Button>
           </div>
         </DialogContent>

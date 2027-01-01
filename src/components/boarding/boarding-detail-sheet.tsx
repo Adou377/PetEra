@@ -1,5 +1,6 @@
 "use client";
 
+import { formatMonthDayTime as formatDateTime } from "@/lib/date";
 import { useEffect, useState } from "react";
 import { Dog, UserRound, LogOut, History, CalendarDays } from "lucide-react";
 import { toast } from "sonner";
@@ -154,11 +155,3 @@ function DetailRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}

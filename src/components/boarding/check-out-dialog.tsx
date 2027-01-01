@@ -16,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { DatePicker } from "@/components/ui/date-picker";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { toLocalDateTimeInput } from "@/lib/date";
+import { formatMonthDayTime as formatDateTime, toLocalDateTimeInput } from "@/lib/date";
 import { formatCents } from "@/lib/format";
 // 计费天数口径：与服务端、Electron 主进程共用同一实现
 import { boardingDays } from "@/lib/boarding-days";
@@ -407,11 +407,3 @@ function PreviewRow({
   );
 }
 
-function formatDateTime(iso: string) {
-  return new Date(iso).toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}

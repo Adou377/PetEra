@@ -3,13 +3,9 @@
 // 登录复用 better-auth（signInUsername 在 DB 写入 session 记录）；会话校验改为直接查
 // session 表（token 精确匹配 + 未过期 + 用户有效），绕开 HTTP cookie 签名层。
 import { z } from "zod";
-import { shell } from "electron";
 import bcrypt from "bcryptjs";
-import crypto from "node:crypto";
-import fs from "node:fs/promises";
-import path from "node:path";
 import { prisma } from "@/lib/prisma";
-import { getAuth, getRuntime } from "./runtime";
+import { getAuth } from "./runtime";
 import type { Ctx } from "../src/ipc";
 import type {
   SessionUser,
@@ -18,13 +14,9 @@ import type {
   RegisterInput,
   RegisterResult,
   InitResult,
-  PasswordResetRequestInput,
-  PasswordResetChallengeResult,
-  PasswordResetInput,
-  PasswordResetResult,
-  OpenResetFolderResult,
 } from "@/lib/contract/auth";
 import { isValidAccount, placeholderEmail } from "@/lib/account";
+import { revalidateLocalBindingCached } from "./binding-verify";
 
 function normalizeUser(u: unknown): SessionUser | null {
   const raw = u as Record<string, unknown> | null;
@@ -175,12 +167,28 @@ export async function verifyToken(token: string): Promise<SessionUser | null> {
     const session = await prisma.session.findUnique({ where: { token } });
     if (!session) return null;
     if (session.expiresAt.getTime() < Date.now()) return null;
+    // 多店选店前的临时令牌禁止访问任何业务数据（FR-02）
+    if (session.mode === "CLOUD" && !session.storeId) return null;
     const user = await prisma.user.findUnique({ where: { id: session.userId } });
     if (!user) return null;
     if ("active" in user && (user as { active?: boolean }).active === false) return null;
+    // P2-7：本机绑定会话在线时联网复核（成员被移除 / 账号停用立即失效；离线按本地会话规则）
+    if (session.mode !== "CLOUD" && session.storeId) {
+      const remote = await revalidateLocalBindingCached();
+      if (remote.reachable && !remote.ok) {
+        await prisma.session
+          .deleteMany({ where: { storeId: session.storeId, mode: "LOCAL" } })
+          .catch(() => {});
+        return null;
+      }
+    }
     const normalized = normalizeUser(user);
     if (!normalized) return null;
-    return normalized;
+    return {
+      ...normalized,
+      storeId: session.storeId ?? undefined,
+      mode: session.mode === "CLOUD" ? "CLOUD" : "LOCAL",
+    };
   } catch {
     return null;
   }
@@ -202,159 +210,4 @@ export async function signOut(_args: unknown, ctx: Ctx): Promise<{ ok: true }> {
     }
   }
   return { ok: true };
-}
-
-// ============ 忘记密码：本地重置码 ============
-// 单机离线场景无法发送短信/邮件：在本地数据目录写入一次性重置码文件，
-// 能读取该文件即等于拥有本机数据目录的访问权限（与数据库同级的信任边界，不额外降低安全性）。
-const RESET_CODE_FILE = "petera-password-reset.txt";
-const RESET_CODE_TTL_MS = 10 * 60 * 1000;
-const RESET_MAX_ATTEMPTS = 5;
-
-type ResetChallenge = {
-  code: string;
-  expiresAt: number;
-  attempts: number;
-};
-
-// 仅存于主进程内存：应用重启后重新生成即可，重启即失效也算额外保护
-const resetChallenges = new Map<string, ResetChallenge>();
-
-function getDataDir(): string {
-  const dbFile = getRuntime().config.dbFile;
-  if (!dbFile) throw new Error("本地数据库路径未初始化");
-  return path.dirname(dbFile);
-}
-
-function resetFilePath(): string {
-  return path.join(getDataDir(), RESET_CODE_FILE);
-}
-
-async function removeResetFile(): Promise<void> {
-  try {
-    await fs.rm(resetFilePath(), { force: true });
-  } catch {
-    /* 文件不存在或不可删时忽略 */
-  }
-}
-
-/** 生成重置码并写入数据目录文件（免登录；重置码 10 分钟内有效） */
-export async function requestPasswordReset(
-  args: PasswordResetRequestInput
-): Promise<PasswordResetChallengeResult> {
-  const account = args?.account?.trim() ?? "";
-  if (!account) return { ok: false, error: "请输入登录账号" };
-  if (!isValidAccount(account)) {
-    return { ok: false, error: "账号需为手机号（11 位）或邮箱" };
-  }
-  try {
-    const user = await prisma.user.findUnique({
-      where: { username: account },
-      select: { id: true, active: true },
-    });
-    if (!user) return { ok: false, error: "该账号未注册" };
-    if (user.active === false) return { ok: false, error: "账号已停用，无法重置密码" };
-
-    // 顺带清理已过期的挑战，避免内存里长期堆积
-    const now = Date.now();
-    for (const [key, item] of resetChallenges) {
-      if (item.expiresAt <= now) resetChallenges.delete(key);
-    }
-
-    const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, "0");
-    const expiresAt = now + RESET_CODE_TTL_MS;
-    resetChallenges.set(account, { code, expiresAt, attempts: 0 });
-
-    const filePath = resetFilePath();
-    const content = [
-      "宠纪 PetEra · 密码重置",
-      "",
-      `账号：${account}`,
-      `重置码：${code}`,
-      `有效期至：${new Date(expiresAt).toLocaleString("zh-CN")}`,
-      "",
-      "请在登录页点击「忘记密码」，输入上方重置码并设置新密码。",
-      "重置成功后本文件会自动删除；如非本人操作，请忽略并删除本文件。",
-    ].join("\n");
-    await fs.writeFile(filePath, content, "utf8");
-    return { ok: true, filePath, expiresAt: new Date(expiresAt).toISOString() };
-  } catch {
-    resetChallenges.delete(account);
-    return { ok: false, error: "重置码生成失败，请检查数据目录是否可写入" };
-  }
-}
-
-/** 校验重置码并设置新密码；成功后注销该账号的全部会话 */
-export async function resetPassword(args: PasswordResetInput): Promise<PasswordResetResult> {
-  const account = args?.account?.trim() ?? "";
-  const code = args?.code?.trim() ?? "";
-  const newPassword = args?.newPassword ?? "";
-  const confirmPassword = args?.confirmPassword ?? "";
-  if (!account) return { ok: false, error: "请输入登录账号" };
-  if (!code) return { ok: false, error: "请输入重置码" };
-  if (newPassword.length < 6) return { ok: false, error: "新密码至少 6 位" };
-  if (newPassword.length > 100) return { ok: false, error: "新密码最长 100 位" };
-  if (newPassword !== confirmPassword) return { ok: false, error: "两次输入的新密码不一致" };
-
-  const challenge = resetChallenges.get(account);
-  if (!challenge || challenge.expiresAt <= Date.now()) {
-    resetChallenges.delete(account);
-    await removeResetFile();
-    return { ok: false, error: "重置码已过期，请重新生成" };
-  }
-  if (challenge.code !== code) {
-    challenge.attempts += 1;
-    if (challenge.attempts >= RESET_MAX_ATTEMPTS) {
-      resetChallenges.delete(account);
-      await removeResetFile();
-      return { ok: false, error: "重置码错误次数过多，请重新生成" };
-    }
-    return {
-      ok: false,
-      error: `重置码不正确，还可尝试 ${RESET_MAX_ATTEMPTS - challenge.attempts} 次`,
-    };
-  }
-
-  try {
-    const user = await prisma.user.findUnique({
-      where: { username: account },
-      select: { id: true },
-    });
-    const credential = user
-      ? await prisma.account.findFirst({
-          where: { userId: user.id, providerId: "credential" },
-          select: { id: true },
-        })
-      : null;
-    if (!user || !credential) return { ok: false, error: "当前账号不支持重置密码" };
-
-    await prisma.account.update({
-      where: { id: credential.id },
-      data: { password: await bcrypt.hash(newPassword, 10) },
-    });
-    // 旧密码签发的会话全部失效，必须用新密码重新登录
-    await prisma.session.deleteMany({ where: { userId: user.id } });
-    resetChallenges.delete(account);
-    await removeResetFile();
-    return { ok: true };
-  } catch {
-    return { ok: false, error: "重置密码失败，请重试" };
-  }
-}
-
-/** 在系统文件管理器中定位重置码文件；文件不存在时打开数据目录 */
-export async function openResetFolder(_args: unknown): Promise<OpenResetFolderResult> {
-  try {
-    const filePath = resetFilePath();
-    try {
-      await fs.access(filePath);
-      shell.showItemInFolder(filePath);
-    } catch {
-      const message = await shell.openPath(getDataDir());
-      if (message) return { ok: false, error: message };
-    }
-    return { ok: true };
-  } catch {
-    return { ok: false, error: "无法打开数据目录" };
-  }
 }

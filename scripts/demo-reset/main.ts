@@ -69,7 +69,7 @@ async function main() {
       if (s.isCurrent) registerCurrentBoarding(s);
     }
     for (const s of checkOuts) {
-      if (s.isUnsettled) registerUnsettledCheckout(s, now);
+      if (s.isUnsettled) registerUnsettledCheckout(s);
       else settleBoarding(s, d);
     }
 

@@ -32,6 +32,7 @@ import { StocktakePanel } from "./stocktake-panel";
 import { BatchPanel } from "./batch-panel";
 import { MasterDataDialog } from "./master-data-dialog";
 import { inventoryToCsv, downloadCsv, nowStamp } from "@/lib/export-csv";
+import { EmptyState } from "@/components/ui/empty-state";
 
 // P1-B：效期状态标签展示
 const expiryTag: Record<ExpiryStatus, { text: string; cls: string } | null> = {
@@ -399,7 +400,7 @@ function ProductActions({
             {logs === null ? (
               <div className="text-caption text-muted-foreground">加载中…</div>
             ) : logs.length === 0 ? (
-              <div className="text-caption text-muted-foreground">暂无流水</div>
+              <EmptyState compact title="该商品还没有库存流水" hint="入库、出库、销售或盘点后会在这里留下记录" />
             ) : (
               logs.map((l) => (
                 <div

@@ -254,7 +254,10 @@ export async function scanReminders(
       if (ok) created++;
     }
 
-    // 7. 库存恢复自动处理：PENDING 库存预警对应商品已回升（或下架/删除）→ DONE
+    // 7. 库存恢复自动处理：PENDING 库存预警对应商品已回升（或下架/删除）→ 清除该提醒。
+    //    为什么是删除而不是置 DONE：refKey 是 `STOCK_LOW:<productId>` 唯一键，置 DONE 后
+    //    记录仍存在，createIfAbsent 会认为已生成过 —— 商品再次跌破阈值时永远不再提醒。
+    //    库存恢复 = 这件事已了结，清掉记录，下次缺货重新生成；用户手动完成/忽略的记录不受影响。
     let resolved = 0;
     const pendingStock = await tx.reminder.findMany({
       where: { type: "STOCK_LOW", status: "PENDING" },
@@ -269,10 +272,7 @@ export async function scanReminders(
       const recovered =
         !p || p.status === "OFF_SALE" || p.stock > p.warningThreshold;
       if (recovered) {
-        await tx.reminder.update({
-          where: { id: r.id },
-          data: { status: "DONE", resolvedAt: now },
-        });
+        await tx.reminder.delete({ where: { id: r.id } });
         resolved++;
       }
     }

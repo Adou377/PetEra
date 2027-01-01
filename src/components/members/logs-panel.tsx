@@ -12,6 +12,7 @@ import {
 import type { MemberDetail } from "./member-detail-sheet";
 import { cn } from "@/lib/utils";
 import { formatCents } from "@/lib/format";
+import { EmptyState } from "@/components/ui/empty-state";
 
 // 会员详情内的流水为全量加载后的客户端分页
 
@@ -29,7 +30,13 @@ function BalanceLogList({ member }: { member: MemberDetail }) {
     return (
       <DataTableShell>
         <DataTableBody>
-          <DataTableState>暂无余额变动记录</DataTableState>
+          <DataTableState>
+            <EmptyState
+              compact
+              title="还没有余额变动记录"
+              hint="会员充值、消费或退款后会在这里留下流水"
+            />
+          </DataTableState>
         </DataTableBody>
       </DataTableShell>
     );

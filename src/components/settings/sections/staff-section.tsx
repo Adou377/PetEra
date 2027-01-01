@@ -37,6 +37,7 @@ import { SettingsCard, SettingsSection } from "@/components/settings/settings-fo
 import { StaffResignDialog } from "@/components/settings/sections/staff-resign-dialog";
 import { staffStatus, staffStatusLabel } from "@/lib/staff";
 import { cn } from "@/lib/utils";
+import { formatLocalDateKey as formatDate } from "@/lib/date";
 
 export function StaffSection() {
   return (
@@ -46,10 +47,7 @@ export function StaffSection() {
   );
 }
 
-function formatDate(iso: string | null): string {
-  if (!iso) return "—";
-  return iso.slice(0, 10);
-}
+
 
 function StaffRoster() {
   const [staff, setStaff] = useState<StaffView[] | null>(null);

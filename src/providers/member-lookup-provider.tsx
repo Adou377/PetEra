@@ -455,7 +455,7 @@ export function MemberLookupProvider({ children }: { children: ReactNode }) {
                   <Button variant="link" size="sm"
                     type="button"
                     onClick={() => guardNavigate("/members", (href) => router.push(href))}
-                    className="text-foreground underline underline-offset-2 h-auto"
+                    className="underline underline-offset-2 h-auto"
                   >
                     前往会员中心
                   </Button>

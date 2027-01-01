@@ -2,6 +2,7 @@ import "server-only";
 
 import { PrismaClient } from "@/generated/prisma/client";
 import { createPrismaClient } from "@/lib/prisma-factory";
+import { tenantScopedPrisma } from "@/lib/tenant-db";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -16,7 +17,7 @@ function createClient() {
   });
 }
 
-export const prisma = globalForPrisma.prisma ?? createClient();
+export const prisma = tenantScopedPrisma(globalForPrisma.prisma ?? createClient());
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;

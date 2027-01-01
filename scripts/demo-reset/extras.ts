@@ -215,7 +215,7 @@ export function settleBoarding(s: StayPlan, d: Date): { boardingRowId: string } 
 }
 
 // 待结算：离店登记生成 PENDING 单（同 registerBoardingCheckOut 逻辑）
-export function registerUnsettledCheckout(s: StayPlan, now: Date): void {
+export function registerUnsettledCheckout(s: StayPlan): void {
   const boardingRowId = genId("bd");
   const days = Math.max(1, Math.round((s.checkOut!.getTime() - s.checkIn.getTime()) / 86400000));
   const standardCents = days * s.dailyRate * 100;
@@ -317,11 +317,9 @@ export function runStocktake(d: Date, now: Date) {
   const stocktakeId = genId("stk");
   const products = catalog.products.filter((p) => p.skus.length === 0 && p.stock > 0);
   const chosen = products.sort(() => rnd() - 0.5).slice(0, Math.min(10, products.length));
-  let hasDiff = false;
   for (const p of chosen) {
     const bookQty = p.stock;
     const diff = chance(0.45) ? pick([-1, 1]) * randInt(1, 3) : 0;
-    if (diff !== 0) hasDiff = true;
     add("stocktakeItem", {
       id: genId("sti"),
       stocktakeId,

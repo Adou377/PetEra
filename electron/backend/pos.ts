@@ -3,10 +3,11 @@
 // WS3/WS5：挂单与预约签到统一为 PENDING Order，结算统一走 settleOrder（传 orderId）。
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { settleOrder as runSettle, generateNo } from "@/lib/ledger";
+import { settleOrder as runSettle, generateNo, quoteOrder } from "@/lib/ledger";
 import { settleWithBoardings as runSettleWithBoardings } from "@/lib/boarding";
 // 寄养计费天数：与渲染层、服务端共用同一实现（当天入住当天离店 = 1 天）
 import { boardingDays } from "@/lib/boarding-days";
+import { orderItemName } from "@/lib/order-item-name";
 import { queryMemberDirectory, toPosMember } from "./member-lookup";
 import type { Ctx } from "../src/ipc";
 import type {
@@ -508,13 +509,17 @@ export async function getPendingOrder(args: { orderId: string }, _ctx: Ctx): Pro
       i.kind === "PACKAGE_REDEMPTION"
         ? i.kind
         : "SERVICE";
-    const name =
-      i.name ??
-      i.service?.name ??
-      i.product?.name ??
-      i.package?.packageType.name ??
-      (i.packageTypeId ? packageTypeNameById.get(i.packageTypeId) ?? null : null) ??
-      (i.kind === "BOARDING_FEE" ? "寄养费用" : i.kind);
+    // 展示名统一走全站唯一实现（快照名优先，其次关联名称与类型标签）
+    const name = orderItemName({
+      kind,
+      name:
+        i.name ??
+        i.service?.name ??
+        i.product?.name ??
+        i.package?.packageType.name ??
+        (i.packageTypeId ? packageTypeNameById.get(i.packageTypeId) ?? null : null) ??
+        (i.kind === "BOARDING_FEE" ? "寄养费用" : null),
+    });
 
     let refId = i.serviceId ?? i.productId ?? i.packageTypeId ?? i.packageId ?? i.id;
     if (kind === "PACKAGE") refId = i.packageTypeId ?? refId;
@@ -613,6 +618,43 @@ export async function createPendingOrder(
       items.push({ ...line, staffId: lineStaffId });
     }
 
+    // 挂单金额由服务端按统一计价内核计算（最终价 > 手动折扣 > 会员折扣），
+    // 不信任前端传入的 discount 字段，避免挂单显示价与结算价口径漂移。
+    const [memberRow, settings] = await Promise.all([
+      parsed.data.memberId
+        ? prisma.member.findUnique({
+            where: { id: parsed.data.memberId },
+            select: {
+              memberLevel: true,
+              memberExpiresAt: true,
+              balance: true,
+            },
+          })
+        : Promise.resolve(null),
+      prisma.storeSettings.findUnique({ where: { id: 1 } }),
+    ]);
+    if (parsed.data.memberId && !memberRow) {
+      return { ok: false, error: "会员不存在" };
+    }
+    const quote = quoteOrder({
+      lines: items.map((i) => ({
+        kind: i.kind,
+        refId: i.refId,
+        name: i.name,
+        unitPriceCents: i.unitPriceCents,
+        quantity: i.quantity,
+        discount: i.discount,
+        ...(i.manualDiscount != null ? { manualDiscount: i.manualDiscount } : {}),
+        ...(i.finalPriceCents != null ? { finalPriceCents: i.finalPriceCents } : {}),
+        ...(i.redeemKind ? { redeemKind: i.redeemKind } : {}),
+        ...(i.skuId ? { skuId: i.skuId } : {}),
+      })),
+      member: memberRow,
+      settings,
+      coupon: null,
+      waiveCents: 0,
+    });
+
     const order = await prisma.order.create({
       data: {
         orderNo: generateNo("ORD"),
@@ -620,16 +662,7 @@ export async function createPendingOrder(
         status: "PENDING",
         // 挂单金额按当前折扣口径展示（最终价 > 手动折扣 > 会员折扣），
         // 与结算页一致，避免只看标准价造成误导。
-        totalAmount: toYuan(
-          items.reduce(
-            (s, i) =>
-              s +
-              (i.finalPriceCents ??
-                Math.round(i.unitPriceCents * (i.manualDiscount ?? i.discount))) *
-                i.quantity,
-            0
-          )
-        ),
+        totalAmount: toYuan(quote.totalCents),
         actualAmount: 0,
         items: {
           create: items.map((line) => toPendingItemData(line)),

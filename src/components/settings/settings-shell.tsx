@@ -5,12 +5,13 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import {
-  SETTINGS_NAV_ITEMS,
-  findSettingsSection,
   resolveSettingsSection,
   settingsSectionHref,
+  visibleSettingsNavItems,
   type SettingsNavItem,
 } from "@/components/settings/settings-nav";
+import { useAuth } from "@/providers/auth-provider";
+import { useIsDesktop } from "@/lib/use-is-desktop";
 import { SettingsDataProvider } from "@/components/settings/settings-data-provider";
 import {
   UnsavedGuardProvider,
@@ -19,13 +20,17 @@ import {
 
 /**
  * 系统设置外壳：页内左侧二级导航 + 当前子页标题/说明。
- * - 侧栏只保留「系统设置」一个入口，6 个子页在页内平铺（不再分组）
+ * - 侧栏只保留「系统设置」一个入口，子页在页内平铺（不再分组）；联网版隐藏仅本机可用的「数据备份」，浏览器端隐藏仅桌面端的「云端迁移」
  * - Provider 与未保存保护挂在 layout 层，切换子页时不重复拉取、不丢守卫状态
  */
 export function SettingsShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const { mode } = useAuth();
+  const isDesktop = useIsDesktop();
+  const items = visibleSettingsNavItems({ mode, isDesktop });
   const section = resolveSettingsSection(pathname);
-  const activeItem = findSettingsSection(section);
+  // 不可用子页的深链（/settings/storage、浏览器端 /settings/cloud-import）：标题与高亮也不落到已移除的子页
+  const activeItem = items.find((item) => item.id === section) ?? null;
 
   return (
     <UnsavedGuardProvider>
@@ -34,7 +39,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
           <aside className="shrink-0 lg:sticky lg:top-0 lg:mb-0 lg:w-44 lg:self-start">
             <nav aria-label="系统设置子页" className="lg:pb-6">
               <div className="flex gap-1 overflow-x-auto pb-1 lg:block lg:space-y-0.5 lg:overflow-visible lg:pb-0">
-                {SETTINGS_NAV_ITEMS.map((item) => (
+                {items.map((item) => (
                   <SectionLink key={item.id} item={item} active={item.id === section} />
                 ))}
               </div>
@@ -72,7 +77,7 @@ function SectionLink({ item, active }: { item: SettingsNavItem; active: boolean 
         navigate(href);
       }}
       className={cn(
-        "relative block whitespace-nowrap rounded-r-md border-l-2 px-3 py-2 text-[13px] leading-5 transition-colors",
+        "petera-link relative block whitespace-nowrap rounded-r-md border-l-2 px-3 py-2 text-[13px] leading-5",
         active
           ? "border-primary bg-primary-soft font-medium text-primary-ink"
           : "border-transparent text-muted-foreground hover:bg-secondary hover:text-foreground"

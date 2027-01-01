@@ -1,5 +1,6 @@
 "use client";
 
+import { formatMonthDayTime as formatDateTime } from "@/lib/date";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import {
   UserRound,
@@ -22,10 +23,9 @@ import { Badge } from "@/components/ui/badge";
 import { Collapse } from "@/components/ui/collapse";
 import { SelectField } from "@/components/ui/select-field";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { maskPhone } from "@/components/layout/member-lookup-row";
 import { usePosCart, lineBaseUnitCents, lineFinalUnitCents } from "@/stores/pos-cart";
 import type { BoardingDraft } from "@/stores/pos-cart";
-import { formatCents } from "@/lib/format";
+import { formatCents, maskPhone } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   getMemberPackages,
@@ -105,7 +105,7 @@ export function CartPanel() {
         ) : (
           items.map((item) => {
             const baseUnitCents = lineBaseUnitCents(item);
-            const finalUnitCents = lineFinalUnitCents(item);
+            const finalUnitCents = lineFinalUnitCents(item, member);
             const hasFinalPrice = item.finalPriceCents != null;
             const canEditDiscount =
               item.kind === "SERVICE" || item.kind === "PRODUCT";
@@ -980,14 +980,6 @@ function MemberBoardings() {
   );
 }
 
-function formatDateTime(iso: string) {
-  return new Date(iso).toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 
 // 套餐核销：会员已购套餐，可划扣次数
 function PackageRedeem({ memberId }: { memberId: string }) {

@@ -171,7 +171,7 @@ model User {
   // 账号（登录用用户名）；email 字段保留以兼容 better-auth 核心，但 UI 不再展示
   username      String    @unique
 
-  phone   String?
+  phone   String? @unique
   active  Boolean  @default(true)
   note    String?
 
@@ -208,8 +208,11 @@ model Staff {
   boardings    Boarding[]
   refundRecords RefundRecord[]
   commissionPeriods CommissionPeriod[]
+  storeId String @default("local-store")
+
 
   @@index([active])
+  @@index([storeId])
 }
 
 // ============ 员工提成结算单 ============
@@ -239,9 +242,12 @@ model CommissionPeriod {
   items CommissionPeriodItem[]
 
   // 同一员工同一结算月唯一（生成结算单走幂等：已存在则复用）
+  storeId String @default("local-store")
+
   @@unique([staffId, period])
   @@index([period])
   @@index([status])
+  @@index([storeId])
 }
 
 // 结算单明细快照：锁定那一刻的逐条计提结果。
@@ -267,9 +273,12 @@ model CommissionPeriodItem {
   estimated         Boolean  @default(false)
 
   period CommissionPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  storeId String @default("local-store")
+
 
   @@unique([periodId, orderItemId])
   @@index([periodId])
+  @@index([storeId])
 }
 
 model Session {
@@ -285,6 +294,8 @@ model Session {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  storeId   String?
+  mode      String?
 }
 
 model Account {
@@ -354,6 +365,9 @@ model Member {
   reminders      Reminder[]
   // P1-D：领取的优惠券
   coupons        Coupon[]
+  storeId String @default("local-store")
+
+  @@index([storeId])
 }
 
 // 储值余额变动流水：充值（本金/赠送拆分）、消费、订单退款回补、退卡清户
@@ -380,8 +394,11 @@ model BalanceLog {
   createdAt     DateTime       @default(now())
 
   member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  storeId String @default("local-store")
+
 
   @@index([memberId, createdAt])
+  @@index([storeId])
 }
 
 // 退卡流水：会员储值账户清户记录（退卡不走订单退款）
@@ -408,8 +425,11 @@ model CardRefundLog {
   createdAt        DateTime @default(now())
 
   member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  storeId String @default("local-store")
+
 
   @@index([memberId, createdAt])
+  @@index([storeId])
 }
 
 model Pet {
@@ -434,6 +454,9 @@ model Pet {
   reminders Reminder[]
   // P1-A：驱虫记录
   dewormRecords DewormRecord[]
+  storeId String @default("local-store")
+
+  @@index([storeId])
 }
 
 model PetVaccine {
@@ -446,8 +469,11 @@ model PetVaccine {
   notes       String?
 
   pet Pet @relation(fields: [petId], references: [id], onDelete: Cascade)
+  storeId String @default("local-store")
+
 
   @@index([petId])
+  @@index([storeId])
 }
 
 // ============ 驱虫记录（迭代 P1-A） ============
@@ -463,8 +489,11 @@ model DewormRecord {
   notes      String?
 
   pet Pet @relation(fields: [petId], references: [id], onDelete: Cascade)
+  storeId String @default("local-store")
+
 
   @@index([petId])
+  @@index([storeId])
 }
 
 // ============ 服务项目 ============
@@ -474,6 +503,9 @@ model ServiceCategory {
   name      String    @unique
   sortOrder Int       @default(0)
   services  Service[]
+  storeId String @default("local-store")
+
+  @@index([storeId])
 }
 
 model Service {
@@ -493,6 +525,9 @@ model Service {
   items    OrderItem[]
   packageItems PackageItem[]
   appointments Appointment[]
+  storeId String @default("local-store")
+
+  @@index([storeId])
 }
 
 // ============ 商品库存 ============
@@ -502,6 +537,9 @@ model ProductCategory {
   name     String    @unique
   sortOrder Int      @default(0)
   products Product[]
+  storeId String @default("local-store")
+
+  @@index([storeId])
 }
 
 // 品牌主数据（P0-4）
@@ -512,6 +550,9 @@ model Brand {
   createdAt DateTime @default(now())
 
   products Product[]
+  storeId String @default("local-store")
+
+  @@index([storeId])
 }
 
 // 供应商主数据（P0-4）
@@ -524,6 +565,9 @@ model Supplier {
   createdAt DateTime @default(now())
 
   products Product[]
+  storeId String @default("local-store")
+
+  @@index([storeId])
 }
 
 model Product {
@@ -559,6 +603,9 @@ model Product {
   stocktakeItems StocktakeItem[]
   // P0-4：多规格 SKU（无 SKU 的商品沿用 Product.stock/costPrice/retailPrice）
   skus        ProductSku[]
+  storeId String @default("local-store")
+
+  @@index([storeId])
 }
 
 // 商品规格（P0-4）：同一商品的不同规格各自维护条码、价格与库存。
@@ -583,8 +630,11 @@ model ProductSku {
   stocktakeItems StocktakeItem[]
   // P2-8：规格维度批次
   batches   ProductBatch[]
+  storeId String @default("local-store")
+
 
   @@index([productId])
+  @@index([storeId])
 }
 
 // ============ 订单与支付 ============
@@ -624,10 +674,13 @@ model Order {
   boardings      Boarding[]
   // P1-D：使用该订单的券记录（业务上同一订单一张券，couponId 冗余记录）
   coupons        Coupon[]
+  storeId String @default("local-store")
+
 
   @@index([memberId])
   @@index([createdAt])
   @@index([staffId])
+  @@index([storeId])
 }
 
 model OrderItem {
@@ -673,8 +726,11 @@ model OrderItem {
   staff   Staff?      @relation(fields: [staffId], references: [id], onDelete: SetNull)
   packageRedemptions PackageRedemption[]
   refundItems RefundItem[]
+  storeId String @default("local-store")
+
 
   @@index([staffId])
+  @@index([storeId])
 }
 
 model PaymentRecord {
@@ -685,8 +741,11 @@ model PaymentRecord {
   status   PaymentStatus @default(PENDING)
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  storeId String @default("local-store")
+
 
   @@index([orderId])
+  @@index([storeId])
 }
 
 // ============ 行级退款记录 ============
@@ -707,8 +766,11 @@ model RefundRecord {
   order Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
   staff Staff?     @relation(fields: [staffId], references: [id], onDelete: SetNull)
   items RefundItem[]
+  storeId String @default("local-store")
+
 
   @@index([orderId])
+  @@index([storeId])
 }
 
 // 退款明细：按订单行退款的数量与金额快照
@@ -723,9 +785,12 @@ model RefundItem {
 
   refund    RefundRecord @relation(fields: [refundId], references: [id], onDelete: Cascade)
   orderItem OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  storeId String @default("local-store")
+
 
   @@index([refundId])
   @@index([orderItemId])
+  @@index([storeId])
 }
 
 // ============ 套餐 ============
@@ -742,6 +807,9 @@ model PackageType {
 
   items    PackageItem[]
   packages Package[]
+  storeId String @default("local-store")
+
+  @@index([storeId])
 }
 
 model PackageItem {
@@ -755,6 +823,9 @@ model PackageItem {
   packageType PackageType @relation(fields: [packageTypeId], references: [id], onDelete: Cascade)
   service     Service?    @relation(fields: [serviceId], references: [id])
   product     Product?    @relation(fields: [productId], references: [id])
+  storeId String @default("local-store")
+
+  @@index([storeId])
 }
 
 // 已售套餐（会员名下）
@@ -774,6 +845,9 @@ model Package {
   order       Order?      @relation(fields: [orderId], references: [id])
   redemptions PackageRedemption[]
   orderItems  OrderItem[]
+  storeId String @default("local-store")
+
+  @@index([storeId])
 }
 
 model PackageRedemption {
@@ -790,6 +864,9 @@ model PackageRedemption {
 
   package   Package    @relation(fields: [packageId], references: [id], onDelete: Cascade)
   orderItem OrderItem? @relation(fields: [orderItemId], references: [id])
+  storeId String @default("local-store")
+
+  @@index([storeId])
 }
 
 // ============ 寄养 ============
@@ -807,6 +884,9 @@ model Cage {
 
   boardings Boarding[]
   appointments Appointment[]
+  storeId String @default("local-store")
+
+  @@index([storeId])
 }
 
 model Boarding {
@@ -838,6 +918,9 @@ model Boarding {
   staff  Staff? @relation(fields: [staffId], references: [id])
   appointment Appointment? @relation(fields: [appointmentId], references: [id])
   order  Order?  @relation(fields: [orderId], references: [id])
+  storeId String @default("local-store")
+
+  @@index([storeId])
 }
 
 // ============ 预约 ============
@@ -865,8 +948,11 @@ model Appointment {
   cage    Cage?    @relation(fields: [cageId], references: [id])
   order   Order?   @relation(fields: [orderId], references: [id])
   boarding Boarding?
+  storeId String @default("local-store")
+
 
   @@index([startAt])
+  @@index([storeId])
 }
 
 // ============ 进销存 ============
@@ -888,9 +974,12 @@ model ProductBatch {
   product   Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
   sku       ProductSku? @relation(fields: [skuId], references: [id])
   stockLogs StockLog[]
+  storeId String @default("local-store")
+
 
   @@index([productId, expiryDate])
   @@index([productId, skuId, expiryDate])
+  @@index([storeId])
 }
 
 // 盘点单（P1-B）：账面快照 → 实盘 → diff 调整，不做全量覆盖
@@ -906,6 +995,9 @@ model Stocktake {
   confirmedAt DateTime?
 
   items StocktakeItem[]
+  storeId String @default("local-store")
+
+  @@index([storeId])
 }
 
 // 盘点明细（P1-B）
@@ -928,8 +1020,11 @@ model StocktakeItem {
   // 注意：SQLite 的唯一索引不约束 NULL，skuId=null 的行（无规格商品 / 历史单）
   //       不会被此索引挡住 —— 「一个商品要么一条无规格行、要么 N 条规格行」
   //       由盘点单创建逻辑保证。
+  storeId String @default("local-store")
+
   @@unique([stocktakeId, productId, skuId])
   @@index([stocktakeId])
+  @@index([storeId])
 }
 
 model StockLog {
@@ -949,8 +1044,11 @@ model StockLog {
   product    Product          @relation(fields: [productId], references: [id])
   sku        ProductSku?      @relation(fields: [skuId], references: [id])
   batch      ProductBatch?    @relation(fields: [batchId], references: [id])
+  storeId String @default("local-store")
+
 
   @@index([productId, createdAt])
+  @@index([storeId])
 }
 
 // ============ 智能提醒 ============
@@ -974,9 +1072,12 @@ model Reminder {
   member  Member?  @relation(fields: [memberId], references: [id], onDelete: Cascade)
   pet     Pet?     @relation(fields: [petId], references: [id], onDelete: Cascade)
   product Product? @relation(fields: [productId], references: [id], onDelete: Cascade)
+  storeId String @default("local-store")
+
 
   @@index([status, dueAt])
   @@index([type])
+  @@index([storeId])
 }
 
 // ============ P1-财务：费用（迭代 C） ============
@@ -990,8 +1091,11 @@ model Expense {
   remark     String?
   staffId    String?
   createdAt  DateTime @default(now())
+  storeId String @default("local-store")
+
 
   @@index([occurredAt])
+  @@index([storeId])
 }
 
 // ============ P1-营销：优惠券（迭代 D） ============
@@ -1013,8 +1117,11 @@ model CouponTemplate {
   updatedAt      DateTime      @updatedAt
 
   coupons Coupon[]
+  storeId String @default("local-store")
+
 
   @@index([status, startAt, endAt])
+  @@index([storeId])
 }
 
 // 券实例：归属会员（可空=不绑定），收银台按券码校验使用
@@ -1032,15 +1139,18 @@ model Coupon {
   template CouponTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
   member   Member?        @relation(fields: [memberId], references: [id])
   order    Order?         @relation(fields: [orderId], references: [id])
+  storeId String @default("local-store")
+
 
   @@index([memberId, status])
   @@index([orderId])
+  @@index([storeId])
 }
 
 // ============ 系统设置（单例） ============
 
 model StoreSettings {
-  id                    Int       @id @default(1)
+  id                    Int       @id @default(autoincrement())
   storeName             String
   phone                 String?
   // 自定义备份目录（绝对路径）；null 表示使用默认目录 <userData>/backups
@@ -1076,4 +1186,140 @@ model StoreSettings {
   memberLevelConfig      Json?
 
   updatedAt              DateTime  @updatedAt
+  storeId String @default("local-store") @unique
+
+}
+
+// ============ 多租户与账号体系（P1） ============
+
+model Store {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String?
+  status    String   @default("ACTIVE")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+}
+
+model StoreMember {
+  id         String    @id @default(cuid())
+  storeId    String
+  userId     String
+  role       String    @default("OWNER")
+  status     String    @default("ACTIVE")
+  invitedAt  DateTime?
+  acceptedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([storeId, userId])
+  @@index([userId])
+}
+
+model StoreInvitation {
+  id         String    @id @default(cuid())
+  storeId    String
+  phone      String
+  name       String?
+  inviterId  String
+  inviteKey  String    @unique
+  expiresAt  DateTime
+  acceptedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([storeId, phone])
+}
+
+model OperationIdempotency {
+  id         String   @id @default(cuid())
+  storeId    String
+  opId       String
+  opType     String
+  resultJson Json?
+  createdAt  DateTime @default(now())
+
+  @@unique([storeId, opId])
+  @@index([storeId, createdAt])
+}
+
+// ============ 单机数据导入暂存（一次性快照分片上传） ============
+// job 以客户端生成的 importId 为主键；分片落 LocalImportChunk，提交事务成功后整体删除。
+model LocalImportJob {
+  id            String   @id
+  storeId       String
+  userId        String
+  status        String   @default("STAGING")
+  sourceStoreId String?
+  manifest      Json
+  totalChunks   Int
+  totalChars    Int
+  createdAt     DateTime @default(now())
+  expiresAt     DateTime
+
+  @@index([storeId])
+  @@index([expiresAt])
+}
+
+model LocalImportChunk {
+  id        String   @id @default(cuid())
+  jobId     String
+  storeId   String
+  seq       Int
+  data      String
+  createdAt DateTime @default(now())
+
+  @@unique([jobId, seq])
+  @@index([storeId])
+}
+
+// 本机离线模式「一键升级到联网版」设备凭据（账号体系表，与 Session 同级，不启用租户 RLS）：
+// 绑定本机使用时由云端签发，明文只存桌面 safeStorage；升级点击时凭它换取 15 分钟短会话完成迁移，
+// 迁移成功后由 commit 吊销；哈希落库，禁止存明文。
+model UpgradeDeviceKey {
+  id         String    @id @default(cuid())
+  userId     String
+  storeId    String
+  tokenHash  String    @unique
+  label      String?
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  expiresAt  DateTime?
+
+  @@index([storeId, userId])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  storeId     String
+  actorUserId String
+  action      String
+  target      String
+  detail      Json?
+  createdAt   DateTime @default(now())
+
+  @@index([storeId, createdAt])
+}
+
+model SmsCode {
+  id           String    @id @default(cuid())
+  phone        String
+  // 仅 local-mock 路径本地生成验证码时存哈希；PNVS 路径由云端托管核验，本地不存明文或哈希
+  codeHash     String?
+  purpose      String
+  expiresAt    DateTime
+  attempts     Int       @default(0)
+  consumedAt   DateTime?
+  provider     String
+  requestId    String?
+  invitationId String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([phone, purpose])
+  @@index([requestId])
 }

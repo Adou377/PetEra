@@ -33,6 +33,10 @@ function Tabs({
  * - none：按内容宽度（分类筛选这类条目多的场景）
  * - full：撑满并等分
  * - responsive：窄屏撑满等分，sm 以上按内容宽度
+ *
+ * wrap 控制换行布局（仅 default / soft 支持，line 下划线变体的底边与指示器基于单行设计）：
+ * 打开后列表高度自适应（min-h-10），行间距 gap-y-1，选中底板随激活项跨行滑动；
+ * 宽度仍受父容器约束（w-fit + max-w-full），容器不足时自动折行。
  */
 const tabsListVariants = cva(
   "group/tabs-list relative inline-flex w-fit items-center justify-center text-muted-foreground group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col",
@@ -84,15 +88,31 @@ function TabsList({
   className,
   variant = "default",
   stretch = "none",
+  wrap = false,
   children,
   ...props
-}: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants>) {
+}: TabsPrimitive.List.Props &
+  VariantProps<typeof tabsListVariants> & {
+    /** 允许标签换行显示（仅 default / soft 支持；line 变体忽略） */
+    wrap?: boolean;
+  }) {
+  if (process.env.NODE_ENV !== "production" && wrap && variant === "line") {
+    console.warn(
+      '[Tabs] variant="line" 不支持 wrap（换行），已忽略 wrap；请改用 default / soft 变体。'
+    );
+  }
+  const wrapped = wrap && variant !== "line";
   return (
     <TabsPrimitive.List
       data-slot="tabs-list"
       data-variant={variant}
       data-stretch={stretch}
-      className={cn(tabsListVariants({ variant, stretch }), className)}
+      data-wrap={wrapped ? "" : undefined}
+      className={cn(
+        tabsListVariants({ variant, stretch }),
+        wrapped && "h-auto min-h-10 max-w-full flex-wrap content-center gap-y-1",
+        className
+      )}
       {...props}
     >
       <TabsPrimitive.Indicator

@@ -234,7 +234,9 @@ async function main() {
   });
 
   // --- 4) 结算单：生成（幂等） ---
-  const period = "2026-12";
+  // 订单按结算当日创建，结算月必须跟随当前月份，写死月份会随时间流逝变成空月
+  const nowForPeriod = new Date();
+  const period = `${nowForPeriod.getFullYear()}-${String(nowForPeriod.getMonth() + 1).padStart(2, "0")}`;
   const gen1 = await handler.generateCommissionPeriod(
     { staffId: chen.id, period },
     ctx

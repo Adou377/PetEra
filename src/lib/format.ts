@@ -30,3 +30,15 @@ export function formatYuanText(
   if (!Number.isFinite(value)) return fallback;
   return `${prefix}${value.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
 }
+
+
+/**
+ * 手机号脱敏（全站唯一实现）：≥7 位保留前 3 后 4，中间用 * 遮蔽；
+ * 7 位以下整体遮蔽。渲染层、小票与主进程审计展示必须共用本实现。
+ */
+export function maskPhone(phone: string): string {
+  if (phone.length >= 7) {
+    return `${phone.slice(0, 3)}${"*".repeat(Math.max(4, phone.length - 7))}${phone.slice(-4)}`;
+  }
+  return "*".repeat(phone.length);
+}

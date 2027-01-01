@@ -274,7 +274,11 @@ export async function getPackageRedemptionRate(): Promise<PackageRedemptionStat[
           id: true,
           status: true,
           redemptions: {
-            select: { quantity: true, orderItem: { select: { redeemKind: true } } },
+            select: {
+              quantity: true,
+              redeemKind: true,
+              orderItem: { select: { redeemKind: true } },
+            },
           },
         },
       },
@@ -292,7 +296,8 @@ export async function getPackageRedemptionRate(): Promise<PackageRedemptionStat[
           price: 0,
           quotas,
           usages: p.redemptions.map((r) => ({
-            kind: redemptionKindOf(r.orderItem?.redeemKind ?? null),
+            // 记录自带 redeemKind 为权威值；历史数据回退 orderItem
+            kind: redemptionKindOf(r.redeemKind ?? r.orderItem?.redeemKind ?? null),
             quantity: r.quantity,
           })),
         }))
@@ -380,8 +385,9 @@ export async function loadCustomerOrders(
   );
 
   return {
-    current: periodOrders.map(toRow),
-    history: allOrders.map(toRow),
+    // 0 元单（纯套餐核销等）与全额退款单不算成交，否则会被算作本期成交/新客
+    current: periodOrders.map(toRow).filter((r) => r.netAmount > 0),
+    history: allOrders.map(toRow).filter((r) => r.netAmount > 0),
     memberInfo,
   };
 }
@@ -406,7 +412,11 @@ export async function loadSoldPackages(): Promise<SoldPackageRow[]> {
         },
       },
       redemptions: {
-        select: { quantity: true, orderItem: { select: { redeemKind: true } } },
+        select: {
+          quantity: true,
+          redeemKind: true,
+          orderItem: { select: { redeemKind: true } },
+        },
       },
     },
   });
@@ -419,7 +429,7 @@ export async function loadSoldPackages(): Promise<SoldPackageRow[]> {
       price: Number(p.packageType.price),
       quotas: packageQuotas(p.packageType.items),
       usages: p.redemptions.map((r) => ({
-        kind: redemptionKindOf(r.orderItem?.redeemKind ?? null),
+        kind: redemptionKindOf(r.redeemKind ?? r.orderItem?.redeemKind ?? null),
         quantity: r.quantity,
       })),
     }))
@@ -452,11 +462,18 @@ export async function loadProductStock(
         productId: { not: null },
         order: { status: "PAID", createdAt: { gte: start, lt: end } },
       },
-      _sum: { quantity: true },
+      _sum: { quantity: true, refundedQuantity: true },
     }),
   ]);
+  // 净销量＝数量−已退数量：全退的商品不该再被当作「本期有销量」而逃过滞销判定
   const soldByProduct = new Map(
-    sold.map((s) => [s.productId, s._sum.quantity ?? 0])
+    sold.map((s) => [
+      s.productId,
+      Math.max(
+        0,
+        (s._sum.quantity ?? 0) - (s._sum.refundedQuantity ?? 0)
+      ),
+    ])
   );
   return products.map((p) => ({
     id: p.id,
@@ -497,10 +514,14 @@ export async function loadStorageBalanceSeries(
   const points: { label: string; at: Date }[] = [];
   const now = new Date();
   for (let i = months - 1; i >= 0; i--) {
-    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1 - i, 1);
+    // 时点取次月 1 日零点（代表上一个月月末余额）；标签要写「被统计的那个月」，
+    // 不能直接取时点自身的月份，否则整条走势图标签会偏后一个月。
+    const cutoff = new Date(now.getFullYear(), now.getMonth() + 1 - i, 1);
+    const monthOfBalance = new Date(cutoff);
+    monthOfBalance.setDate(0); // 回到上一个月最后一天
     points.push({
-      label: `${monthEnd.getFullYear()}/${monthEnd.getMonth() + 1}`,
-      at: monthEnd,
+      label: `${monthOfBalance.getFullYear()}/${monthOfBalance.getMonth() + 1}`,
+      at: cutoff,
     });
   }
   return computeStorageBalanceSeries(rows, points);
@@ -698,9 +719,14 @@ export async function loadPeriodRows(start: Date, end: Date): Promise<{
 async function loadPeriod(start: Date, end: Date) {
   const [period, payments, refunds, cardRefunds, depositIn, storageLogs] = await Promise.all([
     loadPeriodRows(start, end),
-    // 支付流水：PaymentRecord 无自己的时间戳，按订单创建时间归属（结算与下单同时发生）
+    // 支付流水：PaymentRecord 无自己的时间戳，按订单创建时间归属（结算与下单同时发生）。
+    // 必须同时纳入 REFUNDED 订单：整单退完会把 order.status 置 REFUNDED，但当初的收款
+    // 确实发生过，退款则由下方 RefundRecord 按退款时间扣减；只查 PAID 会把收款整笔漏掉，
+    // 全额退款后现金净额会变成 −退款额 而不是 0。
     prisma.paymentRecord.findMany({
-      where: { order: { status: "PAID", createdAt: { gte: start, lt: end } } },
+      where: {
+        order: { status: { in: ["PAID", "REFUNDED"] }, createdAt: { gte: start, lt: end } },
+      },
       select: {
         method: true,
         amount: true,
@@ -1011,7 +1037,9 @@ export async function getDashboardData(input?: DashboardRangeInput): Promise<Das
     if (o.refundedAmount >= o.totalAmount) continue;
     for (const i of o.items) {
       const net = i.paidAmount - i.refundedAmount;
-      if (net <= 0 || i.quantity <= 0) continue;
+      // 金额与数量都要取净额：只净金额、数量用毛量会把部分退款后的均价拉低
+      const netQty = Math.max(0, i.quantity - i.refundedQuantity);
+      if (net <= 0 || netQty <= 0) continue;
       const group =
         i.kind === "SERVICE"
           ? i.serviceCategory ?? "其他服务"
@@ -1020,7 +1048,7 @@ export async function getDashboardData(input?: DashboardRangeInput): Promise<Das
             : i.kind === "BOARDING_FEE"
               ? "寄养"
               : "套餐";
-      unitPriceSources.push({ group, groupKind: i.kind, amount: net, quantity: i.quantity });
+      unitPriceSources.push({ group, groupKind: i.kind, amount: net, quantity: netQty });
     }
   }
   const unitPrices = computeUnitPrices(unitPriceSources);

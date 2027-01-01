@@ -1,0 +1,1351 @@
+// Prisma schema for 宠纪 PetEra · 联网版（PostgreSQL）
+// 与 prisma/schema.prisma（桌面单机版 SQLite）双 schema 并行维护：
+// - 两份 schema 的 generator client.output 必须不同，避免 Prisma 单 provider 限制导致互相覆盖
+// - P0 阶段保持与 SQLite 版一致的 41 个模型；P1 阶段在此 schema 上叠加 storeId 与租户模型
+// - 桌面端打包必须锁定 SQLite 产物，禁止混入本 schema 生成的 PG Client
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma-pg"
+}
+
+datasource db {
+  // 联网版使用 PostgreSQL（本地开发 postgres:17 / 生产阿里云 RDS PostgreSQL）
+  provider = "postgresql"
+}
+
+// ============ 枚举 ============
+
+enum MemberGender {
+  MALE
+  FEMALE
+}
+
+enum PetGender {
+  MALE
+  FEMALE
+  UNKNOWN
+}
+
+enum ProductStatus {
+  ON_SALE
+  OFF_SALE
+}
+
+enum CommissionType {
+  FIXED
+  PERCENT
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  REFUNDED
+  CANCELLED
+}
+
+enum ItemKind {
+  SERVICE
+  PRODUCT
+  BOARDING_FEE
+  PACKAGE_REDEMPTION
+  // 套餐购买条目（orderItem.packageId 指向已售套餐记录）
+  PACKAGE
+}
+
+enum PaymentMethod {
+  WECHAT
+  ALIPAY
+  CASH
+  BALANCE
+  // 寄养押金抵充费用（见 §3.5 离店结算）
+  DEPOSIT
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  REFUNDED
+}
+
+enum PackageKind {
+  COUNT
+  COMBO
+}
+
+enum PackageStatus {
+  ACTIVE
+  EXPIRED
+  USED_UP
+  // 退款作废的套餐
+  CANCELLED
+}
+
+enum CageSize {
+  LARGE
+  MEDIUM
+  SMALL
+}
+
+enum CageStatus {
+  FREE
+  OCCUPIED
+  MAINTENANCE
+}
+
+enum BoardingStatus {
+  CHECKED_IN
+  CHECKED_OUT
+}
+
+enum AppointmentKind {
+  SERVICE
+  BOARDING
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  CANCELLED
+  COMPLETED
+}
+
+enum StockLogType {
+  PURCHASE_IN
+  SALE_OUT
+  WASTAGE
+  ADJUST
+  // 退货回库（订单退款 / 套餐核销退款时库存加回，quantity 为正数入库）
+  RETURN_IN
+}
+
+// P1-B：盘点单状态（DRAFT 草稿 / CONFIRMED 已确认 / CANCELLED 已取消）
+enum StocktakeStatus {
+  DRAFT
+  CONFIRMED
+  CANCELLED
+}
+
+// P1-D：优惠券类型（FIXED_AMOUNT 满减 / DISCOUNT 折扣百分比）
+enum CouponType {
+  FIXED_AMOUNT
+  DISCOUNT
+}
+
+// P1-D：券实例状态（AVAILABLE 可用 / USED 已用 / EXPIRED 过期 / CANCELLED 作废）
+enum CouponStatus {
+  AVAILABLE
+  USED
+  EXPIRED
+  CANCELLED
+}
+
+// ============ P0：智能提醒 ============
+
+enum ReminderType {
+  BIRTHDAY
+  VACCINE
+  BOARDING_EXPIRY
+  STOCK_LOW
+  // 会员权益即将到期（储值即会员，会员体系迭代）
+  MEMBER_EXPIRY
+  // 寄养登记离店后待结算单创建满 1 天仍未结清
+  BOARDING_UNSETTLED
+}
+
+enum ReminderStatus {
+  PENDING
+  DONE
+  DISMISSED
+}
+
+// ============ Better Auth 核心模型 ============
+
+model User {
+  id            String    @id @default(cuid())
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  // 账号（登录用用户名）；email 字段保留以兼容 better-auth 核心，但 UI 不再展示
+  username      String    @unique
+
+  phone   String? @unique
+  active  Boolean  @default(true)
+  note    String?
+
+  sessions Session[]
+  accounts Account[]
+}
+
+// ============ 员工名册（非登录账号） ============
+// 仅作为业务人员档案：开单选人、预约/寄养指派、提成统计；不参与登录鉴权。
+model Staff {
+  id         String    @id @default(cuid())
+  name       String
+  phone      String?
+  position   String?
+  // 入职日期（选填，后续工资核算预留）
+  hireDate   DateTime?
+  // 月底薪（元，仅录入展示，本期不做核算）
+  baseSalary Decimal   @default(0)
+  active     Boolean   @default(true)
+  note       String?
+  // 离职日期（办理离职时写入；null = 未离职）。与 active=false 的区别：
+  // 停用是可逆的临时禁用，离职是终态并带离职日期与原因。
+  leaveDate DateTime?
+  // 离职原因（主动离职 / 合同到期 / 试用期未通过 / 解雇 / 其他）
+  leaveReason String?
+  // 离职备注 / 交接说明
+  leaveNote   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orders       Order[]
+  orderItems   OrderItem[]
+  appointments Appointment[]
+  boardings    Boarding[]
+  refundRecords RefundRecord[]
+  commissionPeriods CommissionPeriod[]
+  storeId String
+
+
+  @@index([active])
+  @@index([storeId])
+}
+
+// ============ 员工提成结算单 ============
+// 一条记录 = 某员工某结算月（yyyy-MM）的提成封存。
+// 状态机：DRAFT（草稿）→ CONFIRMED（已锁定）→ PAID（已发放）；VOID（已作废）。
+// 锁定后金额不再随订单改动 / 退款变化，保证「已发工资不再变」。
+model CommissionPeriod {
+  id           String   @id @default(cuid())
+  staffId      String
+  // 结算月 yyyy-MM
+  period       String
+  // DRAFT | CONFIRMED | PAID | VOID
+  status       String   @default("DRAFT")
+  // 锁定时的汇总快照
+  serviceCount Int      @default(0)
+  revenue      Decimal  @default(0)
+  commission   Decimal  @default(0)
+  confirmedAt  DateTime?
+  paidAt       DateTime?
+  voidedAt     DateTime?
+  voidReason   String?
+  note         String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  staff Staff                  @relation(fields: [staffId], references: [id])
+  items CommissionPeriodItem[]
+
+  // 同一员工同一结算月唯一（生成结算单走幂等：已存在则复用）
+  storeId String
+
+  @@unique([staffId, period])
+  @@index([period])
+  @@index([status])
+  @@index([storeId])
+}
+
+// 结算单明细快照：锁定那一刻的逐条计提结果。
+// 快照而非引用订单，是为了让「已发放的提成」与后续订单改动彻底解耦。
+model CommissionPeriodItem {
+  id                String   @id @default(cuid())
+  periodId          String
+  orderItemId       String
+  orderNo           String
+  occurredAt        DateTime
+  staffId           String?
+  serviceName       String
+  quantity          Int
+  effectiveQuantity Int
+  unitPrice         Decimal
+  revenue           Decimal
+  refundedAmount    Decimal  @default(0)
+  commissionType    String
+  commissionRate    Decimal?
+  commissionFixed   Decimal?
+  commission        Decimal
+  // 该行是否因缺少规则快照而按服务当前规则估算
+  estimated         Boolean  @default(false)
+
+  period CommissionPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  storeId String
+
+
+  @@unique([periodId, orderItemId])
+  @@index([periodId])
+  @@index([storeId])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  storeId   String?
+  mode      String?
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  userId                String
+  providerId            String
+  accountId             String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([identifier])
+}
+
+// ============ 会员与宠物 ============
+
+model Member {
+  id          String        @id @default(cuid())
+  name        String
+  phone       String
+  wechat      String?
+  birthday    DateTime?
+  gender      MemberGender?
+  remark      String?
+  // 储值即会员：当前等级（充值决定；仅过期后重评 / 退卡时改写，余额归零不改写）
+  memberLevel String @default("NORMAL")
+  // 权益到期时间；null = 从未开通或已注销（退卡）。余额不随到期失效
+  memberExpiresAt DateTime?
+  // 最近一次达标充值时间
+  lastRechargeAt  DateTime?
+  // 储值余额（本金 + 赠送金）
+  balance     Decimal       @default(0)
+  // 余额中属于赠送金的部分（本金余额 = balance - giftBalance，派生不落库）
+  giftBalance Decimal       @default(0)
+  // 累计已享会员等级折扣金额（仅会员折扣，不含券/抹零/手动折扣）
+  accumulatedDiscount Decimal @default(0)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  pets           Pet[]
+  balanceLogs    BalanceLog[]
+  cardRefundLogs CardRefundLog[]
+  orders         Order[]
+  packages       Package[]
+  boardings      Boarding[]
+  appointments   Appointment[]
+  reminders      Reminder[]
+  // P1-D：领取的优惠券
+  coupons        Coupon[]
+  storeId String
+
+  @@index([storeId])
+  @@unique([storeId, phone])
+
+}
+
+// 储值余额变动流水：充值（本金/赠送拆分）、消费、订单退款回补、退卡清户
+enum BalanceLogType {
+  RECHARGE
+  CONSUME
+  ORDER_REFUND
+  REFUND_CARD
+}
+
+model BalanceLog {
+  id            String         @id @default(cuid())
+  memberId      String
+  type          BalanceLogType
+  // 本次本金变动（分，正为入账、负为出账）
+  amount        Int
+  // 本次赠送金变动（分）
+  giftAmount    Int            @default(0)
+  // 变动后总余额（分）
+  balanceAfter  Int
+  orderId       String?
+  staffId       String?
+  remark        String?
+  createdAt     DateTime       @default(now())
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  storeId String
+
+
+  @@index([memberId, createdAt])
+  @@index([storeId])
+}
+
+// 退卡流水：会员储值账户清户记录（退卡不走订单退款）
+model CardRefundLog {
+  id               String   @id @default(cuid())
+  memberId         String
+  // 实际退还金额（元）
+  refundAmount     Decimal
+  // 退款方式（CASH/WECHAT/ALIPAY）
+  refundMethod     String
+  balanceBefore    Decimal
+  balanceAfter     Decimal  @default(0)
+  // 扣除的未消费赠送金
+  giftDeducted     Decimal  @default(0)
+  // 扣除的已享会员优惠金额
+  discountDeducted Decimal  @default(0)
+  // 扣除的违约金
+  feeDeducted      Decimal  @default(0)
+  // 退卡前已获得等级
+  levelBefore      String
+  remark           String?
+  // 经办员工（员工名册 id；老板本人操作时为空）
+  staffId          String?
+  createdAt        DateTime @default(now())
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  storeId String
+
+
+  @@index([memberId, createdAt])
+  @@index([storeId])
+}
+
+model Pet {
+  id          String       @id @default(cuid())
+  memberId    String
+  name        String
+  breed       String?
+  gender      PetGender?   @default(UNKNOWN)
+  birthday    DateTime?
+  weight      Decimal?
+  isNeutered  Boolean      @default(false)
+  allergies   String?
+  photoUrl    String?
+  notes       String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  member    Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  vaccines  PetVaccine[]
+  boardings Boarding[]
+  appointments Appointment[]
+  reminders Reminder[]
+  // P1-A：驱虫记录
+  dewormRecords DewormRecord[]
+  storeId String
+
+  @@index([storeId])
+}
+
+model PetVaccine {
+  id          String   @id @default(cuid())
+  petId       String
+  name        String
+  vaccineDate DateTime
+  nextDueDate DateTime?
+  vetName     String?
+  notes       String?
+
+  pet Pet @relation(fields: [petId], references: [id], onDelete: Cascade)
+  storeId String
+
+
+  @@index([petId])
+  @@index([storeId])
+}
+
+// ============ 驱虫记录（迭代 P1-A） ============
+
+// 驱虫记录：与疫苗记录并列的健康时间线（P1-A）
+model DewormRecord {
+  id         String   @id @default(cuid())
+  petId      String
+  name       String // 驱虫药名
+  dewormDate DateTime
+  nextDueDate DateTime?
+  vetName    String?
+  notes      String?
+
+  pet Pet @relation(fields: [petId], references: [id], onDelete: Cascade)
+  storeId String
+
+
+  @@index([petId])
+  @@index([storeId])
+}
+
+// ============ 服务项目 ============
+
+model ServiceCategory {
+  id        String    @id @default(cuid())
+  name      String
+  sortOrder Int       @default(0)
+  services  Service[]
+  storeId String
+
+  @@index([storeId])
+  @@unique([storeId, name])
+
+}
+
+model Service {
+  id              String         @id @default(cuid())
+  categoryId      String
+  name            String
+  standardPrice   Decimal
+  durationMin     Int?
+  commissionType  CommissionType @default(PERCENT)
+  commissionRate  Decimal?
+  commissionFixed Decimal?
+  status          ProductStatus  @default(ON_SALE)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  category ServiceCategory @relation(fields: [categoryId], references: [id])
+  items    OrderItem[]
+  packageItems PackageItem[]
+  appointments Appointment[]
+  storeId String
+
+  @@index([storeId])
+}
+
+// ============ 商品库存 ============
+
+model ProductCategory {
+  id       String    @id @default(cuid())
+  name     String
+  sortOrder Int      @default(0)
+  products Product[]
+  storeId String
+
+  @@index([storeId])
+  @@unique([storeId, name])
+
+}
+
+// 品牌主数据（P0-4）
+model Brand {
+  id        String   @id @default(cuid())
+  name      String
+  note      String?
+  createdAt DateTime @default(now())
+
+  products Product[]
+  storeId String
+
+  @@index([storeId])
+  @@unique([storeId, name])
+
+}
+
+// 供应商主数据（P0-4）
+model Supplier {
+  id        String   @id @default(cuid())
+  name      String
+  contact   String?
+  phone     String?
+  note      String?
+  createdAt DateTime @default(now())
+
+  products Product[]
+  storeId String
+
+  @@index([storeId])
+  @@unique([storeId, name])
+
+}
+
+model Product {
+  id                String         @id @default(cuid())
+  categoryId        String
+  name              String
+  // 品牌/供应商主数据关联（P0-4，可空兼容旧数据）
+  brandId           String?
+  supplierId        String?
+  spec              String?
+  barcode           String?
+  costPrice         Decimal
+  retailPrice       Decimal
+  stock             Int            @default(0)
+  warningThreshold  Int            @default(0)
+  status            ProductStatus  @default(ON_SALE)
+  // P1-B：生产日期 / 效期（可空，取最新批次效期）
+  productionDate    DateTime?
+  expiryDate        DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  category    ProductCategory  @relation(fields: [categoryId], references: [id])
+  brandRef    Brand?           @relation(fields: [brandId], references: [id])
+  supplier    Supplier?        @relation(fields: [supplierId], references: [id])
+  stockLogs   StockLog[]
+  orderItems  OrderItem[]
+  packageItems PackageItem[]
+  reminders   Reminder[]
+  // P1-B：批次
+  batches     ProductBatch[]
+  // P0-4：盘点明细（多规格商品按规格建行）
+  stocktakeItems StocktakeItem[]
+  // P0-4：多规格 SKU（无 SKU 的商品沿用 Product.stock/costPrice/retailPrice）
+  skus        ProductSku[]
+  storeId String
+
+  @@index([storeId])
+  @@unique([storeId, barcode])
+
+}
+
+// 商品规格（P0-4）：同一商品的不同规格各自维护条码、价格与库存。
+// 有 SKU 时 Product.stock 为各 SKU 库存之和，销售/出入库按 SKU 记账。
+model ProductSku {
+  id          String         @id @default(cuid())
+  productId   String
+  name        String
+  barcode     String?
+  costPrice   Decimal
+  retailPrice Decimal
+  stock       Int            @default(0)
+  status      ProductStatus  @default(ON_SALE)
+  sortOrder   Int            @default(0)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
+  stockLogs  StockLog[]
+  // P1-8：规格维度盘点明细
+  stocktakeItems StocktakeItem[]
+  // P2-8：规格维度批次
+  batches   ProductBatch[]
+  storeId String
+
+
+  @@index([productId])
+  @@index([storeId])
+  @@unique([storeId, barcode])
+
+}
+
+// ============ 订单与支付 ============
+
+model Order {
+  id             String      @id @default(cuid())
+  orderNo        String
+  memberId       String?
+  // 销售 / 服务人员（员工名册，可空：老板自己开单不关联）
+  staffId        String?
+  status         OrderStatus @default(PENDING)
+  totalAmount    Decimal
+  discountAmount Decimal     @default(0)
+  // 整单抹零（P0-T1）：折后应收中被舍去的尾数，独立于 discountAmount 便于审计
+  waiveAmount    Decimal     @default(0)
+  actualAmount   Decimal
+  // 使用储值金额
+  balanceAmount  Decimal     @default(0)
+  // 累计已退金额（含本次），用于部分退款累计校验，避免超额退款
+  refundedAmount Decimal     @default(0)
+  remark         String?
+  // P1-D：使用的优惠券（普通字段，券→订单的 relation 定义在 Coupon 侧）
+  couponId       String?
+  // 电子小票快照（P0-1）：结算时落库，订单中心可复现当时的小票内容
+  receiptSnapshot Json?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  member         Member?         @relation(fields: [memberId], references: [id])
+  staff          Staff?          @relation(fields: [staffId], references: [id])
+  items          OrderItem[]
+  paymentRecords PaymentRecord[]
+  // 行级退款记录（每次退款一张单，明细挂在 RefundItem）
+  refundRecords  RefundRecord[]
+  packages       Package[]
+  appointments   Appointment[]
+  boardings      Boarding[]
+  // P1-D：使用该订单的券记录（业务上同一订单一张券，couponId 冗余记录）
+  coupons        Coupon[]
+  storeId String
+
+
+  @@index([memberId])
+  @@index([createdAt])
+  @@index([staffId])
+  @@index([storeId])
+  @@unique([storeId, orderNo])
+
+}
+
+model OrderItem {
+  id           String    @id @default(cuid())
+  orderId      String
+  kind         ItemKind
+  // 明细名称快照（结算 / 挂单时写入；历史订单为 null，展示时回退关联名称）
+  name         String?
+  // 套餐核销时记录被核销的套餐内项目类型（SERVICE/PRODUCT）
+  redeemKind   ItemKind?
+  serviceId    String?
+  productId    String?
+  packageId    String?
+  // PENDING 订单（挂单）中的「套餐购买」行：套餐类型（尚未生成已售 Package，故不走 packageId）
+  packageTypeId String?
+  // P0-4：商品规格（可空；无规格商品沿用 productId）
+  skuId        String?
+  // P0-4：规格名快照（规格删除后仍可展示历史订单）
+  skuName      String?
+  // 服务项销售员（员工名册，可空：老板本人服务 / 非服务条目）
+  staffId      String?
+  quantity     Int       @default(1)
+  unitPrice    Decimal
+  subtotal     Decimal
+  // P1-C：结算时快照的商品进价（分落库 Decimal）；历史订单为 null → 报表按当前进价估算
+  costPrice    Decimal?
+  // 行级实付（分：分摊整单折扣/券/抹零后的实际支付，结算时按行小计比例分摊，合计 = 订单实付）
+  paidAmount   Decimal   @default(0)
+  // 行级累计已退金额 / 数量（行级部分退款追踪）
+  refundedAmount   Decimal @default(0)
+  refundedQuantity Int     @default(0)
+  // 提成规则快照（结算时冻结）：服务改价改率不影响历史订单的提成。
+  // 快照优先；历史订单无快照时回退服务当前值并标记「估算」。
+  commissionType   String?   // FIXED | PERCENT
+  commissionRate   Decimal?  // 百分数数值（30 = 30%），仅 PERCENT
+  commissionFixed  Decimal?  // 固定金额（元），仅 FIXED
+
+  order   Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  service Service?    @relation(fields: [serviceId], references: [id])
+  product Product?    @relation(fields: [productId], references: [id])
+  package Package?    @relation(fields: [packageId], references: [id])
+  sku     ProductSku? @relation(fields: [skuId], references: [id])
+  staff   Staff?      @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  packageRedemptions PackageRedemption[]
+  refundItems RefundItem[]
+  storeId String
+
+
+  @@index([staffId])
+  @@index([storeId])
+}
+
+model PaymentRecord {
+  id       String        @id @default(cuid())
+  orderId  String
+  method   PaymentMethod
+  amount   Decimal
+  status   PaymentStatus @default(PENDING)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  storeId String
+
+
+  @@index([orderId])
+  @@index([storeId])
+}
+
+// ============ 行级退款记录 ============
+
+// 一次退款一张单；明细见 RefundItem。
+// balanceRefundAmount = 原路退回会员余额的部分（储值 / 押金抵充），
+// externalRefundAmount = 由店员线下退还的现金 / 微信 / 支付宝部分。
+model RefundRecord {
+  id                   String   @id @default(cuid())
+  orderId              String
+  staffId              String?
+  amount               Decimal
+  balanceRefundAmount  Decimal  @default(0)
+  externalRefundAmount Decimal  @default(0)
+  reason               String?
+  createdAt            DateTime @default(now())
+
+  order Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  staff Staff?     @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  items RefundItem[]
+  storeId String
+
+
+  @@index([orderId])
+  @@index([storeId])
+}
+
+// 退款明细：按订单行退款的数量与金额快照
+model RefundItem {
+  id          String  @id @default(cuid())
+  refundId    String
+  orderItemId String
+  // 明细名称快照（退款时写入，便于历史审计）
+  name        String
+  quantity    Int     @default(0)
+  amount      Decimal
+
+  refund    RefundRecord @relation(fields: [refundId], references: [id], onDelete: Cascade)
+  orderItem OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  storeId String
+
+
+  @@index([refundId])
+  @@index([orderItemId])
+  @@index([storeId])
+}
+
+// ============ 套餐 ============
+
+model PackageType {
+  id          String        @id @default(cuid())
+  kind        PackageKind
+  name        String
+  price       Decimal
+  validMonths Int
+  status      ProductStatus @default(ON_SALE)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  items    PackageItem[]
+  packages Package[]
+  storeId String
+
+  @@index([storeId])
+}
+
+model PackageItem {
+  id           String   @id @default(cuid())
+  packageTypeId String
+  kind         ItemKind
+  serviceId    String?
+  productId    String?
+  quantity     Int      @default(1)
+
+  packageType PackageType @relation(fields: [packageTypeId], references: [id], onDelete: Cascade)
+  service     Service?    @relation(fields: [serviceId], references: [id])
+  product     Product?    @relation(fields: [productId], references: [id])
+  storeId String
+
+  @@index([storeId])
+}
+
+// 已售套餐（会员名下）
+model Package {
+  id            String        @id @default(cuid())
+  packageTypeId String
+  memberId      String
+  orderId       String?
+  purchasedAt   DateTime      @default(now())
+  expiresAt     DateTime
+  status        PackageStatus @default(ACTIVE)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  packageType PackageType @relation(fields: [packageTypeId], references: [id])
+  member      Member      @relation(fields: [memberId], references: [id])
+  order       Order?      @relation(fields: [orderId], references: [id])
+  redemptions PackageRedemption[]
+  orderItems  OrderItem[]
+  storeId String
+
+  @@index([storeId])
+}
+
+model PackageRedemption {
+  id          String    @id @default(cuid())
+  packageId   String
+  orderItemId String?
+  // P2-4：核销的项目类型（自足字段）。
+  //   原本只能从 orderItem.redeemKind 反查 —— 明细被删（重新结算会 deleteMany 明细）
+  //   核销记录就成了孤儿，已用次数漏算、剩余次数虚高，甚至能超额核销。
+  //   这里冗余存一份，核销记录不再依赖 orderItem 存活。
+  redeemKind  ItemKind?
+  quantity    Int       @default(1)
+  createdAt   DateTime  @default(now())
+
+  package   Package    @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  orderItem OrderItem? @relation(fields: [orderItemId], references: [id])
+  storeId String
+
+  @@index([storeId])
+}
+
+// ============ 寄养 ============
+
+model Cage {
+  id        String     @id @default(cuid())
+  code      String
+  size      CageSize
+  status    CageStatus @default(FREE)
+  // 挂牌日价（元）：新增笼位时按规格预设价预填，可单笼覆盖；不影响在住 Boarding.dailyRate 快照
+  dailyRate Decimal    @default(0)
+  remark    String?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  boardings Boarding[]
+  appointments Appointment[]
+  storeId String
+
+  @@index([storeId])
+  @@unique([storeId, code])
+
+}
+
+model Boarding {
+  id                 String         @id @default(cuid())
+  boardingNo         String
+  memberId           String
+  petId              String
+  cageId             String
+  staffId            String?
+  appointmentId      String?        @unique // 寄养预约签到后的关联预约
+  checkInAt          DateTime
+  expectedCheckOutAt DateTime
+  actualCheckOutAt   DateTime?
+  dailyRate          Decimal
+  deposit            Decimal        @default(0)
+  totalFee           Decimal?
+  discountAmount     Decimal        @default(0)
+  extraFee           Decimal        @default(0)
+  status             BoardingStatus @default(CHECKED_IN)
+  feedingNotes       String?
+  emergencyContact   String?
+  orderId            String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  member Member @relation(fields: [memberId], references: [id])
+  pet    Pet    @relation(fields: [petId], references: [id])
+  cage   Cage   @relation(fields: [cageId], references: [id])
+  staff  Staff? @relation(fields: [staffId], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+  order  Order?  @relation(fields: [orderId], references: [id])
+  storeId String
+
+  @@index([storeId])
+  @@unique([storeId, boardingNo])
+
+}
+
+// ============ 预约 ============
+
+model Appointment {
+  id        String            @id @default(cuid())
+  memberId  String?
+  petId     String?
+  staffId   String?
+  kind      AppointmentKind
+  serviceId String?
+  cageId    String?
+  startAt   DateTime
+  endAt     DateTime
+  status    AppointmentStatus @default(PENDING)
+  note      String?
+  orderId   String?
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  member  Member?  @relation(fields: [memberId], references: [id])
+  pet     Pet?     @relation(fields: [petId], references: [id])
+  staff   Staff?   @relation(fields: [staffId], references: [id])
+  service Service? @relation(fields: [serviceId], references: [id])
+  cage    Cage?    @relation(fields: [cageId], references: [id])
+  order   Order?   @relation(fields: [orderId], references: [id])
+  boarding Boarding?
+  storeId String
+
+
+  @@index([startAt])
+  @@index([storeId])
+}
+
+// ============ 进销存 ============
+
+// 商品批次（P1-B）：出入库可精确到批次，支撑 FEFO 与效期管理
+model ProductBatch {
+  id             String    @id @default(cuid())
+  productId      String
+  // P2-8：规格维度（可空；无规格商品为 null）。
+  // 批次必须能定位到规格 —— 否则同一商品不同规格的批次混在一起，
+  // 按规格出库/回库时分不清批次归属，效期预警与退款回库都会串味。
+  skuId          String?
+  batchNo        String
+  quantity       Int // 当前剩余
+  productionDate DateTime?
+  expiryDate     DateTime?
+  createdAt      DateTime  @default(now())
+
+  product   Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku       ProductSku? @relation(fields: [skuId], references: [id])
+  stockLogs StockLog[]
+  storeId String
+
+
+  @@index([productId, expiryDate])
+  @@index([productId, skuId, expiryDate])
+  @@index([storeId])
+}
+
+// 盘点单（P1-B）：账面快照 → 实盘 → diff 调整，不做全量覆盖
+model Stocktake {
+  id          String          @id @default(cuid())
+  stocktakeNo String // generateNo("PD")
+  status      StocktakeStatus @default(DRAFT)
+  remark      String?
+  // 预留字段：**当前刻意不记经办人**（单机单老板形态，盘点由唯一操作者完成）。
+  // 不与登录账号关联 —— 员工名册（Staff，不参与登录）与登录账号（User）是两个独立域。
+  staffId     String?
+  createdAt   DateTime        @default(now())
+  confirmedAt DateTime?
+
+  items StocktakeItem[]
+  storeId String
+
+  @@index([storeId])
+  @@unique([storeId, stocktakeNo])
+
+}
+
+// 盘点明细（P1-B）
+model StocktakeItem {
+  id          String    @id @default(cuid())
+  stocktakeId String
+  productId   String
+  // 规格维度盘点：多规格商品按**规格**建行（扫规格条码即可精确到规格）；
+  // 无规格商品与历史盘点单为 null（商品维度）。
+  skuId       String?
+  bookQty     Int // 创建盘点单时快照的账面数
+  actualQty   Int // 实盘数，默认 = bookQty
+  // 差异 = actualQty - bookQty，确认时按 diff 调整库存（diff=0 不产生日志）
+  diff        Int       @default(0)
+
+  stocktake Stocktake @relation(fields: [stocktakeId], references: [id], onDelete: Cascade)
+  product   Product   @relation(fields: [productId], references: [id])
+  sku       ProductSku? @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  // 注意：SQLite 的唯一索引不约束 NULL，skuId=null 的行（无规格商品 / 历史单）
+  //       不会被此索引挡住 —— 「一个商品要么一条无规格行、要么 N 条规格行」
+  //       由盘点单创建逻辑保证。
+  storeId String
+
+  @@unique([stocktakeId, productId, skuId])
+  @@index([stocktakeId])
+  @@index([storeId])
+}
+
+model StockLog {
+  id           String        @id @default(cuid())
+  productId    String
+  // P0-4：规格维度流水（可空；无规格商品为 null）
+  skuId        String?
+  type         StockLogType
+  quantity     Int // 正入负出
+  balanceAfter Int
+  orderId      String?
+  // P1-B：关联批次（出入库精确到批次；旧数据为 null 兼容）
+  batchId      String?
+  remark       String?
+  createdAt    DateTime      @default(now())
+
+  product    Product          @relation(fields: [productId], references: [id])
+  sku        ProductSku?      @relation(fields: [skuId], references: [id])
+  batch      ProductBatch?    @relation(fields: [batchId], references: [id])
+  storeId String
+
+
+  @@index([productId, createdAt])
+  @@index([storeId])
+}
+
+// ============ 智能提醒 ============
+
+// 提醒中心条目：启动/手动触发时由 src/lib/reminders.ts 幂等扫描生成。
+// refKey 为幂等键（type:refId[:年度]），同一事项未处理不重复生成；生日按年度区分。
+model Reminder {
+  id         String         @id @default(cuid())
+  refKey     String         @unique
+  type       ReminderType
+  memberId   String?
+  petId      String?
+  productId  String?
+  title      String
+  detail     String?
+  dueAt      DateTime
+  status     ReminderStatus @default(PENDING)
+  createdAt  DateTime       @default(now())
+  resolvedAt DateTime?
+
+  member  Member?  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  pet     Pet?     @relation(fields: [petId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: Cascade)
+  storeId String
+
+
+  @@index([status, dueAt])
+  @@index([type])
+  @@index([storeId])
+}
+
+// ============ P1-财务：费用（迭代 C） ============
+
+// 费用记录：房租/水电/工资/采购/其他，按 occurredAt 计入利润报表
+model Expense {
+  id         String   @id @default(cuid())
+  category   String // 费用类别（房租/水电/工资/采购/其他）
+  amount     Decimal
+  occurredAt DateTime
+  remark     String?
+  staffId    String?
+  createdAt  DateTime @default(now())
+  storeId String
+
+
+  @@index([occurredAt])
+  @@index([storeId])
+}
+
+// ============ P1-营销：优惠券（迭代 D） ============
+
+// 券模板：满减 / 折扣百分比，控制发行量与有效期
+model CouponTemplate {
+  id             String        @id @default(cuid())
+  name           String
+  type           CouponType
+  threshold      Decimal // 满 X 元可用；0 = 无门槛
+  value          Decimal // FIXED_AMOUNT：减 Y 元；DISCOUNT：折扣百分比(1-99)
+  totalCount     Int           @default(-1) // 发行量；-1 = 不限量
+  issuedCount    Int           @default(0)
+  perMemberLimit Int           @default(1) // 每人限领
+  startAt        DateTime
+  endAt          DateTime
+  status         ProductStatus @default(ON_SALE) // ON_SALE 启用 / OFF_SALE 停用
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  coupons Coupon[]
+  storeId String
+
+
+  @@index([status, startAt, endAt])
+  @@index([storeId])
+}
+
+// 券实例：归属会员（可空=不绑定），收银台按券码校验使用
+model Coupon {
+  id         String        @id @default(cuid())
+  templateId String
+  code       String // 券码（生成或手动输入）
+  memberId   String? // 归属会员（null = 不绑定）
+  status     CouponStatus  @default(AVAILABLE)
+  orderId    String? // 使用订单
+  issuedAt   DateTime      @default(now())
+  usedAt     DateTime?
+  expiresAt  DateTime // = 模板 endAt
+
+  template CouponTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  member   Member?        @relation(fields: [memberId], references: [id])
+  order    Order?         @relation(fields: [orderId], references: [id])
+  storeId String
+
+
+  @@index([memberId, status])
+  @@index([orderId])
+  @@index([storeId])
+  @@unique([storeId, code])
+
+}
+
+// ============ 系统设置（单例） ============
+
+model StoreSettings {
+  id                    Int       @id @default(autoincrement())
+  storeName             String
+  phone                 String?
+  // 自定义备份目录（绝对路径）；null 表示使用默认目录 <userData>/backups
+  backupDir             String?
+  // 寄养默认押金
+  boardingDefaultDeposit Decimal  @default(0)
+  // 按规格预设的寄养日价（元）：新增笼位时预填，允许单笼覆盖；0 表示未设置
+  boardingSmallDailyRate  Decimal  @default(0)
+  boardingMediumDailyRate Decimal  @default(0)
+  boardingLargeDailyRate  Decimal  @default(0)
+  // 历史字段：智能提醒已改为常开，不再读取；保留列以避免存量库迁移
+  reminderEnabled        Boolean  @default(true)
+
+  // ===== 会员体系（储值即会员）=====
+  // 会员权益有效期（月），充值后按此顺延
+  memberValidMonths      Int       @default(12)
+  // 余额为 0 时暂停会员权益（不降级）
+  suspendBenefitOnZeroBalance Boolean @default(true)
+  // 必须全额使用余额支付才享受会员折扣
+  requireFullBalancePay  Boolean   @default(false)
+  // 续费（顺延）时是否要求达到当前等级充值门槛（保级）
+  renewRequireLevelThreshold Boolean @default(false)
+  // 会员到期提醒提前天数
+  memberExpiryReminderDays Int     @default(30)
+  // 退卡仅退本金（未消费赠送金不退）
+  refundPrincipalOnly    Boolean   @default(true)
+  // 退卡是否扣除已享会员优惠金额
+  refundDeductUsedDiscount Boolean @default(false)
+  // 退卡违约金比例（0~1）
+  refundFeeRate          Decimal   @default(0)
+  // 会员等级配置（JSON 数组：key / label / rechargeThreshold 分 / renewThreshold 分 / 折扣率）
+  // null 时使用代码内置默认等级，兼容已落库 memberLevel 与历史订单
+  memberLevelConfig      Json?
+
+  updatedAt              DateTime  @updatedAt
+  storeId String @unique
+
+}
+
+// ============ 多租户与账号体系（P1） ============
+
+model Store {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String?
+  status    String   @default("ACTIVE")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+}
+
+model StoreMember {
+  id         String    @id @default(cuid())
+  storeId    String
+  userId     String
+  role       String    @default("OWNER")
+  status     String    @default("ACTIVE")
+  invitedAt  DateTime?
+  acceptedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([storeId, userId])
+  @@index([userId])
+}
+
+model StoreInvitation {
+  id         String    @id @default(cuid())
+  storeId    String
+  phone      String
+  name       String?
+  inviterId  String
+  inviteKey  String    @unique
+  expiresAt  DateTime
+  acceptedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([storeId, phone])
+}
+
+model OperationIdempotency {
+  id         String   @id @default(cuid())
+  storeId    String
+  opId       String
+  opType     String
+  resultJson Json?
+  createdAt  DateTime @default(now())
+
+  @@unique([storeId, opId])
+  @@index([storeId, createdAt])
+}
+
+// ============ 单机数据导入暂存（一次性快照分片上传） ============
+// job 以客户端生成的 importId 为主键；分片落 LocalImportChunk，提交事务成功后整体删除。
+model LocalImportJob {
+  id            String   @id
+  storeId       String
+  userId        String
+  status        String   @default("STAGING")
+  sourceStoreId String?
+  manifest      Json
+  totalChunks   Int
+  totalChars    Int
+  createdAt     DateTime @default(now())
+  expiresAt     DateTime
+
+  @@index([storeId])
+  @@index([expiresAt])
+}
+
+model LocalImportChunk {
+  id        String   @id @default(cuid())
+  jobId     String
+  storeId   String
+  seq       Int
+  data      String
+  createdAt DateTime @default(now())
+
+  @@unique([jobId, seq])
+  @@index([storeId])
+}
+
+// 本机离线模式「一键升级到联网版」设备凭据（账号体系表，与 Session 同级，不启用租户 RLS）：
+// 绑定本机使用时由云端签发，明文只存桌面 safeStorage；升级点击时凭它换取 15 分钟短会话完成迁移，
+// 迁移成功后由 commit 吊销；哈希落库，禁止存明文。
+model UpgradeDeviceKey {
+  id         String    @id @default(cuid())
+  userId     String
+  storeId    String
+  tokenHash  String    @unique
+  label      String?
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  expiresAt  DateTime?
+
+  @@index([storeId, userId])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  storeId     String
+  actorUserId String
+  action      String
+  target      String
+  detail      Json?
+  createdAt   DateTime @default(now())
+
+  @@index([storeId, createdAt])
+}
+
+model SmsCode {
+  id           String    @id @default(cuid())
+  phone        String
+  // 仅 local-mock 路径本地生成验证码时存哈希；PNVS 路径由云端托管核验，本地不存明文或哈希
+  codeHash     String?
+  purpose      String
+  expiresAt    DateTime
+  attempts     Int       @default(0)
+  consumedAt   DateTime?
+  provider     String
+  requestId    String?
+  invitationId String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([phone, purpose])
+  @@index([requestId])
+}

@@ -6,6 +6,8 @@ import {
   type DatabaseConfig,
 } from "@/lib/prisma-factory";
 import { createAuth } from "@/lib/auth/factory";
+import { asTransactionClient } from "@/lib/db/pg-rls";
+import { getRequestContext } from "@/lib/request-context";
 
 export type { DatabaseConfig } from "@/lib/prisma-factory";
 
@@ -18,6 +20,8 @@ export type RuntimeConfig = {
   baseURL?: string;
   /** userData/config.json 绝对路径（配置持久化） */
   configFile?: string;
+  /** 云端 HTTP API 基址（桌面混合路由 D-10：cloud:* 与 CLOUD 模式业务信道走此地址） */
+  cloudApiUrl?: string;
 };
 
 export type Runtime = {
@@ -34,7 +38,10 @@ export function getRuntime(): Runtime {
 }
 
 export function getPrisma(): PrismaClient {
-  return getRuntime().prisma;
+  // HTTP 业务请求内复用 runWithPgRls 绑定的事务客户端，保证 RLS 与查询同连接；
+  // 桌面单机/未绑定事务的云端认证链路仍走 runtime 常驻实例。
+  const tx = getRequestContext()?.tx as PrismaClient | undefined;
+  return tx ? asTransactionClient(tx) : getRuntime().prisma;
 }
 
 export function getAuth() {

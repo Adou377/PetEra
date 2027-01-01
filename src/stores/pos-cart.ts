@@ -434,16 +434,23 @@ export function lineBaseUnitCents(
   return item.customUnitPriceCents ?? item.unitPriceCents;
 }
 
-// 折后单价（分）：直接指定最终价优先，其次手动折扣，最后会员折扣
-export function lineFinalUnitCents(item: CartItem): number {
+// 折后单价（分）：直接指定最终价优先，其次手动折扣，最后会员折扣。
+// 传入 member 时按当前会员实时重算，不再依赖入车时缓存的 item.discount，
+// 避免会员权益变化后收银台显示价落后于服务端计价。
+export function lineFinalUnitCents(
+  item: CartItem,
+  member?: PosMember | null
+): number {
   if (item.finalPriceCents != null) return item.finalPriceCents;
-  const rate = item.manualDiscount ?? item.discount;
+  const rate =
+    item.manualDiscount ??
+    (member !== undefined ? discountFor(item, member) : item.discount);
   return Math.round(lineBaseUnitCents(item) * rate);
 }
 
 // 折后金额（分）
-export function lineFinalCents(item: CartItem): number {
-  return lineFinalUnitCents(item) * item.quantity;
+export function lineFinalCents(item: CartItem, member?: PosMember | null): number {
+  return lineFinalUnitCents(item, member) * item.quantity;
 }
 
 // 整单抹零方式：
@@ -466,7 +473,7 @@ export function useCartTotals() {
     (s, i) => s + lineBaseUnitCents(i) * i.quantity,
     0
   );
-  const discountTotalCents = items.reduce((s, i) => s + lineFinalCents(i), 0);
+  const discountTotalCents = items.reduce((s, i) => s + lineFinalCents(i, member), 0);
   const savedCents = rawTotalCents - discountTotalCents;
   // 抹零不得超过折后合计
   const waiveCents = Math.min(waiveCentsRaw, discountTotalCents);

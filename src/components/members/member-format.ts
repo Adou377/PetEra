@@ -1,3 +1,5 @@
+import { formatYuan } from "@/lib/format";
+
 /** 会员列表展示格式化：纯函数、零依赖，卡片与表格共用，避免两处口径漂移。 */
 
 /** 到期日补零为 YYYY-MM-DD；空值或非法日期显示「—」 */
@@ -11,12 +13,9 @@ export function formatMemberDate(iso: string | null): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-/** 金额统一千分位并保留两位小数 */
+/** 金额统一千分位并保留两位小数（复用 @/lib/format 的唯一金额格式） */
 export function formatMoney(n: number): string {
-  return `¥${n.toLocaleString("zh-CN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  return `¥${formatYuan(n)}`;
 }
 
 /**

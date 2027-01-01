@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { refundOrder as ledgerRefund, buildReceiptSnapshot } from "@/lib/ledger";
+import { orderItemName } from "@/lib/order-item-name";
 import type { Ctx } from "../src/ipc";
 import type {
   OrderFilter,
@@ -131,12 +132,7 @@ export async function getOrderDetail(
       id: i.id,
       kind: i.kind,
       redeemKind: i.redeemKind,
-      name:
-        (i.name ??
-          i.service?.name ??
-          i.product?.name ??
-          i.package?.packageType.name ??
-          i.kind) + (i.skuName ? `（${i.skuName}）` : ""),
+      name: orderItemName(i),
       quantity: i.quantity,
       unitPrice: Number(i.unitPrice),
       subtotal: Number(i.subtotal),
@@ -293,7 +289,8 @@ export async function convertOrderToMember(
         if (Number.isNaN(birthday.getTime())) throw new Error("生日格式不正确");
       }
 
-      let member = await tx.member.findUnique({ where: { phone: d.phone } });
+      // 云端 schema 中 Member.phone 为 (storeId, phone) 复合唯一，按租户内手机号查重
+      let member = await tx.member.findFirst({ where: { phone: d.phone } });
       const linkedExisting = !!member;
       if (!member) {
         if (!d.name) throw new Error("姓名必填");

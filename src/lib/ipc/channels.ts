@@ -7,10 +7,48 @@ export const Channel = {
   // 注册制：注册（首次注册=老板，后续=店员本地账号） + 机器是否已初始化
   authRegister: "auth:register",
   authCheckInitialized: "auth:checkInitialized",
-  // 账号安全：忘记密码（本地重置码，免登录）
-  authRequestPasswordReset: "auth:requestPasswordReset",
-  authResetPassword: "auth:resetPassword",
-  authOpenResetFolder: "auth:openResetFolder",
+
+  // 云端多租户账号体系（P2）
+  cloudSendSmsCode: "cloud:sendSmsCode",
+  cloudRegister: "cloud:register",
+  cloudSignIn: "cloud:signIn",
+  cloudSelectStore: "cloud:selectStore",
+  cloudGetSession: "cloud:getSession",
+  cloudSignOut: "cloud:signOut",
+  cloudRequestPasswordReset: "cloud:requestPasswordReset",
+  cloudResetPassword: "cloud:resetPassword",
+  cloudIssueOfflineCredential: "cloud:issueOfflineCredential",
+  cloudVerifyBinding: "cloud:verifyBinding",
+  // 本机离线模式一键升级联网版：绑定本机时签发设备凭据；升级时换取 15 分钟短会话
+  cloudIssueUpgradeKey: "cloud:issueUpgradeKey",
+  cloudExchangeUpgradeKey: "cloud:exchangeUpgradeKey",
+  invitationPreview: "invitation:preview",
+  invitationSendCode: "invitation:sendCode",
+  invitationAccept: "invitation:accept",
+  ownerList: "owner:list",
+  ownerInvite: "owner:invite",
+  ownerInviteList: "owner:listInvitations",
+  ownerInviteRevoke: "owner:revokeInvitation",
+  ownerRemove: "owner:remove",
+  // 系统设置 · 门店与账号 · 审计日志（仅云端模式按当前门店查询）
+  auditLogList: "audit:listLogs",
+  storeList: "store:list",
+  storeCreate: "store:create",
+  storeSwitch: "store:switch",
+  // 数据合规：租户/个人数据导出与删除（P5-2）
+  tenantExportData: "tenant:exportData",
+  tenantDeleteData: "tenant:deleteData",
+  accountExportData: "account:exportData",
+  accountDelete: "account:delete",
+  // 单机数据迁移云端：本机导出（桌面专属 IPC）与云端导入（HTTP）
+  localImportStatus: "local:importStatus",
+  localImportBegin: "local:importBegin",
+  localImportChunk: "local:importChunk",
+  localImportFinish: "local:importFinish",
+  tenantImportPrecheck: "tenant:importPrecheck",
+  tenantImportStart: "tenant:importStart",
+  tenantImportChunk: "tenant:importChunk",
+  tenantImportCommit: "tenant:importCommit",
 
   // 会员
   memberLookup: "member:lookup",

@@ -32,6 +32,7 @@ import type {
   RedemptionListResult,
 } from "@/app/(app)/packages/actions";
 import { NewPackageDialog } from "./new-package-dialog";
+import { formatLocalDateKey as formatDate } from "@/lib/date";
 
 const KIND_LABEL: Record<string, string> = {
   COUNT: "次卡",
@@ -441,10 +442,4 @@ function RedemptionsTab() {
 // ============ 表格辅助 ============
 
 
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("zh-CN", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-}
+

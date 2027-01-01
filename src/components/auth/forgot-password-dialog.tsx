@@ -1,9 +1,9 @@
 "use client";
 
-// 忘记密码：单机离线软件没有短信 / 邮件通道，改为在本地数据目录生成一次性重置码。
-// 能打开数据目录读取重置码，说明操作者拥有本机数据（与数据库同级）的访问权限。
-import { useState } from "react";
-import { Check, Copy, FolderOpen, KeyRound, RefreshCw, X } from "lucide-react";
+// 忘记密码（D-09）：单机模式断网不允许找回密码，必须联网后走云端短信验证码重置；
+// 本地重置码文件流程已下线。重置成功后吊销该用户全部会话。
+import { useEffect, useState } from "react";
+import { Check, KeyRound, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -11,13 +11,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { invoke } from "@/lib/ipc/client";
 import { Channel } from "@/lib/ipc/channels";
-import type {
-  OpenResetFolderResult,
-  PasswordResetChallengeResult,
-  PasswordResetInput,
-  PasswordResetResult,
-} from "@/lib/contract/auth";
-import { isValidAccount } from "@/lib/account";
+
+type ResetRequestResult = { ok: boolean; devCode?: string; error?: string };
+type ResetResult = { ok: boolean; error?: string };
 
 export function ForgotPasswordDialog({
   open,
@@ -31,7 +27,7 @@ export function ForgotPasswordDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="form">
-        {/* 关闭即卸载，重新打开时回到第一步并清空输入 */}
+        {/* 关闭即卸载，重新打开时清空输入与验证码状态 */}
         {open && (
           <ForgotPasswordForm defaultAccount={defaultAccount} onClose={() => onOpenChange(false)} />
         )}
@@ -49,67 +45,70 @@ function ForgotPasswordForm({
 }) {
   const [account, setAccount] = useState(defaultAccount);
   const [code, setCode] = useState("");
+  const [devCode, setDevCode] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [challenge, setChallenge] = useState<{ filePath: string; expiresAt: string } | null>(null);
+  const [sent, setSent] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [offline, setOffline] = useState(false);
+
+  useEffect(() => {
+    const sync = () => setOffline(typeof navigator !== "undefined" && navigator.onLine === false);
+    sync();
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    return () => {
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+    };
+  }, []);
 
   const requestCode = async () => {
+    if (offline) {
+      setError("重置密码需联网，请连接网络后重试");
+      return;
+    }
     const value = account.trim();
-    if (!isValidAccount(value)) {
-      setError("账号需为手机号（11 位）或邮箱");
+    if (!/^1\d{10}$/.test(value.replace(/[\s-]/g, ""))) {
+      setError("请输入正确的 11 位手机号");
       return;
     }
     setPending(true);
     setError(null);
     try {
-      const result = await invoke<PasswordResetChallengeResult>(
-        Channel.authRequestPasswordReset,
-        { account: value }
-      );
-      if (!result.ok) {
-        setError(result.error);
+      // P2-9：走专用找回密码通道（后端校验账号已注册且未停用后才发码），
+      // 不能直接调用通用 cloud:sendSmsCode 绕过账号状态校验。
+      const res = await invoke<ResetRequestResult>(Channel.cloudRequestPasswordReset, {
+        account: value,
+      });
+      if (!res.ok) {
+        setError(res.error ?? "验证码发送失败");
         return;
       }
-      setChallenge({ filePath: result.filePath, expiresAt: result.expiresAt });
-      setCode("");
-      setNewPassword("");
-      setConfirmPassword("");
-      toast.success("重置码已生成，请到数据目录查看");
+      setSent(true);
+      // 生产构建中 devCode 分支被编译期移除
+      if (process.env.NODE_ENV !== "production" && res.devCode) setDevCode(res.devCode);
+      else setDevCode(null);
+      toast.success("验证码已发送，10 分钟内有效");
     } catch {
-      setError("重置服务不可用，请确认桌面客户端已启动");
+      setError("重置密码需联网，请连接网络后重试");
     } finally {
       setPending(false);
     }
   };
 
-  const copyPath = async () => {
-    if (!challenge) return;
-    try {
-      await navigator.clipboard.writeText(challenge.filePath);
-      toast.success("文件路径已复制");
-    } catch {
-      toast.error("复制失败，请手动记录路径");
-    }
-  };
-
-  const openFolder = async () => {
-    try {
-      const result = await invoke<OpenResetFolderResult>(Channel.authOpenResetFolder);
-      if (!result.ok) toast.error(result.error);
-    } catch {
-      toast.error("无法打开数据目录");
-    }
-  };
-
   const submitReset = async () => {
-    if (!/^\d{6}$/.test(code.trim())) {
-      setError("请输入 6 位数字重置码");
+    if (offline) {
+      setError("重置密码需联网，请连接网络后重试");
       return;
     }
-    if (newPassword.length < 6) {
-      setError("新密码至少 6 位");
+    if (!/^\d{6}$/.test(code.trim())) {
+      setError("请输入 6 位数字验证码");
+      return;
+    }
+    if (newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      setError("新密码至少 8 位且需包含字母与数字");
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -119,44 +118,35 @@ function ForgotPasswordForm({
     setPending(true);
     setError(null);
     try {
-      const result = await invoke<PasswordResetResult>(Channel.authResetPassword, {
+      const result = await invoke<ResetResult>(Channel.cloudResetPassword, {
         account: account.trim(),
         code: code.trim(),
         newPassword,
         confirmPassword,
-      } satisfies PasswordResetInput);
+      });
       if (!result.ok) {
-        setError(result.error);
+        setError(result.error ?? "重置失败，请重试");
         return;
       }
       toast.success("密码已重置，请使用新密码登录");
       onClose();
     } catch {
-      setError("重置服务不可用，请确认桌面客户端已启动");
+      setError("重置密码需联网，请连接网络后重试");
     } finally {
       setPending(false);
     }
   };
 
-  const expireLabel = challenge
-    ? new Date(challenge.expiresAt).toLocaleTimeString("zh-CN", {
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "";
-
   return (
     <>
       <DialogHeader>
-        <DialogTitle hint="重置码写入本机数据目录 petera-password-reset.txt">
-          忘记密码
-        </DialogTitle>
+        <DialogTitle hint="重置密码需联网，验证码将通过短信发送">忘记密码</DialogTitle>
       </DialogHeader>
 
-      {challenge === null ? (
-        <div className="space-y-4">
-          <div>
-            <Label htmlFor="forgot-account">登录账号</Label>
+      <div className="space-y-4">
+        <div>
+          <Label htmlFor="forgot-account">手机号</Label>
+          <div className="flex gap-2">
             <Input
               id="forgot-account"
               value={account}
@@ -164,130 +154,110 @@ function ForgotPasswordForm({
                 setAccount(event.target.value);
                 setError(null);
               }}
-              placeholder="手机号或邮箱"
+              placeholder="接收邀请或注册时的手机号"
               autoComplete="username"
             />
-          </div>
-          {error ? (
-            <p className="text-caption text-destructive" aria-live="polite">
-              {error}
-            </p>
-          ) : null}
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={onClose} disabled={pending}>
-              <X className="h-4 w-4" />
-              取消
-            </Button>
-            <Button onClick={requestCode} disabled={pending || !account.trim()}>
-              {pending ? (
-                "生成中…"
-              ) : (
-                <>
-                  <KeyRound className="h-4 w-4" />
-                  生成重置码
-                </>
-              )}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={requestCode}
+              disabled={pending || offline || !account.trim()}
+              title={offline ? "联网后可用" : undefined}
+            >
+              {sent ? <RefreshCw className="h-4 w-4" /> : <KeyRound className="h-4 w-4" />}
+              {sent ? "重新发送" : "获取验证码"}
             </Button>
           </div>
         </div>
-      ) : (
-        <div className="space-y-4">
-          <div className="space-y-2 rounded-lg bg-secondary/60 px-3 py-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <span className="shrink-0 text-caption text-muted-foreground">重置码文件</span>
-              <div className="flex shrink-0 items-center gap-1">
-                <Button variant="text" size="md" onClick={copyPath} title="复制文件路径">
-                  <Copy className="h-3.5 w-3.5" />
-                  复制路径
-                </Button>
-                <Button variant="text" size="md" onClick={openFolder} title="打开数据目录">
-                  <FolderOpen className="h-3.5 w-3.5" />
-                  打开目录
-                </Button>
+
+        {sent && (
+          <>
+            <div>
+              <Label htmlFor="forgot-code">短信验证码</Label>
+              <Input
+                id="forgot-code"
+                inputMode="numeric"
+                maxLength={6}
+                value={code}
+                onChange={(event) => {
+                  setCode(event.target.value.replace(/\D/g, ""));
+                  setError(null);
+                }}
+                placeholder="6 位数字验证码"
+                className="tabular"
+              />
+            </div>
+            {process.env.NODE_ENV !== "production" && devCode && (
+              <div className="rounded-md bg-secondary px-3 py-2 text-caption" data-testid="dev-code-hint">
+                测试环境验证码：{devCode}
+              </div>
+            )}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="forgot-new">新密码</Label>
+                <Input
+                  id="forgot-new"
+                  type="password"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(event) => {
+                    setNewPassword(event.target.value);
+                    setError(null);
+                  }}
+                  placeholder="≥8 位，含字母与数字"
+                />
+              </div>
+              <div>
+                <Label htmlFor="forgot-confirm">确认新密码</Label>
+                <Input
+                  id="forgot-confirm"
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(event) => {
+                    setConfirmPassword(event.target.value);
+                    setError(null);
+                  }}
+                  placeholder="再次输入新密码"
+                />
               </div>
             </div>
-            <p className="break-all font-mono text-[12px] leading-relaxed text-foreground/80">
-              {challenge.filePath}
-            </p>
-            <p className="text-caption text-muted-foreground">
-              重置码 10 分钟内有效（至 {expireLabel}）；重置成功后文件会自动删除。
-            </p>
-          </div>
+          </>
+        )}
 
-          <div>
-            <Label htmlFor="forgot-code">重置码</Label>
-            <Input
-              id="forgot-code"
-              inputMode="numeric"
-              maxLength={6}
-              value={code}
-              onChange={(event) => {
-                setCode(event.target.value.replace(/\D/g, ""));
-                setError(null);
-              }}
-              placeholder="文件中显示的 6 位数字"
-              className="tabular"
-              autoFocus
-            />
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <Label htmlFor="forgot-new">新密码</Label>
-              <Input
-                id="forgot-new"
-                type="password"
-                autoComplete="new-password"
-                value={newPassword}
-                onChange={(event) => {
-                  setNewPassword(event.target.value);
-                  setError(null);
-                }}
-                placeholder="至少 6 位"
-              />
-            </div>
-            <div>
-              <Label htmlFor="forgot-confirm">确认新密码</Label>
-              <Input
-                id="forgot-confirm"
-                type="password"
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(event) => {
-                  setConfirmPassword(event.target.value);
-                  setError(null);
-                }}
-                placeholder="再次输入新密码"
-              />
-            </div>
-          </div>
-          {error ? (
-            <p className="text-caption text-destructive" aria-live="polite">
-              {error}
-            </p>
-          ) : null}
-          <div className="flex items-center justify-between gap-2">
-            <Button variant="text" onClick={requestCode} disabled={pending}>
-              <RefreshCw className="h-4 w-4" />
-              重新生成
-            </Button>
-            <div className="flex gap-2">
-              <Button variant="secondary" onClick={onClose} disabled={pending}>
-                <X className="h-4 w-4" />
-                取消
-              </Button>
-              <Button
-                onClick={submitReset}
-                disabled={
-                  pending || code.length !== 6 || newPassword.length < 6 || newPassword !== confirmPassword
-                }
-              >
-                <Check className="h-4 w-4" />
-                {pending ? "重置中…" : "重置密码"}
-              </Button>
-            </div>
-          </div>
+        {offline && (
+          <p role="alert" className="text-caption text-warning">
+            重置密码需联网，请连接网络后重试
+          </p>
+        )}
+        {error ? (
+          <p role="alert" className="text-caption text-destructive" aria-live="polite">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="flex items-center justify-end gap-2">
+          <Button variant="secondary" onClick={onClose} disabled={pending}>
+            <X className="h-4 w-4" />
+            取消
+          </Button>
+          <Button
+            onClick={submitReset}
+            disabled={
+              pending ||
+              offline ||
+              !sent ||
+              code.length !== 6 ||
+              newPassword.length < 8 ||
+              newPassword !== confirmPassword
+            }
+            title={offline ? "联网后可用" : undefined}
+          >
+            <Check className="h-4 w-4" />
+            {pending ? "重置中…" : "重置密码"}
+          </Button>
         </div>
-      )}
+      </div>
     </>
   );
 }

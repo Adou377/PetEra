@@ -153,41 +153,67 @@ check("document.startViewTransition 存在 → true", () => {
   }
 });
 
-console.log("— 物理像素补偿（clip-path 在 ::view-transition-new(root) 上按物理像素解析） —");
-check("dpr=1：圆心与半径不缩放", () => {
-  const g = themeWipeGeometry({ x: 1322, y: 68 }, { width: 1502, height: 862 }, 1);
-  close(g.cx, 1322, "cx");
-  close(g.cy, 68, "cy");
-  close(g.endRadiusDevicePx, g.coverRadiusCss * THEME_WIPE_OVERSCAN, "endRadius");
+console.log("— 百分比关键帧（坐标系无关：不乘 dpr） —");
+
+/** 从 clip-path 字符串里解析圆心/半径百分比 */
+function parseClip(clip: string): { r: number; x: number; y: number } {
+  const m = /circle\(([\d.]+)% at ([\d.]+)% ([\d.]+)%\)/.exec(clip);
+  if (!m) throw new Error(`clip-path 不是百分比圆：${clip}`);
+  return { r: Number(m[1]), x: Number(m[2]), y: Number(m[3]) };
+}
+
+check("圆心百分比换算回 CSS 像素 = 图标中心（无 dpr 乘法，任何 DPR 下都成立）", () => {
+  const vp = { width: 1502, height: 862 };
+  const g = themeWipeGeometry({ x: 1322, y: 68 }, vp);
+  const c = parseClip(g.from);
+  close(c.r, 0, "起点半径");
+  ok(Math.abs((c.x / 100) * vp.width - 1322) < 0.01, "圆心 x 误差 <0.01px");
+  ok(Math.abs((c.y / 100) * vp.height - 68) < 0.01, "圆心 y 误差 <0.01px");
 });
-check("dpr=1.25：圆心按 dpr 放大，视觉 CSS 坐标回到图标", () => {
-  const g = themeWipeGeometry({ x: 1322, y: 68 }, { width: 1502, height: 862 }, 1.25);
-  close(g.cx / g.dpr, 1322, "cx / dpr");
-  close(g.cy / g.dpr, 68, "cy / dpr");
-  close(g.cx, 1652.5, "cx");
-  close(g.cy, 85, "cy");
+
+check("末帧半径百分比换算回 CSS 像素 = 覆盖半径 × 过扫描系数", () => {
+  const vp = { width: 1502, height: 862 };
+  const g = themeWipeGeometry({ x: 1322, y: 68 }, vp);
+  const c = parseClip(g.to);
+  const normalizedDiagonal = Math.hypot(vp.width, vp.height) / Math.SQRT2;
+  const radiusCss = (c.r / 100) * normalizedDiagonal;
+  const expected = g.coverRadiusCss * THEME_WIPE_OVERSCAN;
+  ok(Math.abs(radiusCss - expected) < 0.01, `末帧半径 ${radiusCss} 与期望 ${expected} 相差超过 0.01px`);
+  ok(radiusCss >= g.coverRadiusCss * 1.25 - 1e-6, "末帧半径 ≥ 覆盖半径 ×1.25");
 });
-check("dpr=1.25：覆盖半径按 dpr 放大（否则圆只盖住 80% 视口 → 尾段残留旧主题）", () => {
-  const g = themeWipeGeometry({ x: 1322, y: 68 }, { width: 1502, height: 862 }, 1.25);
-  close(g.coverRadiusDevicePx, g.coverRadiusCss * 1.25, "coverRadiusDevicePx");
-  close(
-    g.endRadiusDevicePx / g.dpr,
-    g.coverRadiusCss * THEME_WIPE_OVERSCAN,
-    "endRadius 折算回 CSS"
-  );
+
+check("同比例缩放视口与圆心 → 百分比完全相同（对 DPR / 缩放 / 内核坐标系不敏感）", () => {
+  const g1 = themeWipeGeometry({ x: 1322, y: 68 }, { width: 1502, height: 862 });
+  const g2 = themeWipeGeometry({ x: 2644, y: 136 }, { width: 3004, height: 1724 });
+  eq(g2.from, g1.from, "from");
+  eq(g2.to, g1.to, "to");
 });
-check("dpr 非法（0 / NaN）回退 1，不产生 NaN 坐标", () => {
-  for (const bad of [0, -1, Number.NaN]) {
-    const g = themeWipeGeometry({ x: 100, y: 50 }, { width: 1000, height: 800 }, bad);
-    eq(g.dpr, 1, "dpr");
-    ok(Number.isFinite(g.endRadiusDevicePx), "endRadius 有限");
-    ok(!g.from.includes("NaN") && !g.to.includes("NaN"), "clip-path 不含 NaN");
-  }
+
+check("百分比位数不下溢（4 位小数，视口内误差 <0.01px）", () => {
+  const vp = { width: 1920, height: 1080 };
+  const o = { x: 123.456, y: 78.9 };
+  const g = themeWipeGeometry(o, vp);
+  const c = parseClip(g.from);
+  ok(Math.abs((c.x / 100) * vp.width - o.x) < 0.01, "x 误差 <0.01px");
+  ok(Math.abs((c.y / 100) * vp.height - o.y) < 0.01, "y 误差 <0.01px");
 });
-check("关键帧字符串以圆心为中心（起点半径 0，终点为放大后的过扫描半径）", () => {
-  const g = themeWipeGeometry({ x: 500, y: 300 }, { width: 1500, height: 900 }, 1.5);
-  eq(g.from, `circle(0px at ${g.cx}px ${g.cy}px)`, "from");
-  eq(g.to, `circle(${g.endRadiusDevicePx}px at ${g.cx}px ${g.cy}px)`, "to");
+
+check("视口为 0×0 → 不产生 NaN，百分比回退到中心", () => {
+  const g = themeWipeGeometry({ x: 100, y: 50 }, { width: 0, height: 0 });
+  ok(Number.isFinite(g.xPercent) && Number.isFinite(g.yPercent), "圆心百分比有限");
+  ok(Number.isFinite(g.endRadiusPercent), "半径百分比有限");
+  ok(!g.from.includes("NaN") && !g.to.includes("NaN"), "clip-path 不含 NaN");
+  eq(g.from, "circle(0% at 50% 50%)", "兜底 from");
+});
+
+check("关键帧字符串格式：百分比圆、起点半径 0、圆心一致", () => {
+  const g = themeWipeGeometry({ x: 500, y: 300 }, { width: 1500, height: 900 });
+  const from = parseClip(g.from);
+  const to = parseClip(g.to);
+  eq(from.r, 0, "from 半径");
+  eq(from.x, to.x, "圆心 x 一致");
+  eq(from.y, to.y, "圆心 y 一致");
+  ok(g.to.includes(`at ${g.xPercent}% ${g.yPercent}%`), `to=${g.to}`);
 });
 
 console.log("— 减动效判定 —");

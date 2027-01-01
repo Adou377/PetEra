@@ -1,9 +1,14 @@
 // IPC 注册中心：把全部信道挂到 dispatcher（registerChannel + setupIpc）。
 // 注意：本模块及其依赖（业务 handler）通过动态 import 加载，确保在 initRuntime 之后执行。
 // 单店单老板形态：登录即拥有全部业务功能，不再配置 role / permission。
-import { registerChannel, setupIpc } from "../src/ipc";
+import { registerChannel } from "../src/ipc";
 import { Channel } from "@/lib/ipc/channels";
 import * as authService from "./auth-service";
+import * as cloudAuth from "./cloud-auth";
+import * as storeMembers from "./store-members";
+import * as credentialService from "./credential-service";
+import * as accountCompliance from "./account-compliance";
+import * as auditLog from "./audit-log";
 import * as pos from "./pos";
 import * as memberLookup from "./member-lookup";
 import * as members from "./members";
@@ -21,6 +26,8 @@ import * as finance from "./finance";
 import * as marketing from "./marketing";
 import * as storage from "./storage";
 import * as commission from "./commission";
+import * as localImport from "./local-import-export";
+import * as tenantImport from "./tenant-import";
 
 export function registerAll(): void {
   // ===== 认证（无需登录态） =====
@@ -30,22 +37,71 @@ export function registerAll(): void {
   // 注册制：注册 + 机器初始化状态（免登录）
   registerChannel(Channel.authRegister, authService.register, { auth: false });
   registerChannel(Channel.authCheckInitialized, authService.checkInitialized, { auth: false });
-  // 忘记密码：免登录，本地数据目录重置码
-  registerChannel(Channel.authRequestPasswordReset, authService.requestPasswordReset, {
+  // ===== 云端多租户账号与成员（FR-01~FR-06）=====
+  // D-09：忘记密码统一走云端短信验证码重置（cloud:requestPasswordReset / cloud:resetPassword），
+  // 本地重置码文件流程已下线。
+  registerChannel(Channel.cloudSendSmsCode, cloudAuth.sendCloudSmsCode, { auth: false });  registerChannel(Channel.cloudRegister, cloudAuth.cloudRegister, { auth: false });
+  registerChannel(Channel.cloudSignIn, cloudAuth.cloudSignIn, { auth: false });
+  registerChannel(Channel.cloudSelectStore, cloudAuth.cloudSelectStore, { auth: false });
+  registerChannel(Channel.cloudGetSession, (args, ctx) => cloudAuth.cloudGetSession(ctx.token), { auth: false });
+  registerChannel(Channel.cloudSignOut, (args, ctx) => cloudAuth.cloudSignOut(ctx.token), { auth: false });
+  registerChannel(
+    Channel.cloudRequestPasswordReset,
+    (args: { account?: string }, ctx) =>
+      cloudAuth.cloudRequestPasswordReset(args?.account ?? "", ctx),
+    { auth: false }
+  );
+  registerChannel(Channel.cloudResetPassword, cloudAuth.cloudResetPassword, { auth: false });
+  // 离线凭据 / 本机绑定联网复核（P2-7）
+  registerChannel(Channel.cloudVerifyBinding, cloudAuth.cloudVerifyBinding, { auth: false });
+  // 本机一键升级联网版：绑定本机时签发设备凭据（需云端登录）；升级时免登录换取 15 分钟短会话
+  registerChannel(Channel.cloudIssueUpgradeKey, cloudAuth.issueUpgradeKey);
+  registerChannel(Channel.cloudExchangeUpgradeKey, cloudAuth.exchangeUpgradeKey, { auth: false });
+  // 桌面专属：渲染层带云端会话 token 调用，主进程向云端复核后镜像本地身份并签发离线凭据
+  registerChannel(Channel.cloudIssueOfflineCredential, credentialService.issueFromCloudSession, {
     auth: false,
   });
-  registerChannel(Channel.authResetPassword, authService.resetPassword, { auth: false });
-  registerChannel(Channel.authOpenResetFolder, authService.openResetFolder, { auth: false });
+  registerChannel(Channel.invitationPreview, storeMembers.getInvitationPreview, { auth: false });
+  registerChannel(Channel.invitationSendCode, storeMembers.sendInvitationSmsCode, { auth: false });
+  registerChannel(Channel.invitationAccept, storeMembers.acceptInvitation, { auth: false });
+  registerChannel(Channel.ownerList, storeMembers.listMembers);
+  registerChannel(Channel.ownerInvite, storeMembers.createInvitation);
+  registerChannel(Channel.ownerInviteList, storeMembers.listInvitations);
+  registerChannel(Channel.ownerInviteRevoke, storeMembers.revokeInvitation);
+  registerChannel(Channel.ownerRemove, storeMembers.removeMember);
+  registerChannel(Channel.auditLogList, auditLog.listAuditLogs);
+  registerChannel(Channel.storeList, storeMembers.listStores);
+  registerChannel(Channel.storeCreate, storeMembers.createStore);
+  registerChannel(Channel.storeSwitch, storeMembers.switchStore);
+
+  // ===== 数据合规：导出与删除通道（P5-2） =====
+  registerChannel(Channel.tenantExportData, accountCompliance.exportTenantData);
+  registerChannel(Channel.tenantDeleteData, accountCompliance.deleteTenantData);
+  registerChannel(Channel.accountExportData, accountCompliance.exportAccountData);
+  registerChannel(Channel.accountDelete, accountCompliance.deleteAccountData);
 
   // ===== 数据存储 =====
-  registerChannel(Channel.storageInfo, storage.getInfo);
-  registerChannel(Channel.storageBackup, storage.createBackup);
+  registerChannel(Channel.storageInfo, storage.getInfo);  registerChannel(Channel.storageBackup, storage.createBackup);
   registerChannel(Channel.storageListBackups, storage.listBackups);
   registerChannel(Channel.storageRestore, storage.restoreBackup);
   registerChannel(Channel.storageOpenDir, storage.openDataDir);
   registerChannel(Channel.storageOpenBackupDir, storage.openBackupDir);
   registerChannel(Channel.storageChooseBackupDir, storage.chooseBackupDir);
   registerChannel(Channel.storageResetBackupDir, storage.resetBackupDir);
+
+  // ===== 单机数据迁移云端（一次性快照：本机导出走桌面 IPC，云端导入走 HTTP）=====
+  // 本机导出信道为桌面专属（http-api.ts 拒绝它们走 HTTP）；不要求本地登录态：
+  // 桌面端云端模式下可能没有本机 LOCAL 会话，但本机数据仅在同一台电脑上可读。
+  registerChannel(Channel.localImportStatus, () => localImport.getLocalImportStatus(), {
+    auth: false,
+  });
+  registerChannel(Channel.localImportBegin, localImport.localImportBegin, { auth: false });
+  registerChannel(Channel.localImportChunk, localImport.localImportChunk, { auth: false });
+  registerChannel(Channel.localImportFinish, localImport.localImportFinish, { auth: false });
+  registerChannel(Channel.tenantImportPrecheck, tenantImport.precheck);
+  registerChannel(Channel.tenantImportStart, tenantImport.start);
+  registerChannel(Channel.tenantImportChunk, tenantImport.uploadChunk);
+  registerChannel(Channel.tenantImportCommit, tenantImport.commit);
 
   // ===== 收银台 =====
   registerChannel(Channel.posCatalog, pos.getPosCatalog);
@@ -218,5 +274,6 @@ export function registerAll(): void {
   registerChannel(Channel.reminderDismiss, reminders.dismissReminder);
   registerChannel(Channel.reminderScan, reminders.scanNow);
 
-  setupIpc(authService.verifyToken);
+  // 仅填充共享注册表；Electron 主进程在 registerAll 之后调用 setupIpc，
+  // HTTP API 也复用同一注册表，避免在非 Electron 环境下触碰 ipcMain。
 }

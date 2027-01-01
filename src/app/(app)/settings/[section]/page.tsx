@@ -5,7 +5,7 @@ import {
   findSettingsSection,
 } from "@/components/settings/settings-nav";
 
-// 静态导出：生成 6 个子页与历史别名路径，其余路径不参与预渲染
+// 静态导出：生成全部子页与历史别名路径，其余路径不参与预渲染
 export const dynamicParams = false;
 
 export function generateStaticParams() {

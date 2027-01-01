@@ -78,7 +78,7 @@ function NavLink({ item }: { item: NavItem }) {
     <Link
       href={item.href}
       className={cn(
-        "flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-body transition-colors",
+        "petera-link flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-body",
         active
           ? "bg-primary-soft font-medium text-primary-ink"
           : "text-muted-foreground hover:bg-secondary hover:text-foreground"

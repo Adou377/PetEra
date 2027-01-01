@@ -28,6 +28,12 @@ const UNIT = [
   "scripts/schema-version.test.ts",
   "scripts/avatar.test.ts",
   "scripts/theme-wipe.test.ts",
+  "scripts/request-context.test.ts",
+  "scripts/web-auth-guard.test.ts",
+  "scripts/cn-merge.test.ts",
+  "scripts/settings-nav.test.ts",
+  "scripts/audit-log.test.ts",
+  "scripts/pg-rls-wiring.test.ts",
 ];
 
 /** 端到端验证：真实临时库 / 真实 handler，逐个建库跑完即删 */
@@ -45,16 +51,34 @@ const E2E = [
   "scripts/booking-batch.e2e.ts",
   "scripts/pagination-sort.e2e.ts",
   "scripts/redemption-drift-login.e2e.ts",
+  "scripts/tenant-isolation.e2e.ts",
+  "scripts/cloud-auth.e2e.ts",
+  "scripts/desktop-wiring.e2e.ts",
+  "scripts/p3-core.e2e.ts",
+  "scripts/p4-offline.e2e.ts",
+  "scripts/p5-verify.e2e.ts",
+  "scripts/local-import.e2e.ts",
   // member-level-visual 有一组后端字段断言，同样需要数据库与 react-server condition
   "scripts/member-level-visual.test.ts",
 ];
 
+/** 真实 PostgreSQL 云端回归（需要本地 docker compose PG 就绪，默认不进 all） */
+const PG = ["scripts/cloud-pg.e2e.ts"];
+
 const mode = process.argv[2] || "all";
 const groups =
-  mode === "unit" ? [UNIT] : mode === "e2e" ? [E2E] : mode === "all" ? [UNIT, E2E] : null;
+  mode === "unit"
+    ? [UNIT]
+    : mode === "e2e"
+      ? [E2E]
+      : mode === "pg"
+        ? [PG]
+        : mode === "all"
+          ? [UNIT, E2E]
+          : null;
 
 if (!groups) {
-  console.error(`未知参数：${mode}（可用：all / unit / e2e）`);
+  console.error(`未知参数：${mode}（可用：all / unit / e2e / pg）`);
   process.exit(2);
 }
 

@@ -161,15 +161,15 @@ async function main() {
         `缓动不是 Material ease-in-out：${easing}`
       );
     });
-    assert.check("扩散圆心视觉上落在顶栏主题图标中心（clip 坐标 ÷ dpr = 图标 CSS 中心）", () => {
+    assert.check("扩散圆心视觉上落在顶栏主题图标中心（百分比 × 视口 = 图标 CSS 中心）", () => {
       const clip = during.seen[0].clip;
       assert.ok(Array.isArray(clip) && clip.length === 2, "clipPath 为两帧");
-      const m = /circle\(0px at ([\d.]+)px ([\d.]+)px\)/.exec(clip[0]);
-      assert.ok(m, `首帧 clipPath 不符：${clip[0]}`);
-      // Chromium 在 ::view-transition-new(root) 上按物理像素解析 clip-path；
-      // 源码已乘 dpr，这里折回 CSS 像素与图标中心比对。
-      const visualX = Number(m[1]) / during.dpr;
-      const visualY = Number(m[2]) / during.dpr;
+      const m = /circle\(0% at ([\d.]+)% ([\d.]+)%\)/.exec(clip[0]);
+      assert.ok(m, `首帧 clipPath 不符（应为百分比圆）：${clip[0]}`);
+      // 百分比由引擎按伪元素自身的快照盒解析，与 DPR / 缩放 / 内核版本无关，
+      // 直接 × 视口 CSS 尺寸折回像素与图标中心比对；不得再乘或除 dpr。
+      const visualX = (Number(m[1]) / 100) * viewport.w;
+      const visualY = (Number(m[2]) / 100) * viewport.h;
       assert.ok(
         Math.abs(visualX - during.iconOrigin.x) < 2 &&
           Math.abs(visualY - during.iconOrigin.y) < 2,
@@ -178,15 +178,15 @@ async function main() {
     });
     assert.check("末帧视觉半径 ≥ 覆盖半径 × 过扫描系数（圆在动画前半段即完全盖住视口）", () => {
       const clip = during.seen[0].clip;
-      const m2 = /circle\(([\d.]+)px at/.exec(clip[1]);
-      assert.ok(m2, `末帧 clipPath 不符：${clip[1]}`);
-      // 末帧半径须按 dpr 折回 CSS 像素，再与仅"刚好覆盖"的所需半径比较：
-      // 必须 ≥1.25 倍才给末段绘制延迟留出余量，否则拆树时会露出未被扫到的远角 → "卡一下 + 剩余瞬间切换"。
+      const m2 = /circle\(([\d.]+)% at/.exec(clip[1]);
+      assert.ok(m2, `末帧 clipPath 不符（应为百分比圆）：${clip[1]}`);
+      // circle() 百分比半径按参考框归一化对角线（√(w²+h²)/√2）解析
+      const normalizedDiagonal = Math.hypot(viewport.w, viewport.h) / Math.SQRT2;
       const need = Math.hypot(
         Math.max(during.iconOrigin.x, viewport.w - during.iconOrigin.x),
         Math.max(during.iconOrigin.y, viewport.h - during.iconOrigin.y)
       );
-      const visualRadius = Number(m2[1]) / during.dpr;
+      const visualRadius = (Number(m2[1]) / 100) * normalizedDiagonal;
       assert.ok(
         visualRadius >= need * 1.25,
         `末帧视觉半径 ${visualRadius} 仅为覆盖所需 ${need} 的 ${(visualRadius / need).toFixed(3)} 倍（应 ≥1.25，dpr=${during.dpr}）`
@@ -478,7 +478,7 @@ async function main() {
     // 2) 点「跟随系统」若解析出的外观与当前一致（resolvedChanged=false）也不产生动画。
     //    所以必须挑一个**能改变 resolved 外观**的段，否则测的是幂等分支。
     const sClick = await session.eval(`(async () => {
-      const out = { seen: [], missing: false, stage1: {}, dpr: devicePixelRatio || 1 };
+      const out = { seen: [], missing: false, stage1: {}, dpr: devicePixelRatio || 1, viewport: { w: innerWidth, h: innerHeight } };
       const orig = document.documentElement.animate.bind(document.documentElement);
       document.documentElement.animate = function (k, o) {
         if (o && o.pseudoElement) {
@@ -553,13 +553,13 @@ async function main() {
         `指示器未到位：当前 ${left} 目标 ${targetLeft}（阶段一未播完）`
       );
     });
-    assert.check("设置页扩散视觉圆心落在被点段内的主题图标中心（÷ dpr 后比对，不是整段中心）", () => {
+    assert.check("设置页扩散视觉圆心落在被点段内的主题图标中心（百分比 × 视口 = 图标 CSS 中心，不是整段中心）", () => {
       const clip = sClick.seen[0].clip;
-      const m = /circle\(0px at ([\d.]+)px ([\d.]+)px\)/.exec(clip[0]);
+      const m = /circle\(0% at ([\d.]+)% ([\d.]+)%\)/.exec(clip[0]);
       assert.ok(m, `clip=${clip[0]}`);
       assert.ok(sClick.iconOrigin, "未找到段内主题图标 [data-theme-mode-icon]");
-      const visualX = Number(m[1]) / sClick.dpr;
-      const visualY = Number(m[2]) / sClick.dpr;
+      const visualX = (Number(m[1]) / 100) * sClick.viewport.w;
+      const visualY = (Number(m[2]) / 100) * sClick.viewport.h;
       assert.ok(
         Math.abs(visualX - sClick.iconOrigin.x) < 2 &&
           Math.abs(visualY - sClick.iconOrigin.y) < 2,

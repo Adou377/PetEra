@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { AuthProvider } from "@/providers/auth-provider";
+import { OfflineProvider } from "@/providers/offline-provider";
 import { ThemeProvider } from "@/providers/theme-provider";
 import { WindowCloseProvider } from "@/providers/window-close-provider";
 import { TitleBar } from "@/components/layout/titlebar";
@@ -24,7 +25,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <ThemeProvider>
           {/* 常驻关闭协调器：把"关闭应用"转成应用内确认弹窗，避免系统原生弹窗 */}
           <WindowCloseProvider>
-            <AuthProvider>{children}</AuthProvider>
+            <AuthProvider>
+              <OfflineProvider>{children}</OfflineProvider>
+            </AuthProvider>
           </WindowCloseProvider>
         </ThemeProvider>
       </body>

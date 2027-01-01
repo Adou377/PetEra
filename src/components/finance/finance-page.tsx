@@ -53,6 +53,7 @@ import type {
   FinanceRangePreset,
 } from "@/app/(app)/finance/actions";
 import { downloadCsv, expensesToCsv, nowStamp, profitReportToCsv } from "@/lib/export-csv";
+import { EmptyState } from "@/components/ui/empty-state";
 
 const EXPENSE_CATEGORIES = ["房租", "水电", "工资", "采购", "其他"];
 
@@ -498,7 +499,13 @@ export function FinancePage() {
           <DataTableShell>
             <DataTableBody>
               {expenses.length === 0 ? (
-                <DataTableState>暂无支出记录</DataTableState>
+                <DataTableState>
+                  <EmptyState
+                    compact
+                    title="本区间还没有支出记录"
+                    hint="先在左侧录入一笔支出，或切换时间范围查看其他区间"
+                  />
+                </DataTableState>
               ) : (
                 <div className="space-y-2 p-4">
                   {expenses.map((e) => (

@@ -59,7 +59,7 @@ export async function listPackageTypes(_args: unknown, _ctx: Ctx): Promise<Packa
         price: Number(t.price),
         quotas,
         usages: p.redemptions.map((r) => ({
-          kind: redemptionKindOf(r.orderItem?.redeemKind ?? null),
+          kind: redemptionKindOf(r.redeemKind ?? r.orderItem?.redeemKind ?? null),
           quantity: r.quantity,
         })),
       }))
@@ -204,7 +204,7 @@ export async function listSoldPackages(_args: unknown, _ctx: Ctx): Promise<SoldP
         price: 0,
         quotas,
         usages: p.redemptions.map((r) => ({
-          kind: redemptionKindOf(r.orderItem?.redeemKind ?? null),
+          kind: redemptionKindOf(r.redeemKind ?? r.orderItem?.redeemKind ?? null),
           quantity: r.quantity,
         })),
       },
@@ -262,18 +262,19 @@ export async function listRedemptions(
     prisma.packageRedemption.count(),
   ]);
 
-  const views = redemptions.map((r) => ({
-    id: r.id,
-    packageName: r.package.packageType.name,
-    memberName: r.package.member.name,
-    itemKind:
-      r.orderItem?.redeemKind === "SERVICE" || r.orderItem?.redeemKind === "PRODUCT"
-        ? r.orderItem.redeemKind
-        : null,
-    quantity: r.quantity,
-    orderNo: r.orderItem?.order.orderNo ?? null,
-    createdAt: r.createdAt.toISOString(),
-  }));
+  const views = redemptions.map((r) => {
+    const redeemKind = r.redeemKind ?? r.orderItem?.redeemKind ?? null;
+    return {
+      id: r.id,
+      packageName: r.package.packageType.name,
+      memberName: r.package.member.name,
+      itemKind:
+        redeemKind === "SERVICE" || redeemKind === "PRODUCT" ? redeemKind : null,
+      quantity: r.quantity,
+      orderNo: r.orderItem?.order.orderNo ?? null,
+      createdAt: r.createdAt.toISOString(),
+    };
+  });
   return { redemptions: views, total };
 }
 

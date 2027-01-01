@@ -1,5 +1,4 @@
 // 模拟过程中的共享可变状态与行收集器
-import { genId } from "./common";
 
 export const rows: Record<string, Record<string, unknown>[]> = {};
 export function add(table: string, row: Record<string, unknown>) {

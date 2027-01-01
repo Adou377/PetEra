@@ -656,7 +656,7 @@ export function DashboardPage() {
 
                 {/* 指标切换：独立成行，避免与标题挤在一行里看不清；同样用全局 Tabs 组件 */}
                 <Tabs value={trendKey} onValueChange={(v) => setTrendKey(v as TrendSeriesKey)}>
-                  <TabsList aria-label="趋势指标" className="mb-3 flex-wrap">
+                  <TabsList aria-label="趋势指标" wrap className="mb-3">
                     {TREND_OPTIONS.map((o) => (
                       <TabsTrigger key={o.value} value={o.value}>
                         {o.label}

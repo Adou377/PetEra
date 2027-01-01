@@ -1,13 +1,19 @@
 import type { NextConfig } from "next";
 
-// 局域网开发访问白名单：从环境变量 DEV_ORIGINS（逗号分隔）读取，
-// 避免将内网 IP 等机器相关配置硬编码进仓库。
+// Next 16 dev 对带 Origin 的 <script crossorigin> 静态块执行 allowedDevOrigins 校验；
+// 本机 localhost / 127.0.0.1 必须默认放行，否则浏览器水合失败、登录表单退化为原生 GET 提交。
+// 局域网访问通过 DEV_ORIGINS（逗号分隔主机名）追加，避免硬编码内网 IP。
 // 示例 .env.local：DEV_ORIGINS=192.168.5.3,10.0.0.5
-const devOrigins = process.env.DEV_ORIGINS
-  ? process.env.DEV_ORIGINS.split(",")
+const devOrigins = Array.from(
+  new Set([
+    "localhost",
+    "127.0.0.1",
+    ...(process.env.DEV_ORIGINS ?? "")
+      .split(",")
       .map((s) => s.trim())
-      .filter(Boolean)
-  : [];
+      .filter(Boolean),
+  ])
+);
 
 const nextConfig: NextConfig = {
   // Electron 桌面端：仅静态导出（纯 HTML/CSS/JS），生产由 app:// 自定义协议加载，无 HTTP 服务器
@@ -22,7 +28,7 @@ const nextConfig: NextConfig = {
   },
   // 桌面端界面紧凑，Next 开发角标会压住侧边栏底部入口，开发模式下隐藏
   devIndicators: false,
-  ...(devOrigins.length > 0 ? { allowedDevOrigins: devOrigins } : {}),
+  allowedDevOrigins: devOrigins,
 };
 
 export default nextConfig;

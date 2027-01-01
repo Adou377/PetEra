@@ -129,7 +129,7 @@ function main() {
     name: "pet-manager-desktop",
     productName: "宠纪 PetEra",
     version: pkg.version || "0.1.0",
-    description: "宠纪 PetEra · 宠物店经营管理后台（Electron 桌面离线版，本地 SQLite）",
+    description: "宠纪 PetEra · 宠物店经营管理后台（桌面客户端，支持云端协同与单机使用）",
     main: "electron/main.mjs",
     private: true,
     author: pkg.author || "",
@@ -159,6 +159,16 @@ function main() {
         ? `（提示：目标平台原生二进制未就绪，请检查 npm registry 是否可访问）`
         : "";
       throw new Error(`整理后缺少关键文件：${rel}${hint}`);
+    }
+  }
+
+  // 桌面产物守卫：禁止混入联网版 PostgreSQL Client / Adapter
+  for (const rel of ["electron/main.mjs", "package.json"]) {
+    const content = fs.readFileSync(path.join(outDir, rel), "utf8");
+    for (const token of ["generated/prisma-pg", "@prisma/adapter-pg", "PrismaPg"]) {
+      if (content.includes(token)) {
+        throw new Error(`整理后桌面产物 ${rel} 混入联网版 PG 依赖（${token}）`);
+      }
     }
   }
 

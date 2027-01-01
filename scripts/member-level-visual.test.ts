@@ -215,7 +215,43 @@ async function checkBackendContract(): Promise<void> {
 
 // ---------- 汇总 ----------
 async function main(): Promise<void> {
-  await checkBackendContract();
+  // 后端断言使用独立临时库（不依赖开发库是否有演示数据），建表 + 造一条会员后执行
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { execSync } = await import("node:child_process");
+  const dir = mkdtempSync(join(tmpdir(), "petera-level-visual-"));
+  const dbPath = join(dir, "test.db").replace(/\\/g, "/");
+  let prismaClient: { $disconnect: () => Promise<void> } | null = null;
+  try {
+    const sql = execSync(
+      `npx prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script`,
+      { encoding: "utf-8" }
+    )
+      .split("\n")
+      .filter((l) => !l.startsWith("◇") && !l.startsWith("Loaded Prisma config"))
+      .join("\n");
+    const sqlPath = join(dir, "schema.sql");
+    writeFileSync(sqlPath, sql, "utf-8");
+    execSync(`npx prisma db execute --file "${sqlPath}"`, {
+      encoding: "utf-8",
+      env: { ...process.env, DATABASE_URL: `file:${dbPath}` },
+    });
+    process.env.DATABASE_URL = `file:${dbPath}`;
+    const { prisma } = await import("@/lib/prisma");
+    prismaClient = prisma;
+    await prisma.member.create({
+      data: { name: "测试会员", phone: "13800000000" },
+    });
+    await checkBackendContract();
+  } finally {
+    await prismaClient?.$disconnect().catch(() => {});
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // Windows 下 SQLite 文件句柄可能稍后才释放，临时目录留给系统清理
+    }
+  }
   console.log(`\n通过 ${passed} 项，失败 ${failures.length} 项`);
   if (failures.length > 0) {
     console.log("\n失败明细：");

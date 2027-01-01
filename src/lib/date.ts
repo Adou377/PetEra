@@ -88,6 +88,61 @@ export function toLocalDateTimeInput(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** 月-日 时:分（本地时区，如 01/02 10:30）；非法输入返回「—」 */
+export function formatMonthDayTime(value: string | number | Date): string {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/** 年-月-日 时:分（本地时区，两位补零）；非法输入返回「—」 */
+export function formatFullDateTime(value: string | number | Date): string {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/** 本地完整时间（含秒，24 小时制）；空值 / 非法输入返回「—」 */
+export function formatDateTimeWithSeconds(
+  value: string | number | Date | null | undefined
+): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("zh-CN", { hour12: false });
+}
+
+/** 本地自然日 yyyy-MM-dd；空值 / 非法输入返回「—」 */
+export function formatLocalDateKey(
+  value: string | number | Date | null | undefined
+): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return dateKey(d);
+}
+
+/** 本地日期时间 yyyy-MM-dd HH:mm（小票 / 复制文本用） */
+export function formatLocalDateTime(value: string | number | Date): string {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
 /** 统计区间摘要文案：统计周期：xxx（起 ~ 止，共 N 天） */
 export function formatPeriodSummary(range: {
   periodLabel: string;

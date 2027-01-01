@@ -263,7 +263,7 @@ function EmptyChart({ title, hint }: { title?: string; hint?: string }) {
       role="status"
       className="flex h-36 flex-col items-center justify-center gap-1 text-center"
     >
-      <p className="text-caption text-muted-foreground">{title ?? "暂无数据"}</p>
+      <p className="text-caption text-muted-foreground">{title ?? "本区间还没有可绘制的数据"}</p>
       {hint && (
         <p className="max-w-[40ch] text-[11px] leading-relaxed text-muted-foreground/80">
           {hint}

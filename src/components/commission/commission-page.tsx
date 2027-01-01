@@ -17,6 +17,7 @@ import { StatCard } from "@/components/ui/stat-card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PromptDialog } from "@/components/ui/prompt-dialog";
 import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
+import { DatePicker } from "@/components/ui/date-picker";
 import { SelectField } from "@/components/ui/select-field";
 import { Pagination, usePageSize } from "@/components/ui/pagination";
 import {
@@ -841,11 +842,11 @@ function PeriodPanel({
 
       {/* 结算月切换 + 生成入口 */}
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Input
+        <DatePicker
           type="month"
           value={month}
-          onChange={(e) => onMonthChange(e.target.value)}
-          className="h-9 w-[150px]"
+          onChange={onMonthChange}
+          className="w-[150px]"
           aria-label="选择结算月"
         />
         <Button size="md" onClick={() => setGenOpen(true)}>

@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState, useTransition } from "react";
-import Link from "next/link";
 import { Dog, UserRound, CalendarDays, Wrench } from "lucide-react";
 import { motion } from "motion/react";
 import { Button } from "@/components/ui/button";
+import { TextLink } from "@/components/ui/text-link";
 import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
@@ -434,9 +434,7 @@ function CageForm({
             ) : (
               <span>
                 未设置{SIZE_LABEL[size]}笼预设价，可在{" "}
-                <Link href="/settings" className="text-primary underline underline-offset-2">
-                  系统设置 → 寄养计费
-                </Link>{" "}
+                <TextLink href="/settings">系统设置 → 寄养计费</TextLink>{" "}
                 中配置
               </span>
             )}
@@ -444,7 +442,7 @@ function CageForm({
               <Button variant="link" size="sm"
                 type="button"
                 onClick={restorePreset}
-                className="text-primary hover:underline h-auto"
+                className="text-primary-ink underline underline-offset-2 h-auto"
               >
                 恢复预设价
               </Button>

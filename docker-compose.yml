@@ -1,0 +1,27 @@
+# 本地云端版开发数据库（与生产阿里云 RDS PostgreSQL 同引擎）
+# 启动：docker compose up -d postgres
+# 停止：docker compose down
+# 注意：仅用于本地开发，密码为示例值，禁止用于生产环境
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: petera-cloud-pg
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: petera
+      POSTGRES_PASSWORD: petera-dev-only
+      POSTGRES_DB: petera_cloud
+      # 本地开发使用 UTF-8，与 RDS 生产保持一致
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - petera-pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U petera -d petera_cloud"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  petera-pg-data:

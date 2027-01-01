@@ -7,7 +7,11 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { resolveDashboardRange } from "@/lib/dashboard-core";
-import { computeCommission, type CommissionSourceItem } from "@/lib/commission";
+import {
+  computeCommission,
+  type CommissionDetailRow,
+  type CommissionSourceItem,
+} from "@/lib/commission";
 import { formatLocalDate } from "@/lib/staff";
 import type { Ctx } from "../src/ipc";
 import type {
@@ -188,32 +192,31 @@ export async function getCommissionOverview(
   const result = computeCommission(sources, staffMeta);
 
   // 明细分页：先算全量（口径需闭合），再按筛选条件切页
+  const q = detailQuerySchema.safeParse(
+    args && typeof args === "object" ? args : {}
+  );
+  const query = q.success ? q.data : {};
   let details = result.details;
-  if (args && typeof args === "object") {
-    const q = detailQuerySchema.safeParse(args);
-    if (q.success) {
-      const { staffId, serviceKeyword, estimatedOnly } = q.data;
-      if (staffId) {
-        details = details.filter((d) =>
-          staffId === "unassigned" ? d.staffId === null : d.staffId === staffId
-        );
-      }
-      if (serviceKeyword) {
-        const kw = serviceKeyword.trim().toLowerCase();
-        if (kw) {
-          details = details.filter((d) =>
-            (d.serviceName ?? "").toLowerCase().includes(kw)
-          );
-        }
-      }
-      if (estimatedOnly) {
-        details = details.filter((d) => d.estimated);
-      }
+  const { staffId, serviceKeyword, estimatedOnly } = query;
+  if (staffId) {
+    details = details.filter((d) =>
+      staffId === "unassigned" ? d.staffId === null : d.staffId === staffId
+    );
+  }
+  if (serviceKeyword) {
+    const kw = serviceKeyword.trim().toLowerCase();
+    if (kw) {
+      details = details.filter((d) =>
+        (d.serviceName ?? "").toLowerCase().includes(kw)
+      );
     }
   }
+  if (estimatedOnly) {
+    details = details.filter((d) => d.estimated);
+  }
   const detailCount = details.length;
-  const skip = (args as { skip?: number } | undefined)?.skip ?? 0;
-  const take = (args as { take?: number } | undefined)?.take ?? 50;
+  const skip = query.skip ?? 0;
+  const take = query.take ?? 50;
   const paged = details.slice(skip, skip + take);
 
   return {
@@ -255,6 +258,36 @@ export function monthRange(period: string): { start: Date; end: Date } {
   return {
     start: new Date(y, mo, 1),
     end: new Date(y, mo + 1, 1),
+  };
+}
+
+/** 结算单明细行映射（生成 / 锁定 / 重置共用，避免字段改动漏改） */
+function toCommissionItemData(d: CommissionDetailRow) {
+  return {
+    orderItemId: d.orderItemId,
+    orderNo: d.orderNo,
+    occurredAt: new Date(d.occurredAt),
+    staffId: d.staffId,
+    serviceName: d.serviceName ?? "",
+    quantity: d.quantity,
+    effectiveQuantity: d.effectiveQuantity,
+    unitPrice: d.unitPrice,
+    revenue: d.revenue,
+    refundedAmount: d.refundedAmount,
+    commissionType: d.commissionType ?? "PERCENT",
+    commissionRate: d.commissionRate,
+    commissionFixed: d.commissionFixed,
+    commission: d.commission,
+    estimated: d.estimated,
+  };
+}
+
+/** 结算单汇总字段（生成 / 锁定 / 重置共用） */
+function summarizeCommissionItems(rows: CommissionDetailRow[]) {
+  return {
+    serviceCount: rows.reduce((s, d) => s + d.effectiveQuantity, 0),
+    revenue: rows.reduce((s, d) => s + d.revenue, 0),
+    commission: rows.reduce((s, d) => s + d.commission, 0),
   };
 }
 
@@ -389,29 +422,9 @@ export async function generateCommissionPeriod(
         staffId: staffId.data,
         period: period.data,
         status: "DRAFT",
-        serviceCount: mine.reduce((s, d) => s + d.effectiveQuantity, 0),
-        revenue: mine.reduce((s, d) => s + d.revenue, 0),
-        commission: mine.reduce((s, d) => s + d.commission, 0),
+        ...summarizeCommissionItems(mine),
         note: args?.note ?? null,
-        items: {
-          create: mine.map((d) => ({
-            orderItemId: d.orderItemId,
-            orderNo: d.orderNo,
-            occurredAt: new Date(d.occurredAt),
-            staffId: d.staffId,
-            serviceName: d.serviceName ?? "",
-            quantity: d.quantity,
-            effectiveQuantity: d.effectiveQuantity,
-            unitPrice: d.unitPrice,
-            revenue: d.revenue,
-            refundedAmount: d.refundedAmount,
-            commissionType: d.commissionType ?? "PERCENT",
-            commissionRate: d.commissionRate,
-            commissionFixed: d.commissionFixed,
-            commission: d.commission,
-            estimated: d.estimated,
-          })),
-        },
+        items: { create: mine.map(toCommissionItemData) },
       },
     });
     return { ok: true, id: created.id };
@@ -452,33 +465,14 @@ export async function confirmCommissionPeriod(
       // 明细快照整体替换：与当前计算一致
       prisma.commissionPeriodItem.deleteMany({ where: { periodId: period.id } }),
       prisma.commissionPeriodItem.createMany({
-        data: mine.map((d) => ({
-          periodId: period.id,
-          orderItemId: d.orderItemId,
-          orderNo: d.orderNo,
-          occurredAt: new Date(d.occurredAt),
-          staffId: d.staffId,
-          serviceName: d.serviceName ?? "",
-          quantity: d.quantity,
-          effectiveQuantity: d.effectiveQuantity,
-          unitPrice: d.unitPrice,
-          revenue: d.revenue,
-          refundedAmount: d.refundedAmount,
-          commissionType: d.commissionType ?? "PERCENT",
-          commissionRate: d.commissionRate,
-          commissionFixed: d.commissionFixed,
-          commission: d.commission,
-          estimated: d.estimated,
-        })),
+        data: mine.map((d) => ({ periodId: period.id, ...toCommissionItemData(d) })),
       }),
       prisma.commissionPeriod.update({
         where: { id: period.id },
         data: {
           status: "CONFIRMED",
           confirmedAt: new Date(),
-          serviceCount: mine.reduce((s, d) => s + d.effectiveQuantity, 0),
-          revenue: mine.reduce((s, d) => s + d.revenue, 0),
-          commission: mine.reduce((s, d) => s + d.commission, 0),
+          ...summarizeCommissionItems(mine),
         },
       }),
     ]);
@@ -555,7 +549,12 @@ export async function voidCommissionPeriod(
 ): Promise<CommissionPeriodResult> {
   const id = z.string().min(1, "结算单不存在").safeParse(args?.id);
   if (!id.success) return { ok: false, error: id.error.issues[0]?.message };
-  const reason = z.string().max(200).optional().safeParse(args?.reason);
+  const reason = z
+    .string()
+    .trim()
+    .min(1, "请填写作废原因")
+    .max(200, "作废原因最多 200 字")
+    .safeParse(args?.reason ?? "");
   if (!reason.success) return { ok: false, error: reason.error.issues[0]?.message };
 
   const period = await prisma.commissionPeriod.findUnique({ where: { id: id.data } });
@@ -570,7 +569,7 @@ export async function voidCommissionPeriod(
       data: {
         status: "VOID",
         voidedAt: new Date(),
-        voidReason: args?.reason ?? null,
+        voidReason: reason.data,
       },
     });
     return { ok: true, id: period.id };
@@ -608,24 +607,7 @@ export async function resetCommissionPeriod(
     await prisma.$transaction([
       prisma.commissionPeriodItem.deleteMany({ where: { periodId: period.id } }),
       prisma.commissionPeriodItem.createMany({
-        data: mine.map((d) => ({
-          periodId: period.id,
-          orderItemId: d.orderItemId,
-          orderNo: d.orderNo,
-          occurredAt: new Date(d.occurredAt),
-          staffId: d.staffId,
-          serviceName: d.serviceName ?? "",
-          quantity: d.quantity,
-          effectiveQuantity: d.effectiveQuantity,
-          unitPrice: d.unitPrice,
-          revenue: d.revenue,
-          refundedAmount: d.refundedAmount,
-          commissionType: d.commissionType ?? "PERCENT",
-          commissionRate: d.commissionRate,
-          commissionFixed: d.commissionFixed,
-          commission: d.commission,
-          estimated: d.estimated,
-        })),
+        data: mine.map((d) => ({ periodId: period.id, ...toCommissionItemData(d) })),
       }),
       prisma.commissionPeriod.update({
         where: { id: period.id },
@@ -633,9 +615,7 @@ export async function resetCommissionPeriod(
           status: "DRAFT",
           confirmedAt: null,
           paidAt: null,
-          serviceCount: mine.reduce((s, d) => s + d.effectiveQuantity, 0),
-          revenue: mine.reduce((s, d) => s + d.revenue, 0),
-          commission: mine.reduce((s, d) => s + d.commission, 0),
+          ...summarizeCommissionItems(mine),
         },
       }),
     ]);

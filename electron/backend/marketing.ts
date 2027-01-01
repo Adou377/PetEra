@@ -159,11 +159,11 @@ export async function issueCoupon(args: IssueCouponInput, _ctx: Ctx): Promise<Is
       for (let i = 0; i < parsed.data.count; i++) {
         // 券码唯一冲突时重试
         let code = genCouponCode();
-        let exists = await tx.coupon.findUnique({ where: { code } });
+        let exists = await tx.coupon.findFirst({ where: { code } });
         let tries = 0;
         while (exists && tries < 5) {
           code = genCouponCode();
-          exists = await tx.coupon.findUnique({ where: { code } });
+          exists = await tx.coupon.findFirst({ where: { code } });
           tries += 1;
         }
         if (exists) throw new Error("券码生成冲突，请重试");
@@ -206,6 +206,9 @@ export async function claimCoupon(args: ClaimCouponInput, _ctx: Ctx): Promise<Ac
       if (coupon.memberId && coupon.memberId !== member.id) {
         throw new Error("该券已绑定其他会员");
       }
+      if (coupon.memberId === member.id) {
+        throw new Error("该券已在您名下，无需重复领取");
+      }
       if (coupon.status !== "AVAILABLE") throw new Error("该券不可领取（已使用/已过期）");
       if (coupon.expiresAt < new Date()) throw new Error("该券已过期");
       if (coupon.template.status !== "ON_SALE") throw new Error("该券模板已停用");
@@ -214,7 +217,7 @@ export async function claimCoupon(args: ClaimCouponInput, _ctx: Ctx): Promise<Ac
       if (now < coupon.template.startAt) throw new Error("活动尚未开始");
       if (now > coupon.template.endAt) throw new Error("活动已结束");
 
-      // 每人限领校验（当前会员已领取数）
+      // 每人限领校验（当前会员已领取数；尚未绑定该券，不包含本张）
       const held = await tx.coupon.count({
         where: { templateId: coupon.templateId, memberId: member.id },
       });
@@ -259,6 +262,10 @@ export async function previewCoupon(
   if (coupon.expiresAt < now) return { ok: false, error: "优惠券已过期" };
   // D3：模板停用后存量券仍可核销
   if (now < coupon.template.startAt) return { ok: false, error: "券活动尚未开始" };
+  // 与结算侧 resolveCouponForQuote 的文案与判定保持一致
+  if (coupon.memberId && !parsed.data.memberId) {
+    return { ok: false, error: "该优惠券已绑定会员，需选择对应会员下单" };
+  }
   if (coupon.memberId && coupon.memberId !== parsed.data.memberId) {
     return { ok: false, error: "该优惠券不适用于当前会员" };
   }

@@ -5,11 +5,10 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { MemberLookupItem } from "@/lib/contract/member-lookup";
 import { Button } from "@/components/ui/button";
+import { maskPhone } from "@/lib/format";
 
-export function maskPhone(phone: string): string {
-  if (phone.length >= 7) return `${phone.slice(0, 3)}****${phone.slice(-4)}`;
-  return phone;
-}
+// 兼容既有引用：会员查档行与顶栏面板仍从本模块导入 maskPhone（实现已收口到 @/lib/format）
+export { maskPhone };
 
 export type LookupActionButton = {
   key: string;

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatFullDateTime as formatTime } from "@/lib/date";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { useSearchParams } from "next/navigation";
 import { Download, Search, Undo2, ReceiptText, UserPlus, X } from "lucide-react";
@@ -908,13 +909,4 @@ function Info({
   );
 }
 
-function formatTime(iso: string) {
-  return new Date(iso).toLocaleString("zh-CN", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 

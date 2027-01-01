@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>宠纪 PetEra 云端多租户迭代 Bug 审查报告</title>
+<style>
+@page {
+  size: A4;
+  margin: 2.4cm 2.2cm 2.4cm 2.8cm;
+  @bottom-center {
+    content: counter(page);
+    font-family: "SimSun", serif;
+    font-size: 9pt;
+    color: #666666;
+  }
+}
+@page cover {
+  size: A4;
+  margin: 2.4cm 2.2cm 2.4cm 2.8cm;
+  @bottom-center { content: none; }
+}
+body {
+  font-family: "Microsoft YaHei", "SimSun", sans-serif;
+  font-size: 12pt;
+  line-height: 1.72;
+  color: #1F1F1F;
+  max-width: 15.6cm;
+  margin: 0 auto;
+}
+section[role="cover"] {
+  text-align: center;
+  padding-top: 110pt;
+}
+.cover-kicker {
+  text-indent: 0;
+  text-align: center;
+  font-size: 11pt;
+  letter-spacing: 4pt;
+  color: #6B6B6B;
+  margin: 0 0 28pt 0;
+}
+.cover-title {
+  text-indent: 0;
+  text-align: center;
+  font-family: "Microsoft YaHei", "SimHei", sans-serif;
+  font-size: 30pt;
+  font-weight: 700;
+  line-height: 1.38;
+  color: #141414;
+  margin: 0 0 18pt 0;
+}
+.cover-subtitle {
+  text-indent: 0;
+  text-align: center;
+  font-size: 13pt;
+  color: #4D4D4D;
+  margin: 0 0 78pt 0;
+}
+.cover-meta {
+  text-indent: 0;
+  text-align: center;
+  font-size: 11.5pt;
+  color: #3F3F3F;
+  margin: 3pt 0;
+}
+.toc-title {
+  text-indent: 0;
+  text-align: center;
+  font-family: "Microsoft YaHei", "SimHei", sans-serif;
+  font-size: 18pt;
+  font-weight: 700;
+  color: #1A1A1A;
+  margin: 0 0 14pt 0;
+}
+h1 {
+  font-family: "Microsoft YaHei", "SimHei", sans-serif;
+  font-size: 17pt;
+  font-weight: 700;
+  color: #1A1A1A;
+  margin: 22pt 0 10pt 0;
+  padding-bottom: 5pt;
+  border-bottom: 1pt solid #BDBDBD;
+  text-indent: 0;
+  text-align: left;
+  line-height: 1.4;
+}
+h2 {
+  font-family: "Microsoft YaHei", "SimHei", sans-serif;
+  font-size: 13.5pt;
+  font-weight: 700;
+  color: #1A1A1A;
+  margin: 16pt 0 6pt 0;
+  text-indent: 0;
+  text-align: left;
+  line-height: 1.5;
+}
+p {
+  text-indent: 2em;
+  text-align: justify;
+  margin: 0 0 7pt 0;
+}
+.executive-summary p {
+  text-indent: 2em;
+}
+.lead-label {
+  font-weight: 700;
+  color: #222222;
+}
+.sign {
+  text-indent: 0;
+  text-align: right;
+  margin: 2pt 0;
+  color: #333333;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8pt 0 12pt 0;
+  font-size: 10.5pt;
+  line-height: 1.45;
+}
+caption {
+  caption-side: top;
+  text-align: center;
+  font-size: 10.5pt;
+  font-weight: 700;
+  color: #333333;
+  margin-bottom: 4pt;
+}
+th, td {
+  border: 0.5pt solid #C8C8C8;
+  padding: 4pt 6pt;
+  vertical-align: top;
+  text-align: left;
+  text-indent: 0;
+}
+th {
+  background: #EDEDED;
+  font-weight: 700;
+}
+.p1 { color: #8A2E2E; font-weight: 700; }
+.p2 { color: #6B4A1F; font-weight: 700; }
+.p3 { color: #4A4A4A; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<section role="cover">
+  <p class="cover-kicker">代码审查报告</p>
+  <p class="cover-title">宠纪 PetEra 云端多租户迭代<br>Bug 审查报告</p>
+  <p class="cover-subtitle">工作区未提交改动与新增文件审查（基线 HEAD 2fced81）</p>
+  <p class="cover-meta">审查：阿客实验室 · 纪明察</p>
+  <p class="cover-meta">日期：2026 年 12 月 31 日</p>
+  <p class="cover-meta">版本：PetEra 0.2.6</p>
+</section>
+
+<nav class="doc-toc" data-levels="2"><p class="toc-title">目　录</p></nav>
+
+<section role="body" data-page-restart="1">
+
+<div class="executive-summary">
+<h1>执行摘要</h1>
+<p>本次审查覆盖工作区相对 HEAD 2fced81 的 30 个已修改文件与 61 个未跟踪新增文件，聚焦云端多租户、PostgreSQL RLS、离线缓存、认证合规及桌面/HTTP 双传输链路。共确认 16 项问题：P1 6 项、P2 7 项、P3 3 项。</p>
+<p>总体结论：桌面单机主流程基本可运行，但新增的云端多租户与桌面「本机使用」绑定链路存在多项阻断性缺陷，当前版本不建议直接上线。请优先完成 P1-1 至 P1-6，再按第 4、5 节处理 P2、P3。</p>
+<p>最需要优先处理的三类风险：（1）租户代理只给顶层写入注入 storeId，导致 7 个核心业务在云端必然失败，在本机绑定模式下落错租户；（2）云端 schema 仍保留大量跨租户全局唯一约束，第二家门店在会员手机号、分类名、笼位编号、盘点单号等处会直接失败；（3）桌面端多店选店后未切换到 CLOUD 模式，业务请求落到本地 SQLite。</p>
+</div>
+
+<h1>一、审查范围与方法</h1>
+
+<h2>（一）审查范围</h2>
+<p>审查对象为当前工作区相对 HEAD 2fced81 的未提交改动与未跟踪新文件，未包含已提交历史。重点文件包括：electron/backend 下的云端账号、成员、合规与本地绑定模块；src/lib 下的租户上下文、租户数据代理、HTTP API、PG RLS、幂等、离线缓存与短信模块；prisma/schema.cloud.prisma 与两份迁移目录；以及登录、云端账号、设置页和离线凭据相关前端组件。</p>
+
+<h2>（二）审查方法与验证状态</h2>
+<p>本轮采用静态审查：逐项读取实现、调用链、schema、迁移、生成的 Prisma 客户端与前端路由，并核对业务契约。已执行 node scripts/check-tenant-context.cjs（通过，严格模式扫描 55 个文件）与 npx tsc --noEmit -p tsconfig.json（通过，退出码 0）。未运行 npm test、npm run test:desktop-cloud 或真实 PostgreSQL 集成环境；云端 PG 相关结论为源码、schema 与调用链静态确认，建议按第 6 节补真实 PG 回归。</p>
+
+<h2>（三）测试盲区与优先级口径</h2>
+<p>现有 e2e 均基于 SQLite 的 schema.prisma 或直接调用 handler：SQLite 子表 storeId 带有 local-store 默认值，且测试绕过了 pg-prisma-stub 的严格包装、云端 schema 的无默认值约束与真实 RLS，因此未能拦截 P1-1、P1-2 与 P2-13。优先级口径：P1 为合并/上线前必须修复的显著缺陷；P2 为一般正确性或安全问题，建议本迭代修复；P3 为影响有限的改进项。</p>
+
+<h1>二、问题总览</h1>
+
+<table>
+<caption>表 1　问题总览（按优先级排序）</caption>
+<colgroup><col width="8%"><col width="8%"><col width="38%"><col width="46%"></colgroup>
+<thead>
+<tr><th>编号</th><th>优先级</th><th>问题</th><th>主要影响</th></tr>
+</thead>
+<tbody>
+<tr><td>P1-1</td><td class="p1">P1</td><td>租户代理嵌套写入不注入 storeId</td><td>云端 7 个核心流程失败；本机绑定子表落 local-store</td></tr>
+<tr><td>P1-2</td><td class="p1">P1</td><td>云端 schema 多处唯一约束未租户化</td><td>跨门店同名/同号/同手机号直接冲突</td></tr>
+<tr><td>P1-3</td><td class="p1">P1</td><td>邀请激活验证码 invitationId 传错</td><td>FR-03 邀请激活必失败</td></tr>
+<tr><td>P1-4</td><td class="p1">P1</td><td>桌面多店选店后未置 CLOUD 模式</td><td>业务请求走本地 IPC，进入错误数据源</td></tr>
+<tr><td>P1-5</td><td class="p1">P1</td><td>幂等 opId 每次调用重生成且本地短路</td><td>重试/重复提交可能重复入账</td></tr>
+<tr><td>P1-6</td><td class="p1">P1</td><td>生产短信通道未实现且启动校验漏检</td><td>云端注册/登录/邀请/重置在生产不可用</td></tr>
+<tr><td>P2-7</td><td class="p2">P2</td><td>离线凭据与本机会话无联网复核</td><td>移除成员/停用账号后仍可长期使用</td></tr>
+<tr><td>P2-8</td><td class="p2">P2</td><td>邀请创建后无法查看或撤销</td><td>同手机号 30 天内无法重新邀请</td></tr>
+<tr><td>P2-9</td><td class="p2">P2</td><td>忘记密码绕过专用校验通道</td><td>未注册/停用号码可触发并重置</td></tr>
+<tr><td>P2-10</td><td class="p2">P2</td><td>短信 IP 频控失效、purpose 未校验</td><td>可绕过频控进行短信轰炸</td></tr>
+<tr><td>P2-11</td><td class="p2">P2</td><td>桌面邀请链接 origin 为 app://bundle</td><td>分享出的邀请链接不可访问</td></tr>
+<tr><td>P2-12</td><td class="p2">P2</td><td>客户端缓存与双形态会话清理不完整</td><td>旧门店数据残留；登出后回落旧账号</td></tr>
+<tr><td>P2-13</td><td class="p2">P2</td><td>reconcileStore 无生产入口且云端必失败</td><td>日终对账与资损告警无法运行</td></tr>
+<tr><td>P3-14</td><td class="p3">P3</td><td>未鉴权 credential:issue IPC 仍暴露</td><td>可签发任意租户离线凭据</td></tr>
+<tr><td>P3-15</td><td class="p3">P3</td><td>removeMember 未禁止移除自己</td><td>可导致当前会话立即失效</td></tr>
+<tr><td>P3-16</td><td class="p3">P3</td><td>失效邀请落地页渲染空白</td><td>用户无错误提示</td></tr>
+</tbody>
+</table>
+
+<h1>三、P1 严重问题（必须修复）</h1>
+
+<h2>P1-1　租户代理嵌套写入不注入 storeId</h2>
+<p><span class="lead-label">位置：</span>src/lib/tenant-db.ts:80-88、169-177（injectData 仅给顶层 data 注入 storeId）。受影响入口共 7 处：electron/backend/pos.ts:634（挂单明细）、src/lib/ledger.ts:1577（退款明细）、src/lib/appointment.ts:41（预约签到生成订单明细）、src/lib/boarding.ts:559（寄养离店生成订单明细）、electron/backend/packages.ts:137（创建套餐明细）、electron/backend/commission.ts:396（生成提成结算明细）、electron/backend/inventory.ts:706（创建盘点明细）。</p>
+<p><span class="lead-label">触发与证据：</span>上述 7 处均通过 prisma/tenantScopedPrisma 的嵌套 create 创建子表。云端 schema 中子表 storeId 为必填且无默认值（如 prisma/schema.cloud.prisma:688-735 的 OrderItem、:1006-1029 的 StocktakeItem，生成的 prisma-pg 客户端同样要求 storeId: string），嵌套 create 不会经过 injectData 的顶层注入，Prisma 会直接以缺少 storeId 校验失败。桌面「本机使用」绑定租户后，SQLite 子表会静默填充默认值 local-store，导致子表记录与父表租户不一致。</p>
+<p><span class="lead-label">影响：</span>云端模式下挂单、退款、预约签到、寄养离店登记、创建套餐、提成结算、创建盘点单全部失败；本机绑定模式下，上述子表明细无法被带租户条件的直查、统计报表、退款、导出与删除逻辑命中，形成静默数据割裂。</p>
+<p><span class="lead-label">建议改法：</span>在 tenantScopedPrisma 中对嵌套的 create/createMany 递归注入当前租户 storeId，或在上述 7 处显式写入子表 storeId；并补充基于云端 schema（或真实 PG）以及桌面绑定租户的回归测试。</p>
+<p><span class="lead-label">验证状态：</span>静态确认（schema、生成客户端与调用链）；未运行真实 PG 复现。</p>
+
+<h2>P1-2　云端 schema 多处唯一约束未租户化</h2>
+<p><span class="lead-label">位置：</span>prisma/schema.cloud.prisma — Member.phone:340、ServiceCategory.name:505、ProductCategory.name:539、Brand.name:550、Supplier.name:563、Product.barcode:583、ProductSku.barcode:619、Cage.code:878、Stocktake.stocktakeNo:990 等；基线迁移 prisma/migrations-cloud/20261230000000_init_baseline/migration.sql 中对应全局唯一索引，后续迁移未改为租户复合唯一。</p>
+<p><span class="lead-label">触发与证据：</span>第二家门店创建同名分类（如「洗护」）、同笼位编号（如「A01」）、同手机号会员或相同条码商品时，数据库直接返回 P2002，handler 提示「已存在」。盘点单号问题更确定：electron/backend/inventory.ts:728-744 的 nextStocktakeNo 在租户包装下只查询本租户既有单号，跨店撞号后重试 5 次仍计算同一号码，导致当日盘点单必定创建失败。</p>
+<p><span class="lead-label">影响：</span>多租户核心数据无法独立创建，且错误提示看似业务重复，排查成本高；盘点单在跨店同日场景下完全不可用。</p>
+<p><span class="lead-label">建议改法：</span>将这些唯一约束改为 @@unique([storeId, x]) 并生成新的云端迁移（删除旧全局索引），同步把 findUnique({ where: { phone } }) 等调用改为复合唯一键（如 orders.ts:296、members.ts:160）；盘点单可继续按租户内序号生成。</p>
+<p><span class="lead-label">验证状态：</span>静态确认。</p>
+
+<h2>P1-3　邀请激活验证码的 invitationId 传错</h2>
+<p><span class="lead-label">位置：</span>src/components/auth/cloud-auth-panel.tsx:116 传入 invitationId: targetInviteKey，而 targetInviteKey 来自 inviteKey；electron/backend/store-members.ts:176-181 校验时传入 invitationId: inv.id；src/lib/sms-code.ts:205-207 要求两值相等。</p>
+<p><span class="lead-label">触发与证据：</span>受邀人通过邀请链接进入页面、请求验证码时，SmsCode.invitationId 落库的是 inviteKey（随机十六进制），激活时传入数据库主键 inv.id（cuid），两者必然不同，verifySmsCode 返回「请使用收到邀请的手机号完成验证」。后端已有正确通道 electron/backend/store-members.ts:382-391（sendInvitationSmsCode）及 Channel.invitationSendCode，但前端未调用。</p>
+<p><span class="lead-label">影响：</span>FR-03 多老板邀请流程在正常 UI 操作下必然失败。</p>
+<p><span class="lead-label">建议改法：</span>前端改用 Channel.invitationSendCode（参数 { inviteKey, phone }）；或统一约定把 inviteKey 作为关联值，后端 verifySmsCode 按邀请主键解析后再比对。补充前端到后端的完整邀请 e2e。</p>
+<p><span class="lead-label">验证状态：</span>静态确认；现有 cloud-auth e2e 直接构造 invitationId: inv.id 的数据，未覆盖 UI 传参。</p>
+
+<h2>P1-4　桌面多店选店后未切换到 CLOUD 模式</h2>
+<p><span class="lead-label">位置：</span>src/providers/auth-provider.tsx:374-385 的 selectStore（以及 :141-155 的 applyCloudResult）均未调用 setDesktopMode("CLOUD")；src/components/auth/cloud-auth-panel.tsx:306-313 只调用 selectStore；src/lib/ipc/client.ts:206-218 的 DesktopRouteTransport 仅在 getDesktopMode() === "CLOUD" 时把业务信道走 HTTP。</p>
+<p><span class="lead-label">触发与证据：</span>多店账号在桌面端登录时进入 pendingStoreSelect 分支，选中门店后通过 applyCloudResult 写入 cloudUser/user，但 localStorage 中的桌面模式仍为 null 或旧值。目前只有单店登录的「云端门店」按钮（cloud-auth-panel.tsx:233-235）和启动恢复 token（auth-provider.tsx:263）会写入 CLOUD。</p>
+<p><span class="lead-label">影响：</span>选店后点击「进入门店」，所有业务信道仍走本地 IPC：无本地会话时全部提示未登录；残留旧本地会话时则静默打开本地 SQLite 数据，而不是云端门店。</p>
+<p><span class="lead-label">建议改法：</span>在 selectStore 成功、adoptCloudSession 以及云端会话采纳的桌面分支中立即 setDesktopMode("CLOUD")；更稳妥的是让传输路由直接依据当前云端会话判断，而不是依赖独立的 localStorage 标记。</p>
+<p><span class="lead-label">验证状态：</span>静态确认。</p>
+
+<h2>P1-5　幂等 opId 每次调用重生成，且本机模式短路</h2>
+<p><span class="lead-label">位置：</span>src/lib/ipc/client.ts:107、134 每次调用 ensureOpId；src/lib/op-id.ts:27-32 在 payload 未带 opId 时生成新的随机 ID；全仓库无业务调用方传入 opId。另：桌面单机会话 storeId 为 null（electron/backend/auth-service.ts:176-180、electron/src/ipc.ts:65-67），src/lib/idempotency.ts:55 因缺少 storeId 直接跳过。</p>
+<p><span class="lead-label">触发与证据：</span>结算、退款、充值等资金操作若在服务端提交成功后网络中断，用户重试会发起新的 invoke 并生成新的 opId，服务端按 (storeId, opId) 无法判重；桌面单机模式的重复点击或重试完全没有幂等保护。这直接违背 src/lib/op-id.ts 顶部「同一笔业务重试必须复用同一 opId」的约定。</p>
+<p><span class="lead-label">影响：</span>可能出现重复结算、重复退款、重复充值或重复扣库存等资金与库存风险。</p>
+<p><span class="lead-label">建议改法：</span>在业务意图入口（打开结算页/确认退款时）生成一次 opId，保存在组件状态或操作上下文中，随请求携带并在重试时复用，直到成功或用户明确放弃；本机模式用 currentStoreId() 作为兜底租户；补充「传输层重试复用同一 opId」测试。</p>
+<p><span class="lead-label">验证状态：</span>静态确认。</p>
+
+<h2>P1-6　生产短信通道未实现，启动校验漏检默认值</h2>
+<p><span class="lead-label">位置：</span>src/lib/sms-code.ts:178-187 的 dispatchRealSms 永远抛出「适配器待接入」；:222-225 真实 provider 的 verifySmsCode 固定返回「云端验证码核验服务未就绪」；:46-54 的 assertSmsConfig 只拦截显式 SMS_PROVIDER === "local-mock"，而 :40-43 在未配置时默认回落 local-mock。</p>
+<p><span class="lead-label">触发与证据：</span>按 .env.production.example 配置 SMS_PROVIDER=aliyun-pnvs 时，所有验证码发送在 dispatchRealSms 抛错；漏配 SMS_PROVIDER 时服务能通过启动检查，但运行时 resolveSmsProvider 返回 local-mock，isMockSmsEnabled 在 production 下为 false，每次发送返回「短信服务未启用」。</p>
+<p><span class="lead-label">影响：</span>生产环境云端注册、登录、邀请激活、忘记密码全部不可用，属于上线阻断项。</p>
+<p><span class="lead-label">建议改法：</span>接入 PNVS 发送与核验；在服务启动时校验解析后的 provider 是否可用，未配置或未实现直接拒绝启动，而不是等运行时逐个请求失败。</p>
+<p><span class="lead-label">验证状态：</span>静态确认；若属已知占位实现，仍应在发布前明确列为阻断项。</p>
+
+<h1>四、P2 一般问题（本迭代建议修复）</h1>
+
+<h2>P2-7　离线凭据与本机会话缺少联网复核</h2>
+<p><span class="lead-label">位置：</span>electron/backend/credential-service.ts:179-197 的 credential:load 只做本地 HMAC 验签；electron/backend/local-bind.ts:167-179 签发最长 365 天的本地会话；electron/backend/auth-service.ts:163-184 与 electron/src/main.ts:190-196 启动时均未联网校验；只有签发阶段 :34-61 调用过一次云端。</p>
+<p><span class="lead-label">触发与影响：</span>老板移除共管老板或停用账号后，对方桌面的「本机使用」即使在线，仍可继续进入并使用本地副本，直到凭据或本地会话过期（最长 365 天）。</p>
+<p><span class="lead-label">建议改法：</span>桌面端在线启动时用云端会话或绑定凭据调用云端复核，失败则清除本地会话与凭据并拒绝进入；离线时再按本地验签与有效期规则处理。</p>
+<p><span class="lead-label">验证状态：</span>静态确认。</p>
+
+<h2>P2-8　邀请创建后无法再次查看或撤销</h2>
+<p><span class="lead-label">位置：</span>src/components/settings/sections/owners-section.tsx:32、64-66、189-193 只把邀请链接保存在组件状态，刷新即丢失；后端没有邀请列表或撤销信道，StoreInvitation.revokedAt 从未被写入；重复邀请会被 electron/backend/store-members.ts:110-114 以「已有有效邀请，请先撤销」拒绝。</p>
+<p><span class="lead-label">触发与影响：</span>误输手机号或关闭设置页后，无法取回邀请链接也无法撤销，同一手机号 30 天内被锁死。</p>
+<p><span class="lead-label">建议改法：</span>增加邀请列表与撤销信道及 UI 展示；createInvitation 在已有有效邀请时返回既有 inviteKey，或提供显式撤销入口。</p>
+<p><span class="lead-label">验证状态：</span>静态确认。</p>
+
+<h2>P2-9　忘记密码绕过专用校验通道</h2>
+<p><span class="lead-label">位置：</span>src/components/auth/forgot-password-dialog.tsx:80-83 调用 cloud:sendSmsCode；electron/backend/cloud-auth.ts:257-269 的 cloudRequestPasswordReset 会校验账号已注册且未停用，但没有 UI 调用；cloudResetPassword:286-291 不检查 user.active。</p>
+<p><span class="lead-label">触发与影响：</span>未注册手机号也能触发短信，随后重置失败；已停用账号能收到验证码，且仍可修改密码。</p>
+<p><span class="lead-label">建议改法：</span>改用 cloud:requestPasswordReset；重置流程补充账号 active 校验。</p>
+<p><span class="lead-label">验证状态：</span>静态确认。</p>
+
+<h2>P2-10　短信 IP 频控失效，purpose 未做运行时校验</h2>
+<p><span class="lead-label">位置：</span>src/lib/sms-code.ts:67-78、110 在 ip 为空时直接放行；electron/backend/cloud-auth.ts:58-67 从请求载荷读取 ip；src/lib/backend/http-api.ts 未把真实客户端 IP 注入上下文；sendCloudSmsCode 的 purpose 未用 zod 枚举校验，任意新字符串都能形成新的 60 秒桶。</p>
+<p><span class="lead-label">触发与影响：</span>省略 ip 或不断更换 purpose 可绕过 IP/用途频控，形成短信轰炸与费用滥用入口。</p>
+<p><span class="lead-label">建议改法：</span>由 HTTP 层按可信代理配置注入 req.socket.remoteAddress；对 purpose 做枚举校验；增加按手机号维度的全局冷却。</p>
+<p><span class="lead-label">验证状态：</span>静态确认。</p>
+
+<h2>P2-11　桌面端邀请链接使用 app://bundle 源</h2>
+<p><span class="lead-label">位置：</span>src/components/settings/sections/owners-section.tsx:64-66 使用 window.location.origin 拼接邀请链接。</p>
+<p><span class="lead-label">触发与影响：</span>桌面云端模式打包后 origin 为 app://bundle，生成的 app://bundle/cloud?invite=... 链接无法被受邀人的浏览器打开。</p>
+<p><span class="lead-label">建议改法：</span>使用公开 Web 站点地址（部署配置或 NEXT_PUBLIC_APP_URL），或在 UI 中只展示邀请码并拼接固定站点域名。</p>
+<p><span class="lead-label">验证状态：</span>静态确认。</p>
+
+<h2>P2-12　客户端缓存与双形态会话清理不完整</h2>
+<p><span class="lead-label">位置：</span>离线缓存方面，src/lib/offline-cache.ts:74-81 的 clearReadOnlySnapshot 从未被调用，src/lib/tenant-cache.ts:62-71 的 resetTenantClientCache 与 cloudSignOut 都不清除旧门店快照；会话方面，src/providers/auth-provider.tsx:141-155 云端登录后未清除本地 pm.token，:422-437 云端登出也未清除本地 token，而 :244、249 在重载时会用残留本地 token 自动恢复旧本地账号（本地登录会清云端 token，反向不清）。</p>
+<p><span class="lead-label">触发与影响：</span>共享设备或浏览器登出后，旧门店的会员/商品快照仍留在 localStorage；桌面端先本地登录、后登录云端再登出，重载会静默进入旧本地账号。</p>
+<p><span class="lead-label">建议改法：</span>登出、切换账号、切换门店时清空对应门店只读快照并重置 activeStoreId；所有登录/登出入口统一清理另一形态 token，禁止跨形态自动回落。</p>
+<p><span class="lead-label">验证状态：</span>静态确认。</p>
+
+<h2>P2-13　reconcileStore 没有生产入口，且云端运行时必失败</h2>
+<p><span class="lead-label">位置：</span>src/lib/reconciliation.ts:58-63 只创建 CLOUD 上下文但没有 tx；src/lib/backend/pg-prisma-stub.ts:23-30 在 CLOUD 且无 tx 时抛出「缺少 PG RLS 事务绑定」；全仓库只有 scripts/p3-core.e2e.ts:209、218 调用它。另 :95-102 的储值差额为带符号求和，正负差异可能相互抵消而误判通过。</p>
+<p><span class="lead-label">触发与影响：</span>日终对账与资损告警在云端部署中没有调度入口；即使接入定时任务，也会因缺少事务绑定而全部失败。</p>
+<p><span class="lead-label">建议改法：</span>接入服务端调度器，并在每个门店的 runWithPgRls 事务内执行；储值差异按绝对差累计或逐会员输出明细。</p>
+<p><span class="lead-label">验证状态：</span>静态确认。</p>
+
+<h1>五、P3 改进项</h1>
+
+<h2>P3-14　未鉴权的 credential:issue IPC 仍暴露</h2>
+<p><span class="lead-label">位置：</span>electron/backend/credential-service.ts:158-177 接受任意 userId/storeId 签发离线凭据并覆盖本地绑定，electron/src/preload.ts:24 将其暴露给渲染层，但应用内无调用方。</p>
+<p><span class="lead-label">触发与影响：</span>渲染层代码一旦被注入，可为任意租户签发离线凭据并篡改本地绑定配置，绕过云端复核。</p>
+<p><span class="lead-label">建议改法：</span>删除该 handler 与 preload 方法，只保留经云端复核的 issueFromCloudSession。</p>
+<p><span class="lead-label">验证状态：</span>静态确认。</p>
+
+<h2>P3-15　removeMember 未禁止移除自己</h2>
+<p><span class="lead-label">位置：</span>electron/backend/store-members.ts:295-322 只判断剩余 OWNER 数量，不校验 targetUserId 是否等于当前用户。</p>
+<p><span class="lead-label">触发与影响：</span>门店有 2 名及以上老板时，可把自己移除，当前会话随即失效。</p>
+<p><span class="lead-label">建议改法：</span>拒绝 targetUserId === ctx.userId，并返回明确提示。</p>
+<p><span class="lead-label">验证状态：</span>静态确认。</p>
+
+<h2>P3-16　失效邀请落地页渲染空白</h2>
+<p><span class="lead-label">位置：</span>src/components/auth/cloud-auth-panel.tsx:334-336 在 invite.ok === false 时直接 return null。</p>
+<p><span class="lead-label">触发与影响：</span>无效或已失效的邀请链接打开后页面只剩页头，没有错误提示。</p>
+<p><span class="lead-label">建议改法：</span>展示「邀请无效或已失效」提示及重新联系门店的引导。</p>
+<p><span class="lead-label">验证状态：</span>静态确认。</p>
+
+<h1>六、修复顺序与验收建议</h1>
+
+<table>
+<caption>表 2　建议修复顺序与验收动作</caption>
+<colgroup><col width="7%"><col width="29%"><col width="16%"><col width="12%"><col width="36%"></colgroup>
+<thead>
+<tr><th>顺序</th><th>修复事项</th><th>建议责任</th><th>期限</th><th>验收标准</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td>P1-1 嵌套 storeId 注入</td><td>平台 / 业务后端</td><td>合并前</td><td>云端 7 条流程在真实 PG 跑通；本机绑定租户子表 storeId 与父表一致</td></tr>
+<tr><td>2</td><td>P1-2 云端唯一约束租户化</td><td>云端数据层</td><td>合并前</td><td>两个租户可同名分类、同手机号会员、同笼位编号、同日盘点</td></tr>
+<tr><td>3</td><td>P1-3 邀请激活链路</td><td>前端 / 账号后端</td><td>合并前</td><td>网页邀请链接完成发码、激活、进入门店全过程</td></tr>
+<tr><td>4</td><td>P1-4 桌面多店模式</td><td>前端路由 / 桌面</td><td>合并前</td><td>桌面多店选店后业务请求命中 /api/app/*，不再进入本地 IPC</td></tr>
+<tr><td>5</td><td>P1-5 幂等键稳定复用</td><td>前端 / 传输层</td><td>合并前</td><td>同一业务重试只入账一次，云端与桌面本地均生效</td></tr>
+<tr><td>6</td><td>P1-6 生产短信通道</td><td>云端 / 短信</td><td>上线前</td><td>生产配置下发送与核验可用；错误或缺失配置启动即失败</td></tr>
+<tr><td>7</td><td>P2-7 至 P2-13 批次</td><td>各模块负责人</td><td>本迭代</td><td>逐项补齐回归测试，并在真实 PG 环境完成一轮全量验证</td></tr>
+</tbody>
+</table>
+
+<p>建议把真实 PostgreSQL 纳入持续集成：当前测试全部跑在 SQLite 上，无法暴露云端 schema 的无默认值约束、全局唯一索引与 RLS 问题。最小回归集应包含：两个租户并行创建同名基础数据与同手机号会员；云端依次执行挂单、结算、退款、预约签到、寄养离店、创建套餐、生成提成、创建盘点；以及 runWithPgRls 下各核心 handler 的事务与 RLS 上下文检查。</p>
+<p>在 P1 项修复并通过上述回归前，建议将云端多租户与桌面「本机使用」绑定标记为不可发布；桌面单机主流程不依赖上述云端缺陷，可按现有发版节奏独立验证。</p>
+
+<p class="sign">审查：阿客实验室 · 纪明察</p>
+<p class="sign">2026 年 12 月 31 日</p>
+
+</section>
+</body>
+</html>

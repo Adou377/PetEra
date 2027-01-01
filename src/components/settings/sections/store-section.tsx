@@ -16,6 +16,8 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/providers/auth-provider";
+import { OwnersSection } from "@/components/settings/sections/owners-section";
+import { DataPrivacySection } from "@/components/settings/sections/data-privacy-section";
 import {
   AVATAR_SIZE,
   AVATAR_SOURCE_MAX_BYTES,
@@ -25,9 +27,13 @@ import {
 
 export function StoreSection() {
   return (
-    <SettingsDataGate>
-      <StoreForm />
-    </SettingsDataGate>
+    <>
+      <SettingsDataGate>
+        <StoreForm />
+      </SettingsDataGate>
+      <OwnersSection />
+      <DataPrivacySection />
+    </>
   );
 }
 

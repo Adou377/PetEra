@@ -149,7 +149,23 @@ export async function createAppointment(
     // 但那是「当前时刻的快照」：并发建单、列表缓存过期、或直接调 IPC 都能绕过。
     // 落库前必须再校验一次，否则会出现「A 会员的预约挂着 B 的宠物」这类脏数据。
 
-    // ① 宠物必须属于所选会员
+    // ① 预约类型对应的必填项与有效性（与前端表单约束对齐，防绕过）
+    if (data.kind === "SERVICE") {
+      if (!data.serviceId) return { ok: false, error: "请选择服务项目" };
+      const service = await prisma.service.findUnique({
+        where: { id: data.serviceId },
+        select: { id: true, name: true, status: true },
+      });
+      if (!service) return { ok: false, error: "服务项目不存在" };
+      if (service.status !== "ON_SALE") {
+        return { ok: false, error: `服务项目已下架：${service.name}` };
+      }
+    }
+    if (data.kind === "BOARDING" && !data.cageId) {
+      return { ok: false, error: "请选择空闲笼位" };
+    }
+
+    // ② 宠物必须属于所选会员
     if (data.petId) {
       const pet = await prisma.pet.findUnique({
         where: { id: data.petId },
@@ -206,6 +222,15 @@ export async function createAppointment(
         select: { id: true, code: true, status: true },
       });
       if (!cage) return { ok: false, error: "笼位不存在" };
+      if (cage.status !== "FREE") {
+        return {
+          ok: false,
+          error:
+            cage.status === "MAINTENANCE"
+              ? `笼位「${cage.code}」维修中，请改选其他空闲笼位`
+              : `笼位「${cage.code}」当前非空闲状态，请改选其他空闲笼位`,
+        };
+      }
       const cageConflict = await prisma.appointment.findFirst({
         where: { ...conflictWhere, cageId: data.cageId },
         select: { id: true },

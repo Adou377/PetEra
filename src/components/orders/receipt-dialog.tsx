@@ -11,7 +11,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { formatCents } from "@/lib/format";
+import { formatCents, maskPhone } from "@/lib/format";
+import { formatLocalDateTime as formatReceiptTime } from "@/lib/date";
+// 手机号脱敏复用全站唯一实现；时间口径复用日期工具，截图版与复制文本版保持一致
 import { toast } from "sonner";
 import type { OrderReceipt, ConvertOrderToMemberData } from "@/lib/contract/orders";
 import { ConvertMemberDialog } from "./convert-member-dialog";
@@ -24,22 +26,6 @@ const METHOD_LABEL: Record<string, string> = {
   BALANCE: "储值支付",
   DEPOSIT: "押金",
 };
-
-// 手机号隐私展示：长号保留前 3 后 4，短号一律脱敏，避免明文暴露
-function maskPhone(phone: string): string {
-  if (!phone) return phone;
-  if (phone.length <= 4) return "*".repeat(phone.length);
-  const head = phone.length >= 11 ? 3 : 2;
-  const tail = phone.length >= 11 ? 4 : 1;
-  return `${phone.slice(0, head)}${"*".repeat(phone.length - head - tail)}${phone.slice(-tail)}`;
-}
-
-// 截图版与复制文本版共用同一时间口径，避免两处展示不一致
-function formatReceiptTime(iso: string): string {
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
 
 function buildReceiptText(r: OrderReceipt): string {
   const lines: string[] = [];

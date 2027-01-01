@@ -236,7 +236,9 @@ export function nextLevelInfo(
   }
   return {
     nextLevel: next,
-    distance: next.rechargeThreshold - current.rechargeThreshold,
+    // 等级由「单笔充值本金」判定：达到下一档门槛需要单笔充值满该门槛，
+    // 不是补差额（差额口径会低估所需充值金额）。
+    distance: next.rechargeThreshold,
   };
 }
 

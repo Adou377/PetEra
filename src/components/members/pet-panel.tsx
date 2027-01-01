@@ -21,6 +21,7 @@ import {
   deleteDeworm,
 } from "@/app/(app)/members/actions";
 import { PetForm } from "./pet-form";
+import { EmptyState } from "@/components/ui/empty-state";
 
 // 刷新当前会员详情（成员详情抽屉监听 member-changed 事件重新拉取）
 function refreshMember(memberId: string | null | undefined) {
@@ -194,7 +195,13 @@ function HealthTimeline({
   onDelete: (r: (typeof records)[number]) => void;
 }) {
   if (records.length === 0) {
-    return <p className="text-caption text-muted-foreground">暂无记录</p>;
+    return (
+      <EmptyState
+        compact
+        title="还没有健康记录"
+        hint="点击右上方「添加」录入第一条"
+      />
+    );
   }
   return (
     <div className="space-y-3">

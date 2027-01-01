@@ -23,6 +23,8 @@ type PromptDialogProps = {
   label?: string
   placeholder?: string
   submitLabel?: string
+  /** 提交进行中的按钮文案（长耗时操作可覆盖，默认「创建中…」） */
+  pendingLabel?: string
   maxLength?: number
   /** 是否必填，false 时允许提交空值（用于备注等选填字段） */
   required?: boolean
@@ -47,6 +49,7 @@ function PromptForm({
   label = "名称",
   placeholder,
   submitLabel = "创建",
+  pendingLabel = "创建中…",
   maxLength = 20,
   required = true,
   onSubmit,
@@ -106,8 +109,8 @@ function PromptForm({
           <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={pending}>
             取消
           </Button>
-          <Button type="submit" disabled={pending}>
-            {pending ? "创建中…" : submitLabel}
+          <Button type="submit" disabled={pending} loading={pending} loadingLabel={pendingLabel}>
+            {submitLabel}
           </Button>
         </div>
       </form>

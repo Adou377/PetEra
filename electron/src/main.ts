@@ -91,10 +91,11 @@ function toFileUrl(absPath: string): string {
 }
 
 /**
- * 读取/初始化 userData/config.json（持久化 BETTER_AUTH_SECRET）。
+ * 读取/初始化 userData/config.json（持久化 BETTER_AUTH_SECRET 与云端 API 地址）。
  */
 type PersistedConfig = {
   betterAuthSecret?: string;
+  cloudApiUrl?: string;
 };
 
 function ensureConfig(configFile: string): PersistedConfig {
@@ -116,8 +117,26 @@ function ensureConfig(configFile: string): PersistedConfig {
   }
   return {
     betterAuthSecret: cfg.betterAuthSecret as string | undefined,
+    cloudApiUrl: typeof cfg.cloudApiUrl === "string" ? cfg.cloudApiUrl : undefined,
   };
 }
+
+/**
+ * 解析云端 API 基址（桌面端云端模式）：
+ * config.json `cloudApiUrl` > 环境变量 PETERA_CLOUD_API_URL > 未打包开发默认 http://127.0.0.1:3001。
+ * 打包产物未配置时留空：云端信道会返回明确的「未配置云端 API 地址」提示，不静默落到本地库。
+ */
+function resolveCloudApiUrl(cfg: PersistedConfig): string {
+  const fromCfg = (cfg.cloudApiUrl ?? "").trim();
+  const fromEnv = (process.env.PETERA_CLOUD_API_URL ?? "").trim();
+  if (fromCfg) return fromCfg;
+  if (fromEnv) return fromEnv;
+  if (!app.isPackaged) return "http://127.0.0.1:3001";
+  return "";
+}
+
+/** 启动配置（供 preload 同步读取，渲染层据此同步选择传输层） */
+let launchCloudApiUrl = "";
 
 /** 解析数据源：固定使用 userData 下的本地 SQLite 文件 */
 function resolveDatabase(dbFile: string): { database: DatabaseConfig; dbFile: string } {
@@ -156,6 +175,7 @@ async function strapBackend(opts: {
   dbFile?: string;
   secret?: string;
   configFile?: string;
+  cloudApiUrl?: string;
   demo: boolean;
 }) {
   const { initRuntime } = await import("../backend/runtime");
@@ -165,11 +185,21 @@ async function strapBackend(opts: {
     secret: opts.secret,
     baseURL: "http://localhost",
     configFile: opts.configFile,
+    cloudApiUrl: opts.cloudApiUrl,
   });
+  // 本地库已绑定云端租户（D-10）时，必须在启动链（seed / 提醒扫描等）之前生效，
+  // 否则启动期查询会落回默认租户 "local-store"。
+  const { registerCredentialIpc, getLocalBinding } = await import("../backend/credential-service");
+  const { setLocalTenantBinding } = await import("@/lib/tenant-db");
+  setLocalTenantBinding(getLocalBinding()?.storeId ?? null);
   const { runStartup } = await import("../backend/startup");
   await runStartup({ demo: opts.demo });
   const { registerAll } = await import("../backend/register");
   registerAll();
+  const { setupIpc } = await import("./ipc");
+  const authService = await import("../backend/auth-service");
+  setupIpc(authService.verifyToken);
+  registerCredentialIpc();
 }
 
 // ---------------------------------------------------------------------------
@@ -211,6 +241,11 @@ function registerWindowControls(): void {
   });
 
   ipcMain.handle("win:is-maximized", (event) => winOf(event.sender)?.isMaximized() ?? false);
+
+  // preload 同步读取启动配置（云端 API 基址）：渲染层需要同步决定走 IPC 还是 HTTP
+  ipcMain.on("petera:launch-config", (event) => {
+    event.returnValue = { cloudApiUrl: launchCloudApiUrl };
+  });
 }
 
 function createWindow(target: string, loadFileMode: boolean) {
@@ -431,6 +466,7 @@ if (!app.requestSingleInstanceLock()) {
         const userData = app.getPath("userData");
         const configFile = path.join(userData, "config.json");
         const devCfg = ensureConfig(configFile);
+        launchCloudApiUrl = resolveCloudApiUrl(devCfg);
         const { database, dbFile } = resolveDatabase(
           path.resolve(app.getAppPath(), "prisma", "dev.db")
         );
@@ -439,6 +475,7 @@ if (!app.requestSingleInstanceLock()) {
           dbFile,
           secret: devCfg.betterAuthSecret,
           configFile,
+          cloudApiUrl: launchCloudApiUrl,
           demo: false,
         });
         createWindow(DEV_SERVER_URL, false);
@@ -449,6 +486,7 @@ if (!app.requestSingleInstanceLock()) {
       const userData = app.getPath("userData");
       const configFile = path.join(userData, "config.json");
       const cfg = ensureConfig(configFile);
+      launchCloudApiUrl = resolveCloudApiUrl(cfg);
       const { database, dbFile } = resolveDatabase(
         path.join(userData, "petmanager.db")
       );
@@ -470,6 +508,7 @@ if (!app.requestSingleInstanceLock()) {
         dbFile,
         secret: cfg.betterAuthSecret,
         configFile,
+        cloudApiUrl: launchCloudApiUrl,
         demo: false,
       });
       createWindow("app://bundle/index.html", false);

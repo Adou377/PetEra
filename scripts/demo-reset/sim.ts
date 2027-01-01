@@ -7,7 +7,6 @@ import {
   add, catalog, deductStock, get, LEVELS, members, pkgStates, recordMonthRevenue,
   returnStock, type MemberState,
 } from "./state";
-import { rechargePlan } from "./members";
 
 // ============ 券模板 ============
 export const couponTemplates = [

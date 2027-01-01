@@ -1,0 +1,27 @@
+# systemd 单元示例：云端 HTTP API 服务（dist/cloud/server.mjs）
+# 安装：cp deploy/cloud-server.service.example /etc/systemd/system/petera-cloud.service
+#       systemctl daemon-reload && systemctl enable --now petera-cloud
+
+[Unit]
+Description=PetEra Cloud API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=petera
+Group=petera
+WorkingDirectory=/opt/petera
+# 环境变量通过独立文件注入（权限 600，仅 petera 可读），不要写进 unit 文件
+EnvironmentFile=/etc/petera/cloud.env
+ExecStart=/usr/bin/node /opt/petera/dist/cloud/server.mjs
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/petera
+
+[Install]
+WantedBy=multi-user.target

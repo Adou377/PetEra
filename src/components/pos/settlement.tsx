@@ -122,7 +122,17 @@ export function Settlement() {
     });
     if (r.ok) {
       setCoupon(r);
-      toast.success(`券「${r.name}」可用，抵扣 ¥${formatCents(r.benefitCents)}`);
+      // 真正省下的钱 = 原折后合计 − 取券后价格，与服务端 quoteOrder「取更优」口径一致；
+      // 券未优于会员折扣时服务端不会采用也不消耗该券，这里必须提示而不是宣称抵扣。
+      const effectiveCents = Math.max(
+        0,
+        discountTotalCents - Math.min(discountTotalCents, r.couponOnlyCents)
+      );
+      if (effectiveCents > 0) {
+        toast.success(`券「${r.name}」可用，本单优惠 ¥${formatCents(effectiveCents)}`);
+      } else {
+        toast.warning(`券「${r.name}」可用，但未优于当前会员折扣，本单不产生额外优惠`);
+      }
     } else {
       setCoupon(null);
       toast.error(r.error);

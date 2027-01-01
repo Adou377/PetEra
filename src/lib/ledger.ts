@@ -15,6 +15,7 @@ import {
 } from "@/lib/member-level";
 import type { OrderReceipt } from "@/lib/contract/orders";
 import { toCents, toYuan } from "@/lib/format";
+import { ORDER_ITEM_KIND_LABEL, orderItemName } from "@/lib/order-item-name";
 
 // 记账核心（设计文档 §2.3–2.7）
 // 所有金额用分为单位（Int），避免浮点误差；落库时转 Decimal。
@@ -197,8 +198,9 @@ export async function restockToBatch(
     });
   }
   if (!target) {
-    // P2-8：优先回**同规格**的批次；没有则回商品维度的批次（历史数据兼容），
-    //   再没有才新建。混规格回库会把货记到别的规格头上。
+    // P2-8：只允许回**同规格**的批次 —— 同商品不同规格的批次不能混用。
+    //   找不到同规格可用批次时直接新建同规格批次，绝不回落到其他规格的批次
+    //   （否则退小包会把货记进大包的批次，批次台账与效期一起串味）。
     const candidates = await tx.productBatch.findMany({
       where: {
         productId,
@@ -206,10 +208,9 @@ export async function restockToBatch(
         OR: [{ expiryDate: null }, { expiryDate: { gt: now } }],
       },
     });
-    const sameSku = extra.skuId
+    const pool = extra.skuId
       ? candidates.filter((b) => b.skuId === extra.skuId)
       : candidates.filter((b) => !b.skuId);
-    const pool = sameSku.length > 0 ? sameSku : candidates;
     pool.sort((a, b) => {
       const ea = a.expiryDate ? a.expiryDate.getTime() : Infinity;
       const eb = b.expiryDate ? b.expiryDate.getTime() : Infinity;
@@ -404,9 +405,14 @@ export function quoteOrder(input: {
         ? Math.min(toCents(value), preDiscountTotalCents)
         : Math.round(preDiscountTotalCents * (value / 100));
     const couponOnly = preDiscountTotalCents - benefitCents;
-    if (couponOnly < finalBaseCents) finalBaseCents = couponOnly;
-    couponBenefitCents = benefitCents;
-    couponId = coupon.couponId;
+    // 只有券价严格优于会员折扣价时才真正采用该券：
+    // 否则券不产生任何优惠，却仍会被写进订单并置 USED（会员白白损失一张券，
+    // 小票也会错误显示券名）。相等时同样不采用，避免无优惠消耗。
+    if (couponOnly < finalBaseCents) {
+      finalBaseCents = couponOnly;
+      couponBenefitCents = benefitCents;
+      couponId = coupon.couponId;
+    }
   }
 
   // 4. 整单抹零：0 ≤ waive ≤ 券后应付基数
@@ -491,13 +497,6 @@ export type SettleResult = {
 
 // ============ 电子小票（P0-1） ============
 
-const ITEM_KIND_LABEL: Record<string, string> = {
-  SERVICE: "服务",
-  PRODUCT: "商品",
-  BOARDING_FEE: "寄养",
-  PACKAGE_REDEMPTION: "套餐核销",
-  PACKAGE: "套餐购买",
-};
 
 // 依据订单当前数据构建小票快照（结算事务内调用，余额为扣增后的最新值）
 export async function buildReceiptSnapshot(
@@ -544,7 +543,7 @@ export async function buildReceiptSnapshot(
         i.service?.name ??
         i.product?.name ??
         i.package?.packageType.name ??
-        ITEM_KIND_LABEL[i.kind] ??
+        ORDER_ITEM_KIND_LABEL[i.kind] ??
         i.kind,
       spec: i.skuName ?? i.product?.spec ?? null,
       quantity: i.quantity,
@@ -879,8 +878,8 @@ export async function settleOrderTx(
     });
     if (!pkgType) continue;
     const now = new Date();
-    const expiry = new Date(now);
-    expiry.setMonth(expiry.getMonth() + pkgType.validMonths);
+    // 有效期按自然月并 clamp 月末（1/31 + 1 月 = 2/28，而不是 setMonth 溢出到 3/3）
+    const expiry = addMonths(now, pkgType.validMonths);
     for (let i = 0; i < line.quantity; i++) {
       const created = await tx.package.create({
         data: {
@@ -1594,25 +1593,6 @@ export async function refundOrder(input: {
   });
 }
 
-// 行级展示名（明细快照名优先；历史数据回退关联名称 / 类型标签）
-function orderItemName(item: {
-  name: string | null;
-  kind: string;
-  skuName: string | null;
-  service?: { name: string } | null;
-  product?: { name: string } | null;
-  package?: { packageType: { name: string } } | null;
-}): string {
-  const base =
-    item.name ??
-    item.service?.name ??
-    item.product?.name ??
-    item.package?.packageType.name ??
-    ITEM_KIND_LABEL[item.kind] ??
-    item.kind;
-  return item.skuName ? `${base}（${item.skuName}）` : base;
-}
-
 // ============ 退卡（余额退还 + 会员注销） ============
 
 export type CardRefundBreakdown = {
@@ -1745,6 +1725,8 @@ export async function refundMemberCard(input: {
       data: {
         balance: 0,
         giftBalance: 0,
+        // 累计已享折扣随清户一起归零：否则重新充值后再次退卡会把历史折扣重复扣回
+        accumulatedDiscount: 0,
         memberLevel: baseLevelKey(levels),
         memberExpiresAt: null,
       },

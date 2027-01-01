@@ -59,36 +59,55 @@ export const THEME_WIPE_OVERSCAN = 1.25;
 /**
  * 生成扩散关键帧的几何（clip-path 字符串 + 数值）。
  *
- * ⚠️ **Chromium 在 `::view-transition-new(root)` 上解析 clip-path 长度时按物理像素处理**
- * （没有乘页面 devicePixelRatio）。实测 Windows 125% 缩放（dpr=1.25）：
- * 写 `circle(0px at 1322px 67.6px)`，圆心实际落在物理 (1322, 67.6)px = 视觉 CSS (1057, 54)px，
- * 即视觉圆心向左上偏移为坐标的 1/dpr；半径同样只有标称值的 1/dpr，圆永远盖不满视口，
- * View Transition 拆树时最远角残留旧主题 → "卡一下，剩余部分瞬间完成"。
+ * ⚠️ **不要用 px 写圆心/半径，必须用百分比。**
  *
- * 因此这里把视口坐标与半径统一乘 dpr，换算成该伪元素实际使用的物理像素；再乘
- * THEME_WIPE_OVERSCAN，让视觉上的圆在前半段时间就完全盖住视口，末段绘制延迟不可见。
+ * Chromium 对 `::view-transition-new(root)` 上的 clip-path 像素长度，在某些合成路径 /
+ * 版本（实测高 DPR 快照、Electron 与浏览器不一致）下会按物理像素解析，导致 CSS 像素
+ * 坐标落点偏移（圆心变成坐标 ÷ dpr，半径同步缩水）。所以本模块曾乘过 dpr 补偿 ——
+ * 但该行为随 Chromium 版本与「OS 缩放 / 页面缩放 / 软件渲染」而变：在修正后的内核上
+ * 乘 dpr 反而把圆心推到 坐标 × dpr，浏览器里就出现"圆心偏离"。
+ *
+ * 百分比由引擎按伪元素自身的参考框（快照盒）解析：无论引擎内部用 CSS 像素还是设备像素，
+ * 百分比都锚定同一个盒子的同一比例位置 → 圆心恒落在图标、半径恒按比例覆盖视口，
+ * 与 DPR、缩放、内核版本均无关，因此不再需要（也不该做）任何 dpr 换算。
+ *
+ * 参考框尺寸用 `window.innerWidth/innerHeight`（实测含滚动条，与快照盒一致；
+ * 用 `documentElement.clientWidth` 会因剔除滚动条而偏掉几个像素）。
  */
 export function themeWipeGeometry(
   origin: ThemeWipeOrigin,
-  viewport: { width: number; height: number },
-  dpr: number
+  viewport: { width: number; height: number }
 ) {
-  const scale = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
-  const cx = origin.x * scale;
-  const cy = origin.y * scale;
-  const coverRadiusCss = wipeRadiusToCover(origin.x, origin.y, viewport.width, viewport.height);
-  const coverRadiusDevicePx = coverRadiusCss * scale;
-  const endRadiusDevicePx = coverRadiusDevicePx * THEME_WIPE_OVERSCAN;
+  const w = Number.isFinite(viewport.width) && viewport.width > 0 ? viewport.width : 0;
+  const h = Number.isFinite(viewport.height) && viewport.height > 0 ? viewport.height : 0;
+  const coverRadiusCss = wipeRadiusToCover(origin.x, origin.y, w, h);
+
+  // circle() 百分比半径按参考框归一化对角线（√(w²+h²)/√2）解析
+  const normalizedDiagonal = Math.hypot(w, h) / Math.SQRT2;
+  const xPercent = w > 0 ? (origin.x / w) * 100 : 50;
+  const yPercent = h > 0 ? (origin.y / h) * 100 : 50;
+  const endRadiusPercent =
+    normalizedDiagonal > 0
+      ? ((coverRadiusCss * THEME_WIPE_OVERSCAN) / normalizedDiagonal) * 100
+      : 0;
+
+  const px = round4(xPercent);
+  const py = round4(yPercent);
+  const pr = round4(endRadiusPercent);
+
   return {
-    dpr: scale,
-    cx,
-    cy,
+    xPercent: px,
+    yPercent: py,
+    endRadiusPercent: pr,
     coverRadiusCss,
-    coverRadiusDevicePx,
-    endRadiusDevicePx,
-    from: `circle(0px at ${cx}px ${cy}px)`,
-    to: `circle(${endRadiusDevicePx}px at ${cx}px ${cy}px)`,
+    from: `circle(0% at ${px}% ${py}%)`,
+    to: `circle(${pr}% at ${px}% ${py}%)`,
   };
+}
+
+/** 百分比保留 4 位小数：0.0001% × 视口约 0.002px，远低于可见精度 */
+function round4(n: number): number {
+  return Math.round(n * 1e4) / 1e4;
 }
 
 /**
@@ -178,13 +197,12 @@ export function runThemeWipe(options: ThemeWipeOptions, mutate: () => void): boo
   // ready 被拒 = 过渡被跳过（例如连续点击打断），吞掉避免 unhandled rejection
   transition.ready
     .then(() => {
-      // clip-path 在 ::view-transition-new(root) 上按物理像素解析 → 乘 dpr 校正圆心/半径；
-      // 过扫描让圆在动画前半段就完全盖住视口，避免拆树时最远角还残留旧主题（见常量/函数注释）
-      const geo = themeWipeGeometry(
-        origin,
-        { width: window.innerWidth, height: window.innerHeight },
-        window.devicePixelRatio || 1
-      );
+      // 百分比坐标/半径：与 DPR、缩放、内核版本无关（见 themeWipeGeometry 注释）；
+      // 过扫描让圆在动画前半段就完全盖住视口，避免拆树时最远角还残留旧主题
+      const geo = themeWipeGeometry(origin, {
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
       const anim = document.documentElement.animate(
         {
           clipPath: [geo.from, geo.to],

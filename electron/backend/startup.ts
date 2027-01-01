@@ -6,9 +6,14 @@ import { scanReminders } from "@/lib/reminders";
 import { syncExpiredCoupons } from "./marketing";
 import { syncExpiredPackages } from "./packages";
 import { getPrisma, getRuntime } from "./runtime";
+import { assertSmsConfig } from "@/lib/sms-code";
 
 export async function runStartup(opts: { demo?: boolean; log?: (msg: string) => void } = {}): Promise<void> {
   const log = opts.log ?? ((msg: string) => console.log(`[startup] ${msg}`));
+
+  // 启动期 fail-fast：生产环境禁止 local-mock 短信（PRD §10.4）；
+  // 桌面单机版不发短信，未配置 SMS_PROVIDER 时不阻断桌面启动。
+  assertSmsConfig({ allowMissingProvider: true });
   const { database } = getRuntime().config;
 
   // 1. 数据库迁移（prisma migrate deploy 等价，首次启动自建库表）

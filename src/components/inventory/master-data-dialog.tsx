@@ -16,6 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { listBrands, createBrand, listSuppliers, createSupplier } from "@/app/(app)/inventory/actions";
 import type { BrandView, SupplierView } from "@/app/(app)/inventory/actions";
+import { EmptyState } from "@/components/ui/empty-state";
 
 export function MasterDataDialog({
   open,
@@ -101,7 +102,7 @@ export function MasterDataDialog({
             </div>
             <div className="space-y-1">
               {brands.length === 0 ? (
-                <div className="py-6 text-center text-caption text-muted-foreground">暂无品牌</div>
+                <EmptyState compact title="还没有品牌" hint="在上方输入品牌名称并点「新增」创建第一个" />
               ) : (
                 brands.map((b) => (
                   <div
@@ -139,7 +140,7 @@ export function MasterDataDialog({
             </div>
             <div className="space-y-1">
               {suppliers.length === 0 ? (
-                <div className="py-6 text-center text-caption text-muted-foreground">暂无供应商</div>
+                <EmptyState compact title="还没有供应商" hint="在上方填写供应商名称并点「新增」创建第一个" />
               ) : (
                 suppliers.map((s) => (
                   <div
