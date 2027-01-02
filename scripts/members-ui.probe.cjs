@@ -8,7 +8,7 @@ const fs = require("node:fs");
 
 const ROOT = path.resolve(__dirname, "..");
 const CDP_PORT = 9391;
-const ISO = path.join(ROOT, ".tmp-members-probe");
+let ISO = path.join(ROOT, ".tmp-members-probe");
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -111,7 +111,10 @@ async function waitFor(fn, timeout = 30000, interval = 400) {
 
 // ---------- 准备隔离目录 + 数据库副本 ----------
 async function prepareDb(sixLevels) {
-  fs.rmSync(ISO, { recursive: true, force: true });
+  // 每次运行用全新临时目录（避免依赖 rmSync 清理旧目录：沙箱/权限环境可能拦截批量删除）
+  const { mkdtempSync } = require("node:fs");
+  const { tmpdir } = require("node:os");
+  ISO = mkdtempSync(path.join(tmpdir(), "petera-members-probe-"));
   fs.mkdirSync(ISO, { recursive: true });
   const dbPath = path.join(ISO, "petmanager.db");
   fs.copyFileSync(path.join(ROOT, "prisma", "dev.db"), dbPath);
@@ -155,6 +158,21 @@ async function prepareDb(sixLevels) {
       sql: "update StoreSettings set memberLevelConfig = ? where id = 1",
       args: [JSON.stringify(cfg)],
     });
+  }
+  // P1 租户过滤：本机模式无云端绑定时固定租户 local-store（tenant-db.ts LOCAL_STORE_ID）。
+  // dev.db 历史数据的 storeId 是测试云店 ID，不归一会话查询全被租户条件滤空（member:list 返回 0）。
+  const tables = await c.execute(
+    "select name from sqlite_master where type='table'"
+  );
+  for (const t of tables.rows) {
+    const name = String(t.name);
+    if (name.startsWith("_prisma") || name.startsWith("sqlite_")) continue;
+    const info = await c.execute(`pragma table_info("${name}")`);
+    if (info.rows.some((r) => r.name === "storeId")) {
+      await c.execute(
+        `update "${name}" set storeId = 'local-store' where storeId is null or storeId <> 'local-store'`
+      );
+    }
   }
   c.close();
   return ids;
@@ -205,71 +223,49 @@ async function login(session, logs = []) {
     return !!p;
   }, 40000);
   await sleep(1500);
-  console.log("· 登录前路径:", await session.eval("location.pathname").catch(() => "?"));
-  // 隔离 userData 首次启动落在 /start 入口页，点「本机使用」进入 /login
-  await session.eval(`
-    (() => {
-      const p = location.pathname.replace(/\\/$/, '');
-      if (p === '/start') {
-        const btn = [...document.querySelectorAll('button')]
-          .find((b) => (b.textContent || '').includes('数据仅存在本机'));
-        if (btn) btn.click();
+  // 本地账号密码登录 UI 已随云端身份校验升级删除（2026-12-31），后端 auth:signIn 信道保留。
+  // 探针经 preload IPC 直接签发本地会话并注入 token，绕过入口 UI（隔离库 dev.db 自带种子账号）。
+  const signed = await session.eval(`
+    (async () => {
+      try {
+        const res = await window.desktop.api.invoke("auth:signIn", {
+          args: { username: "18888888888", password: "123456" },
+          token: "",
+        });
+        if (!res || !res.ok || !res.token) {
+          return { ok: false, error: (res && res.error) || "无 token 返回" };
+        }
+        localStorage.setItem("pm.token", res.token);
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, error: String(e && e.message ? e.message : e) };
       }
-      return true;
     })()
-  `).catch(() => {});
-  await waitFor(
-    async () => (await session.eval("document.querySelectorAll('input').length")) >= 2,
-    20000,
-    300
-  ).catch(() => {});
+  `);
+  if (!signed || !signed.ok) {
+    throw new Error(`IPC 本地登录失败：${(signed && signed.error) || JSON.stringify(signed)}`);
+  }
+  // 重载触发会话恢复（localStorage pm.token → auth:getSession），守卫放行进入业务页
+  await session.send("Page.reload");
   await waitFor(
     async () => {
       const p = await session.eval("location.pathname");
-      return ["/login", "/login/", "/", "/pos", "/pos/"].includes(p);
+      return (
+        p &&
+        p !== "/start" &&
+        p !== "/start/" &&
+        p !== "/login" &&
+        p !== "/login/"
+      );
     },
     45000,
     600
   ).catch(async (e) => {
     const p = await session.eval("location.pathname").catch(() => "?");
-    console.error("· 登录等待路径超时，当前:", p);
+    console.error("· 登录后等待路径超时，当前:", p);
     console.error(logs.join("").slice(-3000));
     throw e;
   });
-  const onLogin = await session.eval(
-    "location.pathname === '/login' || location.pathname === '/login/'"
-  );
-  if (!onLogin) return;
-  await session.eval(`
-    (() => {
-      const setVal = (el, v) => {
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-        setter.call(el, v);
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-      };
-      const inputs = [...document.querySelectorAll('input')];
-      const account = inputs.find(i => (i.placeholder || '') === '手机号或邮箱');
-      const pass = inputs.find(i => (i.placeholder || '') === '密码');
-      if (account) setVal(account, '18888888888');
-      if (pass) setVal(pass, '123456');
-      return true;
-    })()
-  `);
-  await sleep(600);
-  const clicked = await session.eval(`
-    (() => {
-      const btns = [...document.querySelectorAll('button[type=submit]')];
-      const btn = btns.find(b => b.innerText.trim() === '登录');
-      if (btn) { btn.click(); return true; }
-      return false;
-    })()
-  `);
-  if (!clicked) throw new Error("未找到登录按钮");
-  await sleep(5000);
-  const err = await session.eval(
-    "document.body.innerText.includes('账号或密码') || document.body.innerText.includes('不正确')"
-  );
-  if (err) throw new Error("登录失败：" + (await session.eval("document.body.innerText.slice(0,400)")));
 }
 
 async function gotoMembers(session) {
@@ -291,7 +287,26 @@ async function gotoMembers(session) {
     },
     30000,
     500
-  );
+  ).catch(async (e) => {
+    const text = await session.eval("document.body.innerText.slice(0, 600)").catch(() => "?");
+    console.error("· 会员行等待超时，页面文本：\n" + text);
+    const ipc = await session.eval(`
+      (async () => {
+        try {
+          const res = await window.desktop.api.invoke("member:list", {
+            args: {},
+            token: localStorage.getItem("pm.token") || "",
+          });
+          const n = Array.isArray(res) ? res.length : "非数组";
+          return "返回 " + n + " 条" + (Array.isArray(res) && res[0] ? "，首条: " + res[0].name : "");
+        } catch (e2) {
+          return "IPC 错误: " + (e2 && e2.message ? e2.message : String(e2));
+        }
+      })()
+    `).catch((e2) => "eval 失败: " + e2.message);
+    console.error("· member:list 直查 → " + ipc);
+    throw e;
+  });
   await session.eval("document.fonts ? document.fonts.ready.then(()=>true) : true");
   await sleep(800);
 }
@@ -566,8 +581,14 @@ async function main() {
         "select memberLevelConfig from StoreSettings where id = 1"
       );
       const cfg = JSON.parse(row.rows[0].memberLevelConfig);
+      // 注意：列表按 createdAt desc + 虚拟滚动，低频等级可能不在渲染视口内。
+      // 因此改「列表第一位会员」所属等级的标签，并按该 key 定位铭牌（首卡必然已渲染）。
+      const firstLevelRow = await c.execute(
+        "select memberLevel from Member order by createdAt desc limit 1"
+      );
+      const targetKey = String(firstLevelRow.rows[0].memberLevel);
       cfg.forEach((lv) => {
-        if (lv.key === "DIAMOND") lv.label = "曜钻会员";
+        if (lv.key === targetKey) lv.label = "曜钻会员";
       });
       await c.execute({
         sql: "update StoreSettings set memberLevelConfig = ? where id = 1",
@@ -575,10 +596,9 @@ async function main() {
       });
       c.close();
 
-      // 注意：首张卡不一定属于 DIAMOND（可能被改成自定义高等级），必须按 data-level 定位被改名的等级
       const diamondLabelExpr = `
         (() => {
-          const el = document.querySelector('.lv-plaque[data-level="DIAMOND"] span');
+          const el = document.querySelector('.lv-plaque[data-level=${JSON.stringify(targetKey)}] span');
           return el ? el.textContent : '';
         })()
       `;

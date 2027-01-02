@@ -12,6 +12,7 @@
     "lint:button": "node scripts/check-button-reuse.cjs",
     "lint:link": "node scripts/check-link-feedback.cjs",
     "lint:tenant": "node scripts/check-tenant-context.cjs",
+    "audit:osv": "node scripts/audit-osv.cjs",
     "build": "next build",
     "esbuild:electron": "node scripts/esbuild-electron.cjs",
     "electron:prepare": "node scripts/electron-prepare.cjs",

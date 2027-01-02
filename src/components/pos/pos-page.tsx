@@ -40,6 +40,7 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
 
   const items = usePosCart((s) => s.items);
   const member = usePosCart((s) => s.member);
+  const boardingDrafts = usePosCart((s) => s.boardingDrafts);
   const clear = usePosCart((s) => s.clear);
 
   const [pendingOpen, setPendingOpen] = useState(false);
@@ -166,6 +167,16 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
       const r = await createPendingOrder({
         memberId: member?.id ?? null,
         items: toPendingLines(items),
+        ...(boardingDrafts.length > 0
+          ? {
+              boardingDrafts: boardingDrafts.map((d) => ({
+                boardingId: d.boardingId,
+                actualCheckOutAt: d.actualCheckOutAt,
+                discountCents: d.discountCents,
+                extraFeeCents: d.extraFeeCents,
+              })),
+            }
+          : {}),
       });
       if (!r.ok) {
         toast.error(`挂单失败：${r.error}`);
@@ -213,6 +224,16 @@ export function PosPage({ catalog }: { catalog: PosCatalog }) {
       const r = await createPendingOrder({
         memberId: member?.id ?? null,
         items: toPendingLines(items),
+        ...(boardingDrafts.length > 0
+          ? {
+              boardingDrafts: boardingDrafts.map((d) => ({
+                boardingId: d.boardingId,
+                actualCheckOutAt: d.actualCheckOutAt,
+                discountCents: d.discountCents,
+                extraFeeCents: d.extraFeeCents,
+              })),
+            }
+          : {}),
       });
       if (r.ok) {
         toast.success(`已挂单 ${r.data.orderNo}`);

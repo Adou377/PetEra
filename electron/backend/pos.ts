@@ -4,7 +4,15 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { settleOrder as runSettle, generateNo, quoteOrder } from "@/lib/ledger";
-import { settleWithBoardings as runSettleWithBoardings } from "@/lib/boarding";
+import {
+  settleWithBoardings as runSettleWithBoardings,
+  attachBoardingDraftsToPendingOrder,
+} from "@/lib/boarding";
+import {
+  anchorSettleLines,
+  assertCanOverridePrices,
+  auditPriceOverrides,
+} from "./price-anchor";
 // 寄养计费天数：与渲染层、服务端共用同一实现（当天入住当天离店 = 1 天）
 import { boardingDays } from "@/lib/boarding-days";
 import { orderItemName } from "@/lib/order-item-name";
@@ -314,6 +322,13 @@ export async function settleOrder(args: SettleOrderInput, ctx: Ctx): Promise<Set
     lines.find((l) => l.kind === "SERVICE" && l.staffId)?.staffId ?? null;
 
   try {
+    // WP4 改价信任边界：标准价/名称按主数据锚定（客户端价仅展示快照），
+    // 显式改价走 finalPriceCents；云端模式非 OWNER 拒绝改价，OWNER 改价写审计。
+    const { lines: anchoredLines, overrides } = await anchorSettleLines(lines, {
+      ...(parsed.data.orderId ? { pendingOrderId: parsed.data.orderId } : {}),
+    });
+    await assertCanOverridePrices(ctx);
+
     const draftInput = parsed.data.boardingDrafts ?? [];
     const drafts = draftInput.map((d) => {
       const t = new Date(d.actualCheckOutAt);
@@ -339,18 +354,19 @@ export async function settleOrder(args: SettleOrderInput, ctx: Ctx): Promise<Set
         orderId: parsed.data.orderId ?? null,
         memberId: parsed.data.memberId ?? null,
         staffId: orderStaffId,
-        lines,
+        lines: anchoredLines,
         payments: parsed.data.payments,
         waiveCents: parsed.data.waiveCents ?? 0,
         ...(parsed.data.couponCode ? { couponCode: parsed.data.couponCode } : {}),
         boardingDrafts: drafts,
       });
+      await auditPriceOverrides(ctx, result.orderId, overrides);
       return { ok: true, data: result };
     }
     const result: SettleResult = await runSettle({
       memberId: parsed.data.memberId ?? null,
       staffId: orderStaffId,
-      lines,
+      lines: anchoredLines,
       waiveCents: parsed.data.waiveCents ?? 0,
       // P1-D：优惠券码
       ...(parsed.data.couponCode ? { couponCode: parsed.data.couponCode } : {}),
@@ -358,6 +374,7 @@ export async function settleOrder(args: SettleOrderInput, ctx: Ctx): Promise<Set
       ...(parsed.data.orderId ? { orderId: parsed.data.orderId } : {}),
       payments: parsed.data.payments,
     });
+    await auditPriceOverrides(ctx, result.orderId, overrides);
     return { ok: true, data: result };
   } catch (e) {
     const msg = e instanceof Error ? e.message : "结算失败";
@@ -588,6 +605,18 @@ export async function getPendingOrder(args: { orderId: string }, _ctx: Ctx): Pro
 const pendingCreateSchema = z.object({
   items: z.array(lineSchema).min(1, "购物车为空，无法挂单"),
   memberId: z.string().nullable().optional(),
+  // 寄养草稿（WP3）：挂单时同步登记离店（关单+放笼位+服务端计费），
+  // 与离店登记同语义；Boarding.orderId 挂到该挂单，结算走寄养编排。
+  boardingDrafts: z
+    .array(
+      z.object({
+        boardingId: z.string().min(1),
+        actualCheckOutAt: z.string().min(1),
+        discountCents: z.number().int().nonnegative().default(0),
+        extraFeeCents: z.number().int().nonnegative().default(0),
+      })
+    )
+    .optional(),
 });
 
 // 挂单 = 创建 PENDING 订单：只落明细，不扣库存、不收款、不产生支付记录
@@ -618,6 +647,35 @@ export async function createPendingOrder(
       items.push({ ...line, staffId: lineStaffId });
     }
 
+    // 寄养草稿：挂单时同步登记离店（关单+放笼位+服务端计费），Boarding.orderId 挂到该挂单。
+    // 与客户端 BOARDING_FEE 行按 refId 配对；匹配上的行由服务端重新生成，不信任前端价。
+    const draftInputs = parsed.data.boardingDrafts ?? [];
+    const drafts: {
+      boardingId: string;
+      actualCheckOutAt: Date;
+      discountCents: number;
+      extraFeeCents: number;
+    }[] = [];
+    for (const d of draftInputs) {
+      const t = new Date(d.actualCheckOutAt);
+      if (Number.isNaN(t.getTime())) {
+        return { ok: false, error: "寄养离店时间格式不正确" };
+      }
+      drafts.push({
+        boardingId: d.boardingId,
+        actualCheckOutAt: t,
+        discountCents: d.discountCents,
+        extraFeeCents: d.extraFeeCents,
+      });
+    }
+    const draftIdSet = new Set(drafts.map((d) => d.boardingId));
+    const carriedLines = items.filter(
+      (l) => !(l.kind === "BOARDING_FEE" && draftIdSet.has(l.refId))
+    );
+    // WP4 改价信任边界：标准价/名称按主数据锚定（客户端价仅展示快照）
+    const { lines: anchoredLines, overrides } = await anchorSettleLines(carriedLines);
+    await assertCanOverridePrices(ctx);
+
     // 挂单金额由服务端按统一计价内核计算（最终价 > 手动折扣 > 会员折扣），
     // 不信任前端传入的 discount 字段，避免挂单显示价与结算价口径漂移。
     const [memberRow, settings] = await Promise.all([
@@ -636,39 +694,93 @@ export async function createPendingOrder(
     if (parsed.data.memberId && !memberRow) {
       return { ok: false, error: "会员不存在" };
     }
-    const quote = quoteOrder({
-      lines: items.map((i) => ({
-        kind: i.kind,
-        refId: i.refId,
-        name: i.name,
-        unitPriceCents: i.unitPriceCents,
-        quantity: i.quantity,
-        discount: i.discount,
-        ...(i.manualDiscount != null ? { manualDiscount: i.manualDiscount } : {}),
-        ...(i.finalPriceCents != null ? { finalPriceCents: i.finalPriceCents } : {}),
-        ...(i.redeemKind ? { redeemKind: i.redeemKind } : {}),
-        ...(i.skuId ? { skuId: i.skuId } : {}),
-      })),
-      member: memberRow,
-      settings,
-      coupon: null,
-      waiveCents: 0,
+    const toQuoteLine = (i: SettleLineInput) => ({
+      kind: i.kind,
+      refId: i.refId,
+      name: i.name,
+      unitPriceCents: i.unitPriceCents,
+      quantity: i.quantity,
+      discount: i.discount,
+      ...(i.manualDiscount != null ? { manualDiscount: i.manualDiscount } : {}),
+      ...(i.finalPriceCents != null ? { finalPriceCents: i.finalPriceCents } : {}),
+      ...(i.redeemKind ? { redeemKind: i.redeemKind } : {}),
+      ...(i.skuId ? { skuId: i.skuId } : {}),
     });
 
-    const order = await prisma.order.create({
-      data: {
-        orderNo: generateNo("ORD"),
-        memberId: parsed.data.memberId ?? null,
-        status: "PENDING",
-        // 挂单金额按当前折扣口径展示（最终价 > 手动折扣 > 会员折扣），
-        // 与结算页一致，避免只看标准价造成误导。
-        totalAmount: toYuan(quote.totalCents),
-        actualAmount: 0,
-        items: {
-          create: items.map((line) => toPendingItemData(line)),
+    const order = await prisma.$transaction(async (tx) => {
+      // 纯寄养草稿挂单时 carriedLines 可能为空（寄养费行由 attach 后的服务端价生成）
+      const carriedQuote =
+        anchoredLines.length > 0
+          ? quoteOrder({
+              lines: anchoredLines.map(toQuoteLine),
+              member: memberRow,
+              settings,
+              coupon: null,
+              waiveCents: 0,
+            })
+          : null;
+      const created = await tx.order.create({
+        data: {
+          orderNo: generateNo("ORD"),
+          memberId: parsed.data.memberId ?? null,
+          status: "PENDING",
+          // 挂单金额按当前折扣口径展示（最终价 > 手动折扣 > 会员折扣），
+          // 与结算页一致，避免只看标准价造成误导。
+          totalAmount: toYuan(carriedQuote?.totalCents ?? 0),
+          actualAmount: 0,
+          items: {
+            create: anchoredLines.map((line) => toPendingItemData(line)),
+          },
         },
-      },
+        select: { id: true, orderNo: true },
+      });
+      if (drafts.length === 0) return created;
+      const attached = await attachBoardingDraftsToPendingOrder(tx, {
+        orderId: created.id,
+        memberId: parsed.data.memberId ?? null,
+        drafts,
+      });
+      // 寄养费行由服务端生成（标准价入账，会员折扣/券交结算引擎），与离店登记口径一致
+      const feeLines = attached.boardings.map(
+        (b): SettleLineInput => ({
+          kind: "BOARDING_FEE",
+          refId: b.boardingId,
+          name: `寄养结算 · ${b.boardingNo}（${b.petName}）`,
+          unitPriceCents: b.standardCents,
+          quantity: 1,
+          discount: 1,
+        })
+      );
+      const fullQuote = quoteOrder({
+        lines: [...anchoredLines.map(toQuoteLine), ...feeLines],
+        member: memberRow,
+        settings,
+        coupon: null,
+        waiveCents: 0,
+      });
+      await tx.orderItem.createMany({
+        data: feeLines.map((f) => ({
+          orderId: created.id,
+          kind: f.kind,
+          name: f.name,
+          quantity: f.quantity,
+          unitPrice: toYuan(f.unitPriceCents),
+          subtotal: toYuan(f.unitPriceCents * f.quantity),
+        })),
+      });
+      // 散客挂单带寄养草稿时，挂单归属寄养所在会员
+      await tx.order.update({
+        where: { id: created.id },
+        data: {
+          totalAmount: toYuan(fullQuote.totalCents),
+          ...(attached.memberId && attached.memberId !== (parsed.data.memberId ?? null)
+            ? { memberId: attached.memberId }
+            : {}),
+        },
+      });
+      return created;
     });
+    await auditPriceOverrides(ctx, order.id, overrides);
     return { ok: true, data: { id: order.id, orderNo: order.orderNo } };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "挂单失败" };

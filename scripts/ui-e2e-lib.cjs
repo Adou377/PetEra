@@ -191,7 +191,13 @@ async function launchAndLogin(port, options = {}) {
     async () => {
       const p = await session.eval("location.pathname");
       return (
-        p === "/login" || p === "/login/" || p === "/" || p === "/pos" || p === "/pos/"
+        p === "/login" ||
+        p === "/login/" ||
+        p === "/start" ||
+        p === "/start/" ||
+        p === "/" ||
+        p === "/pos" ||
+        p === "/pos/"
       );
     },
     45000,
@@ -207,82 +213,80 @@ async function launchAndLogin(port, options = {}) {
     throw e;
   });
 
-  const onLoginPage = await session.eval(
-    "location.pathname === '/login' || location.pathname === '/login/'"
+  const needsLogin = await session.eval(
+    "['/start','/start/','/login','/login/'].includes(location.pathname)"
   );
-  if (onLoginPage) {
-    const mode = await session.eval(`
-      (() => {
-        const inputs = [...document.querySelectorAll('input')];
-        const hasRegister = inputs.some(i => (i.placeholder || '').includes('设置密码'));
-        const body = document.body.innerText;
-        const closed = body.includes('门店已初始化，注册通道已关闭');
-        return hasRegister && !closed ? 'register' : 'login';
+  if (needsLogin) {
+    // 本地账号密码登录 UI 已随云端身份校验升级删除（2026-12-31），后端 auth:signIn 信道保留。
+    // 经 preload IPC 直接签发本地会话并注入 token（隔离库 dev.db 自带种子账号），绕过入口 UI。
+    const signed = await session.eval(`
+      (async () => {
+        const invoke = (channel, args) =>
+          window.desktop.api.invoke(channel, { args, token: "" });
+        try {
+          let res = await invoke("auth:signIn", {
+            username: "18888888888",
+            password: "123456",
+          });
+          // 空库（无种子账号）：走保留的 auth:register 注册老板账号后重登
+          if (!res || !res.ok) {
+            const reg = await invoke("auth:register", {
+              account: "13800000000",
+              password: "petera123456",
+              name: "老板",
+            });
+            if (!reg || !reg.ok) {
+              return {
+                ok: false,
+                error: "注册也失败：" + ((reg && reg.error) || (res && res.error)),
+              };
+            }
+            res = await invoke("auth:signIn", {
+              username: "13800000000",
+              password: "petera123456",
+            });
+          }
+          if (!res || !res.ok || !res.token) {
+            return { ok: false, error: (res && res.error) || "无 token 返回" };
+          }
+          localStorage.setItem("pm.token", res.token);
+          return { ok: true };
+        } catch (e) {
+          return { ok: false, error: String(e && e.message ? e.message : e) };
+        }
       })()
     `);
-    console.log(`  · 登录模式: ${mode}`);
-    if (mode === "register") {
-      await session.eval(`
-        (() => {
-          const tab = [...document.querySelectorAll('button,[role=tab]')].find(b => b.textContent.trim() === '注册');
-          if (tab) { tab.click(); return true; }
-          return false;
-        })()
-      `);
-      await sleep(700);
-      await session.eval(`
-        (() => {
-          const setVal = (el, v) => {
-            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-            setter.call(el, v);
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-          };
-          const inputs = [...document.querySelectorAll('input')];
-          const account = inputs.find(i => (i.placeholder || '').includes('登录账号'));
-          const nick = inputs.find(i => (i.placeholder || '').includes('昵称'));
-          const pass = inputs.find(i => (i.placeholder || '').includes('设置密码'));
-          if (account) setVal(account, '13800000000');
-          if (nick) setVal(nick, '老板');
-          if (pass) setVal(pass, 'petera123456');
-          return true;
-        })()
-      `);
-      await sleep(600);
-      await session.eval(`
-        (() => {
-          const btns = [...document.querySelectorAll('button[type=submit]')];
-          const btn = btns.find(b => /注册并登录/.test(b.innerText));
-          if (btn) { btn.click(); return true; }
-          return false;
-        })()
-      `);
-    } else {
-      await session.eval(`
-        (() => {
-          const setVal = (el, v) => {
-            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-            setter.call(el, v);
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-          };
-          const inputs = [...document.querySelectorAll('input')];
-          const account = inputs.find(i => (i.placeholder || '') === '手机号或邮箱');
-          const pass = inputs.find(i => (i.placeholder || '') === '密码');
-          if (account) setVal(account, '13800000000');
-          if (pass) setVal(pass, 'petera123456');
-          return true;
-        })()
-      `);
-      await sleep(600);
-      await session.eval(`
-        (() => {
-          const btns = [...document.querySelectorAll('button[type=submit]')];
-          const btn = btns.find(b => b.innerText.trim() === '登录');
-          if (btn) { btn.click(); return true; }
-          return false;
-        })()
-      `);
+    if (!signed || !signed.ok) {
+      throw new Error(`IPC 本地登录失败：${(signed && signed.error) || JSON.stringify(signed)}`);
     }
-    await sleep(4000);
+    console.log("  · IPC 本地登录成功");
+    // 重载触发会话恢复（pm.token → auth:getSession），守卫放行进入业务页
+    await session.send("Page.reload");
+    await waitFor(
+      async () => {
+        const p = await session.eval("location.pathname");
+        return (
+          p &&
+          p !== "/start" &&
+          p !== "/start/" &&
+          p !== "/login" &&
+          p !== "/login/"
+        );
+      },
+      45000,
+      600
+    );
+    // 老板首次登录 800ms 后自动弹「致用户的一封信」，不关会挡住后续点击
+    await sleep(1500);
+    await session.eval(`
+      (() => {
+        const btn = [...document.querySelectorAll('button')]
+          .find((b) => (b.innerText || '').includes('我知道了'));
+        if (btn) { btn.click(); return true; }
+        return false;
+      })()
+    `);
+    await sleep(800);
   }
 
   return { session, child, logs };

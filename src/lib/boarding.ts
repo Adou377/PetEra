@@ -601,6 +601,95 @@ export async function registerBoardingCheckOut(input: {
   });
 }
 
+// ============ 挂单场景：收银台寄养草稿登记离店并挂到指定挂单 ============
+// 与离店登记（registerBoardingCheckOut）同语义：关单 + 放笼位 + 服务端计费，
+// 差异：不新建 PENDING 单，而是把 Boarding.orderId 挂到调用方传入的挂单上。
+// 结算时挂单走 settleWithBoardings 的预登记路径：押金入池抵充、服务端价不信任前端。
+export async function attachBoardingDraftsToPendingOrder(
+  tx: Tx,
+  input: {
+    orderId: string;
+    memberId: string | null;
+    drafts: {
+      boardingId: string;
+      actualCheckOutAt: Date;
+      discountCents: number;
+      extraFeeCents: number;
+    }[];
+  }
+): Promise<{
+  memberId: string | null;
+  boardings: Array<{
+    boardingId: string;
+    boardingNo: string;
+    petName: string;
+    standardCents: number;
+  }>;
+}> {
+  const seen = new Set<string>();
+  const out: Array<{
+    boardingId: string;
+    boardingNo: string;
+    petName: string;
+    standardCents: number;
+  }> = [];
+  let effectiveMemberId = input.memberId;
+  for (const d of input.drafts) {
+    if (seen.has(d.boardingId)) throw new Error("同一只寄养不能重复加入");
+    seen.add(d.boardingId);
+    if (!Number.isInteger(d.discountCents) || d.discountCents < 0) {
+      throw new Error("优惠金额无效");
+    }
+    if (!Number.isInteger(d.extraFeeCents) || d.extraFeeCents < 0) {
+      throw new Error("加收服务费无效");
+    }
+    const b = await tx.boarding.findUnique({
+      where: { id: d.boardingId },
+      include: { pet: { select: { name: true } } },
+    });
+    if (!b) throw new Error("寄养记录不存在");
+    if (b.status !== "CHECKED_IN") {
+      throw new Error(`寄养 ${b.boardingNo} 不在住或已离店`);
+    }
+    if (d.actualCheckOutAt < b.checkInAt) {
+      throw new Error(`离店时间早于入住时间：${b.boardingNo}`);
+    }
+    if (effectiveMemberId && b.memberId !== effectiveMemberId) {
+      throw new Error(`寄养 ${b.boardingNo} 不属于挂单会员`);
+    }
+    // 散客挂单带寄养草稿时，挂单归属寄养所在会员（结算押金/会员折扣都需要）
+    effectiveMemberId = effectiveMemberId ?? b.memberId;
+    const standardCents = Math.max(
+      0,
+      boardingDays(b.checkInAt, d.actualCheckOutAt) * toCents(Number(b.dailyRate)) +
+        d.extraFeeCents -
+        d.discountCents
+    );
+    await tx.boarding.update({
+      where: { id: b.id },
+      data: {
+        status: "CHECKED_OUT",
+        actualCheckOutAt: d.actualCheckOutAt,
+        totalFee: toYuan(standardCents),
+        discountAmount: toYuan(d.discountCents),
+        extraFee: toYuan(d.extraFeeCents),
+        orderId: input.orderId,
+      },
+    });
+    await tx.cage.update({
+      where: { id: b.cageId },
+      data: { status: "FREE" },
+    });
+    out.push({
+      boardingId: b.id,
+      boardingNo: b.boardingNo,
+      petName: b.pet.name,
+      standardCents,
+    });
+  }
+  return { memberId: effectiveMemberId, boardings: out };
+}
+
 // ============ 收银台统一结算（含寄养草稿 / 多只寄养 / 合并待结算单） ============
 // 核心原则：载入 ≠ 离店。草稿寄养在结算事务内校验仍在住并逐只关单放笼位；
 // 可同时含：购物车原有行 + N 只寄养草稿 + 已载入的 PENDING 单（挂单/预约/预登记寄养单）。

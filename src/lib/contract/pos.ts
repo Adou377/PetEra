@@ -233,6 +233,13 @@ export type PendingOrderData = {
 export type PendingCreateInput = {
   items: SettleLineInput[];
   memberId?: string | null;
+  // 寄养草稿：挂单时同步登记离店（服务端关单+放笼位+计费），Boarding.orderId 挂到该挂单
+  boardingDrafts?: {
+    boardingId: string;
+    actualCheckOutAt: string;
+    discountCents?: number;
+    extraFeeCents?: number;
+  }[];
 };
 
 export type PendingActionResult =

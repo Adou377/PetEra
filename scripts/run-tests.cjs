@@ -58,6 +58,12 @@ const E2E = [
   "scripts/p4-offline.e2e.ts",
   "scripts/p5-verify.e2e.ts",
   "scripts/local-import.e2e.ts",
+  // 幂等包装器本机端（SQLite）语义回归（WP2）
+  "scripts/idempotency.e2e.ts",
+  // 寄养草稿挂单语义回归（WP3）
+  "scripts/boarding-hold.e2e.ts",
+  // 改价信任边界回归（WP4）：本机锚定 + 云端权限 gate
+  "scripts/price-anchor.e2e.ts",
   // member-level-visual 有一组后端字段断言，同样需要数据库与 react-server condition
   "scripts/member-level-visual.test.ts",
 ];

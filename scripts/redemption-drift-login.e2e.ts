@@ -308,7 +308,9 @@ async function main() {
           },
         },
       });
-      const period = new Date().toISOString().slice(0, 7);
+      // 期间取本地自然月（与提成内核口径一致）；toISOString 为 UTC 月，跨月/时区错位时会算错期间
+      const nowForPeriod = new Date();
+      const period = `${nowForPeriod.getFullYear()}-${String(nowForPeriod.getMonth() + 1).padStart(2, "0")}`;
       const gen = await commission.generateCommissionPeriod(
         { staffId: staff.id, period },
         ctx as never

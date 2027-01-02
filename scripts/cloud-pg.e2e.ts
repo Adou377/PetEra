@@ -920,6 +920,55 @@ async function main() {
       assert.equal(accepted.result.user?.storeId, storeA);
     });
 
+    // ---------- 6b. WP4 改价信任边界（云端口径）：OWNER 改价放行并写审计，非 OWNER 拒绝 ----------
+    await check("WP4 云端改价：OWNER 提交 finalPriceCents 上浮改价放行并写 PRICE_OVERRIDE 审计", async () => {
+      const r = await ok<{ ok: true; data: { orderId: string; totalCents: number } }>(
+        "pos:settleOrder",
+        {
+          memberId: memberA,
+          lines: [
+            {
+              kind: "SERVICE",
+              refId: serviceA,
+              name: "基础洗护",
+              unitPriceCents: 5000,
+              quantity: 1,
+              discount: 1,
+              finalPriceCents: 888800, // 上浮改价 8888 元（贵宾单）
+            },
+          ],
+          payments: [{ method: "CASH", cents: 888800 }],
+        },
+        tokenA,
+        "OWNER 上浮改价结算"
+      );
+      assert.equal(r.data.totalCents, 888800, "改价后应付应为改后价");
+      const deadline = Date.now() + 5000;
+      let found = 0;
+      while (Date.now() < deadline && found === 0) {
+        const { rows } = await testDb!.query<{ c: number }>(
+          `SELECT COUNT(*)::int AS c FROM "AuditLog"
+           WHERE "storeId" = $1 AND action = 'PRICE_OVERRIDE'
+             AND "actorUserId" = $2 AND detail::text LIKE '%888800%'`,
+          [storeA, userA.id]
+        );
+        found = rows[0]?.c ?? 0;
+        if (found === 0) await new Promise((r2) => setTimeout(r2, 300));
+      }
+      assert.equal(found, 1, "OWNER 改价应写 PRICE_OVERRIDE 审计（含改后价）");
+    });
+
+    await check("WP4 云端改价：非 OWNER 拒绝路径由 gate 函数回归覆盖（账号模型当前全为 OWNER，降级即掉会话）", async () => {
+      // 当前产品形态：StoreMember 全部 role=OWNER（activeStores 按 OWNER 过滤），
+      // 降级角色会直接导致会话 401，无法在 HTTP 层构造非 OWNER 会话。
+      // 拒绝语义（assertCanOverridePrices）在本机 price-anchor.e2e 的 gate 级用例覆盖。
+      const roles = await testDb!.query<{ role: string }>(
+        `SELECT DISTINCT role FROM "StoreMember" WHERE "storeId" = $1`,
+        [storeA]
+      );
+      assert.ok(roles.rows.every((r) => r.role === "OWNER"), "当前账号模型应全为 OWNER");
+    });
+
     // ---------- 7. 绑定复核 + 移除自己保护 ----------
     await check("P2-7 绑定联网复核：有效成员 ok / 停用账号或移除成员失败", async () => {
       const good = await raw<{ ok: boolean }>(
@@ -986,6 +1035,286 @@ async function main() {
         [memberBId, "RECHARGE"]
       );
       assert.equal(rows[0]?.c, 1, "重复 opId 只允许一条充值流水");
+    });
+
+    // ---------- 8b. 幂等全信道回归（WP2）：重放返回首次结果 + 失败释放占位 + 跨租户不冲突 ----------
+    await check("幂等·结算：pos:settleOrder 同 opId 重放仅入账一次且返回首次结果", async () => {
+      const pend = await ok<{ ok: true; data: { id: string } }>(
+        "pos:pendingCreate",
+        {
+          memberId: memberA,
+          items: [{ kind: "SERVICE", refId: serviceA, name: "基础洗护", unitPriceCents: 5000, quantity: 1, discount: 1 }],
+        },
+        tokenA,
+        "幂等-挂单"
+      );
+      const settleArgs = {
+        orderId: pend.data.id,
+        memberId: memberA,
+        lines: [
+          { kind: "SERVICE", refId: serviceA, name: "基础洗护", unitPriceCents: 5000, quantity: 1, discount: 1, staffId: staffAId || null },
+        ],
+        payments: [{ method: "CASH", cents: 5000 }],
+      };
+      const r1 = await ok<{ ok: true; data: { orderId: string } }>(
+        "pos:settleOrder", settleArgs, tokenA, "幂等-结算1", { opId: "pg-idem-settle-1" }
+      );
+      const r2 = await ok<{ ok: true; data: { orderId: string } }>(
+        "pos:settleOrder", settleArgs, tokenA, "幂等-结算2（重放）", { opId: "pg-idem-settle-1" }
+      );
+      assert.equal(r2.data.orderId, r1.data.orderId, "重放应返回首次结算的订单");
+      const { rows } = await testDb!.query<{ c: number }>(
+        'SELECT COUNT(*)::int AS c FROM "Order" WHERE id = $1 AND status = $2',
+        [r1.data.orderId, "PAID"]
+      );
+      assert.equal(rows[0]?.c, 1, "重放后订单仍只有一条且已支付");
+    });
+
+    await check("幂等·退款：order:refund 同 opId 重放仅产生一条退款记录", async () => {
+      const pend = await ok<{ ok: true; data: { id: string } }>(
+        "pos:pendingCreate",
+        {
+          memberId: memberA,
+          items: [{ kind: "SERVICE", refId: serviceA, name: "基础洗护", unitPriceCents: 5000, quantity: 1, discount: 1 }],
+        },
+        tokenA,
+        "幂等-退款挂单"
+      );
+      const settled = await ok<{ ok: true; data: { orderId: string } }>(
+        "pos:settleOrder",
+        {
+          orderId: pend.data.id,
+          memberId: memberA,
+          lines: [{ kind: "SERVICE", refId: serviceA, name: "基础洗护", unitPriceCents: 5000, quantity: 1, discount: 1 }],
+          payments: [{ method: "CASH", cents: 5000 }],
+        },
+        tokenA,
+        "幂等-退款结算"
+      );
+      const detail = await raw<{ items: Array<{ id: string; kind: string }> }>(
+        "order:detail", { orderId: settled.data.orderId }, tokenA, "幂等-退款详情"
+      );
+      const svcItem = detail.items.find((i) => i.kind === "SERVICE");
+      assert.ok(svcItem);
+      const refundArgs = {
+        orderId: settled.data.orderId,
+        items: [{ orderItemId: svcItem.id, quantity: 0, refundCents: 2000 }],
+        reason: "幂等回归退款",
+      };
+      const r1 = await ok<{ ok: true; data: { refundCents: number } }>(
+        "order:refund", refundArgs, tokenA, "幂等-退款1", { opId: "pg-idem-refund-1" }
+      );
+      const r2 = await ok<{ ok: true; data: { refundCents: number } }>(
+        "order:refund", refundArgs, tokenA, "幂等-退款2（重放）", { opId: "pg-idem-refund-1" }
+      );
+      assert.equal(r2.data.refundCents, r1.data.refundCents, "重放应返回首次退款结果");
+      const { rows } = await testDb!.query<{ c: number }>(
+        'SELECT COUNT(*)::int AS c FROM "RefundRecord" WHERE "orderId" = $1',
+        [settled.data.orderId]
+      );
+      assert.equal(rows[0]?.c, 1, "重放后退款记录仍只有一条");
+    });
+
+    await check("幂等·寄养离店：boarding:registerCheckOut 同 opId 重放返回同一订单", async () => {
+      const pet = await raw<{ petId?: string; error?: string }>(
+        "member:createPet", { memberId: memberA, name: "幂等小白" }, tokenA, "幂等-宠物"
+      );
+      assert.ok(pet.petId, pet.error ?? "宠物创建失败");
+      const ci = await ok<{ ok: true; boardingId: string }>(
+        "boarding:checkIn",
+        {
+          memberId: memberA,
+          petId: pet.petId,
+          cageId: cageA,
+          checkInAt: new Date(Date.now() - 3600000).toISOString(),
+          expectedCheckOutAt: new Date(Date.now() + 86400000).toISOString(),
+          dailyRateCents: 5000,
+          depositCents: 5000,
+        },
+        tokenA,
+        "幂等-入住"
+      );
+      const coArgs = {
+        boardingId: ci.boardingId,
+        actualCheckOutAt: new Date().toISOString(),
+        discountCents: 0,
+        extraFeeCents: 0,
+      };
+      const r1 = await ok<{ ok: true; data: { orderId: string } }>(
+        "boarding:registerCheckOut", coArgs, tokenA, "幂等-离店1", { opId: "pg-idem-co-1" }
+      );
+      const r2 = await ok<{ ok: true; data: { orderId: string } }>(
+        "boarding:registerCheckOut", coArgs, tokenA, "幂等-离店2（重放）", { opId: "pg-idem-co-1" }
+      );
+      assert.equal(r2.data.orderId, r1.data.orderId, "重放应返回首次离店的订单");
+      const { rows } = await testDb!.query<{ c: number }>(
+        'SELECT COUNT(*)::int AS c FROM "Boarding" WHERE id = $1',
+        [ci.boardingId]
+      );
+      assert.equal(rows[0]?.c, 1);
+    });
+
+    await check("幂等·提成锁定/支付：confirmPeriod + markPaid 同 opId 重放", async () => {
+      const period = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
+      const gen = await ok<{ ok: true; id: string }>(
+        "commission:generatePeriod", { staffId: staffAId, period }, tokenA, "幂等-生成（复用）"
+      );
+      const c1 = await ok<{ ok: true }>(
+        "commission:confirmPeriod", { id: gen.id }, tokenA, "幂等-锁定1", { opId: "pg-idem-confirm-1" }
+      );
+      const c2 = await ok<{ ok: true }>(
+        "commission:confirmPeriod", { id: gen.id }, tokenA, "幂等-锁定2（重放）", { opId: "pg-idem-confirm-1" }
+      );
+      assert.equal(c2.ok, c1.ok, "重放应返回首次锁定结果而非再次执行");
+      const p1 = await ok<{ ok: true }>(
+        "commission:markPaid", { id: gen.id }, tokenA, "幂等-支付1", { opId: "pg-idem-paid-1" }
+      );
+      const p2 = await ok<{ ok: true }>(
+        "commission:markPaid", { id: gen.id }, tokenA, "幂等-支付2（重放）", { opId: "pg-idem-paid-1" }
+      );
+      assert.equal(p2.ok, p1.ok);
+      const { rows } = await testDb!.query<{ c: number }>(
+        'SELECT COUNT(*)::int AS c FROM "CommissionPeriod" WHERE id = $1 AND status = $2',
+        [gen.id, "PAID"]
+      );
+      assert.equal(rows[0]?.c, 1, "结算单应恰为一条且已支付");
+    });
+
+    await check("幂等·盘点确认：inventory:confirmStocktake 同 opId 重放库存只应用一次", async () => {
+      const st = await ok<{ ok: true; id: string }>(
+        "inventory:createStocktake", { remark: "幂等盘点" }, tokenA, "幂等-建盘点单"
+      );
+      // 制造非零盘盈（快照后改明细实盘数），否则「首次确认实际应用差异」断言无意义
+      const bumped = await testDb!.query<{ c: number }>(
+        'WITH rows AS (UPDATE "StocktakeItem" SET "actualQty" = "actualQty" + 3 WHERE "stocktakeId" = $1 AND "skuId" IS NOT NULL RETURNING 1) SELECT COUNT(*)::int AS c FROM rows',
+        [st.id]
+      );
+      assert.ok((bumped.rows[0]?.c ?? 0) > 0, "盘点单应有规格维度明细行可制造盘盈");
+      const sumSql = 'SELECT COALESCE(SUM(stock), 0)::bigint AS s FROM "ProductSku" WHERE "storeId" = $1';
+      const before = await testDb!.query<{ s: string }>(sumSql, [storeA]);
+      const r1 = await ok<{ ok: true }>(
+        "inventory:confirmStocktake", { stocktakeId: st.id }, tokenA, "幂等-盘点确认1", { opId: "pg-idem-stocktake-1" }
+      );
+      const mid = await testDb!.query<{ s: string }>(sumSql, [storeA]);
+      const r2 = await ok<{ ok: true }>(
+        "inventory:confirmStocktake", { stocktakeId: st.id }, tokenA, "幂等-盘点确认2（重放）", { opId: "pg-idem-stocktake-1" }
+      );
+      const after = await testDb!.query<{ s: string }>(sumSql, [storeA]);
+      assert.equal(r2.ok, r1.ok);
+      assert.equal(
+        Number(mid.rows[0]?.s), Number(after.rows[0]?.s),
+        "重放不得再次应用库存差异"
+      );
+      assert.notEqual(
+        Number(before.rows[0]?.s), Number(mid.rows[0]?.s),
+        "首次确认应实际应用库存差异（差异为 0 的种子数据会使本断言失去意义）"
+      );
+    });
+
+    await check("幂等·取消挂单：order:cancelPending 同 opId 重放返回首次结果", async () => {
+      const pend = await ok<{ ok: true; data: { id: string } }>(
+        "pos:pendingCreate",
+        {
+          memberId: memberA,
+          items: [{ kind: "SERVICE", refId: serviceA, name: "基础洗护", unitPriceCents: 5000, quantity: 1, discount: 1 }],
+        },
+        tokenA,
+        "幂等-取消挂单"
+      );
+      const args = { orderId: pend.data.id };
+      const r1 = await ok<{ ok: true }>(
+        "order:cancelPending", args, tokenA, "幂等-取消1", { opId: "pg-idem-cancel-1" }
+      );
+      const r2 = await ok<{ ok: true }>(
+        "order:cancelPending", args, tokenA, "幂等-取消2（重放）", { opId: "pg-idem-cancel-1" }
+      );
+      assert.equal(r2.ok, r1.ok, "重放应返回首次取消结果（再次执行会因已取消报错）");
+      const { rows } = await testDb!.query<{ c: number }>(
+        'SELECT COUNT(*)::int AS c FROM "Order" WHERE id = $1 AND status = $2',
+        [pend.data.id, "CANCELLED"]
+      );
+      assert.equal(rows[0]?.c, 1);
+    });
+
+    await check("幂等·退卡：member:refundCard 同 opId 重放仅清户一次", async () => {
+      const mem = await raw<{ memberId: string; error?: string }>(
+        "member:create", { name: "幂等退卡员", phone: "13900001111" }, tokenA, "幂等-建会员"
+      );
+      assert.ok(mem.memberId, mem.error ?? "会员创建失败");
+      await ok<{ ok: true }>(
+        "member:addBalance",
+        { memberId: mem.memberId, amountCents: 10000, remark: "退卡前充值" },
+        tokenA,
+        "幂等-退卡充值"
+      );
+      const args = { memberId: mem.memberId, refundMethod: "CASH" };
+      const r1 = await ok<{ ok: true }>(
+        "member:refundCard", args, tokenA, "幂等-退卡1", { opId: "pg-idem-refundcard-1" }
+      );
+      const r2 = await ok<{ ok: true }>(
+        "member:refundCard", args, tokenA, "幂等-退卡2（重放）", { opId: "pg-idem-refundcard-1" }
+      );
+      assert.equal(r2.ok, r1.ok, "重放应返回首次退卡结果（再次执行会因余额不足报错）");
+      const { rows } = await testDb!.query<{ logs: number }>(
+        'SELECT COUNT(*)::int AS logs FROM "CardRefundLog" WHERE "memberId" = $1',
+        [mem.memberId]
+      );
+      assert.equal(rows[0]?.logs, 1, "重放后退卡记录仍只有一条");
+      const bal = await testDb!.query<{ b: string }>(
+        'SELECT COALESCE(MAX(balance), 0)::text AS b FROM "Member" WHERE id = $1',
+        [mem.memberId]
+      );
+      assert.equal(Number(bal.rows[0]?.b), 0, "退卡后余额应为 0");
+    });
+
+    await check("幂等·失败语义：业务失败被缓存（同 opId 返回首次失败）；换新 opId 重试成功", async () => {
+      // 真实语义：handler 把业务失败统一转成 {ok:false} 返回 → 包装器将其缓存为首次结果。
+      // 与客户端配套：客户端收到 {ok:false} 即释放 opId，下次重试生成新 opId（重新执行）；
+      // 仅传输层抛错才保留 opId，而传输层抛错时服务端 fn 异常会删除占位（本机端 idempotency.e2e 已覆盖）。
+      const st = await ok<{ ok: true; id: string }>(
+        "inventory:createStocktake", { remark: "失败语义盘点" }, tokenA, "失败语义-建单"
+      );
+      const bad = await call<{ ok: boolean; error?: string }>(
+        "inventory:confirmStocktake",
+        { stocktakeId: "non-exist-stocktake" },
+        tokenA,
+        { opId: "pg-idem-fail-2" }
+      );
+      assert.equal(bad.result.ok, false, "不存在的盘点单应确认失败");
+      const cached = await call<{ ok: boolean; error?: string }>(
+        "inventory:confirmStocktake",
+        { stocktakeId: "non-exist-stocktake" },
+        tokenA,
+        { opId: "pg-idem-fail-2" }
+      );
+      assert.equal(cached.result.ok, false, "同 opId 重放应返回缓存的首次失败结果");
+      assert.equal(cached.result.error, bad.result.error, "缓存失败结果应与首次一致");
+      const good = await ok<{ ok: true }>(
+        "inventory:confirmStocktake", { stocktakeId: st.id }, tokenA, "失败语义-换新 opId 重试", { opId: "pg-idem-fail-3" }
+      );
+      assert.equal(good.ok, true, "客户端换新 opId 后重试应执行成功");
+    });
+
+    await check("幂等·跨租户：相同 opId 在 A/B 两店互不冲突各自入账", async () => {
+      assert.ok(memberBId, "前置用例应已取得 B 店会员");
+      await ok<{ ok: true }>(
+        "member:addBalance",
+        { memberId: memberA, amountCents: 700, remark: "跨租户幂等A" },
+        tokenA, "幂等-跨租户A", { opId: "pg-idem-cross-1" }
+      );
+      await ok<{ ok: true }>(
+        "member:addBalance",
+        { memberId: memberBId, amountCents: 700, remark: "跨租户幂等B" },
+        tokenB, "幂等-跨租户B", { opId: "pg-idem-cross-1" }
+      );
+      const { rows } = await testDb!.query<{ a: number; b: number }>(
+        `SELECT
+           (SELECT COUNT(*)::int FROM "BalanceLog" WHERE "memberId" = $1 AND remark = '跨租户幂等A') AS a,
+           (SELECT COUNT(*)::int FROM "BalanceLog" WHERE "memberId" = $2 AND remark = '跨租户幂等B') AS b`,
+        [memberA, memberBId]
+      );
+      assert.equal(rows[0]?.a, 1, "A 店应恰好入账一次");
+      assert.equal(rows[0]?.b, 1, "B 店应恰好入账一次（同 opId 跨租户不互相吞并）");
     });
 
     await check("跨租户隔离：B 不能读取 A 的订单详情（含预约/寄养生成的订单）", async () => {
