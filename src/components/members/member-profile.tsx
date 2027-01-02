@@ -58,8 +58,6 @@ export function MemberProfile({ member }: { member: MemberDetail }) {
             family={member.levelFamily}
             craft={member.levelCraft}
             mix={member.levelMix}
-            total={member.levelTotal}
-            rank={member.levelRank}
             variant="full"
           />
           {member.memberExpiresAt && (

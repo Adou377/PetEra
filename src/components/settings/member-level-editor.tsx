@@ -458,11 +458,6 @@ export const MemberLevelsEditor = forwardRef<
     () => resolveLevelVisuals(previewLevels),
     [previewLevels]
   );
-  const previewRanks = useMemo(
-    () => new Map(previewLevels.map((level, index) => [level.key, index])),
-    [previewLevels]
-  );
-
   const renderPreview = (level: LevelDraft) => {
     const visual = previewVisuals.get(level.key);
     if (!visual) return null;
@@ -473,8 +468,6 @@ export const MemberLevelsEditor = forwardRef<
         family={visual.family}
         craft={visual.craft}
         mix={visual.mix}
-        total={previewLevels.length}
-        rank={previewRanks.get(level.key) ?? 0}
         variant="card"
         className="max-w-full shrink-0"
       />

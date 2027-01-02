@@ -38,7 +38,7 @@ export type MemberListItem = {
   levelTotal: number;
   /** 金属族 1..5 */
   levelFamily: number;
-  /** 工艺层 1..5 */
+  /** 印记形态 1..5 */
   levelCraft: number;
   /** 族间插值比例 0..1 */
   levelMix: number;
@@ -208,7 +208,14 @@ export function MemberList({
 
       {/* 数据区：内部滚动，虚拟滚动承载全量会员（无分页） */}
       <DataTableShell
-        className={view === "card" ? "border-0 bg-transparent" : undefined}
+        className={
+          view === "card"
+            ? // 卡片视图：外壳透明无边框，且必须去掉圆角裁切——
+              // 否则 rounded-2xl 的 overflow-hidden 会切掉贴角的
+              // 首张卡左上角与末张卡右上角（裁切曲线盖过卡片 8px 圆角）
+              "border-0 bg-transparent rounded-none overflow-visible"
+            : undefined
+        }
       >
         <DataTableBody
           ref={scrollRef}

@@ -5,7 +5,7 @@
 //   NODE_OPTIONS="--conditions=react-server" npx tsx scripts/member-level-visual.test.ts
 //
 // 覆盖范围（docs/plans/会员中心UI落地spec.md §1.4 / §4）：
-//   1) 金属族派生：≤5 档整数槽位、≥6 档连续插值；首尾恒为古铜 / 曜钻
+//   1) 金属族派生：≤5 档整数槽位、≥6 档连续插值；首尾恒为暖铜 / 黑金
 //   2) 材质词校正：保守（±1 族邻域）、不倒挂
 //   3) 严格递增投影：相邻两档不重复、结果落在 0..4
 //   4) 后端 listMembers / getMemberDetail 确实输出 levelRank/levelTotal/levelFamily/levelCraft/levelMix
@@ -58,7 +58,7 @@ function levels(...labels: string[]) {
 
 console.log("— 纯函数：金属族派生 —");
 
-check("4 档 → 古铜 / 纯银 / 香槟金 / 曜钻", () => {
+check("4 档 → 暖铜 / 暖银 / 香槟金 / 黑金", () => {
   const map = resolveLevelVisuals(levels("普通会员", "银卡会员", "金卡会员", "钻石会员"));
   eq(map.get("L0")!.family, 1, "第 1 档族");
   eq(map.get("L1")!.family, 2, "第 2 档族");
@@ -68,9 +68,9 @@ check("4 档 → 古铜 / 纯银 / 香槟金 / 曜钻", () => {
   eq(map.get("L3")!.mix, 0, "末档插值");
 });
 
-check("5 档 → 1..5 且工艺层 = 金属族", () => {
+check("5 档 → 1..5 且印记形态 = 金属族", () => {
   const map = resolveLevelVisuals(
-    levels("普通会员", "银卡会员", "金卡会员", "玫瑰金会员", "钻石会员")
+    levels("普通会员", "银卡会员", "金卡会员", "深金会员", "钻石会员")
   );
   const families = [0, 1, 2, 3, 4].map((i) => map.get(`L${i}`)!.family);
   eq(families.join(","), "1,2,3,4,5", "族序列");
@@ -78,7 +78,7 @@ check("5 档 → 1..5 且工艺层 = 金属族", () => {
   eq(crafts.join(","), "1,2,3,4,5", "工艺序列");
 });
 
-check("任意档数：相邻两档严格递增（family+mix 连续位置）、首尾为古铜 / 曜钻", () => {
+check("任意档数：相邻两档严格递增（family+mix 连续位置）、首尾为暖铜 / 黑金", () => {
   for (let total = 2; total <= 12; total++) {
     const map = resolveLevelVisuals(levels(...Array.from({ length: total }, (_, i) => `等级${i}`)));
     const items = Array.from({ length: total }, (_, i) => map.get(`L${i}`)!);
@@ -126,7 +126,7 @@ check("6 档及以上出现族间插值（mix > 0），且末族 mix = 0", () =>
   ok(mixes.some((m) => m > 0), "6 档应出现插值");
   eq(mixes[5], 0, "末档插值应为 0");
   const families = [0, 1, 2, 3, 4, 5].map((i) => map.get(`L${i}`)!.family);
-  ok(families[5] === 5, "末档应为曜钻族");
+  ok(families[5] === 5, "末档应为黑金族");
 });
 
 console.log("— 纯函数：材质词校正 —");
@@ -140,7 +140,7 @@ check("材质词在 ±1 族邻域内时采纳（银→族 2）", () => {
 
 check("材质词跨族过远时忽略（不强行改族）", () => {
   // 第 1 档基础族为 1，「钻石会员」期望族 5，|5-1|>1 → 忽略，仍为最低档族
-  const map = resolveLevelVisuals(levels("钻石会员", "银卡会员", "金卡会员", "玫瑰金会员"));
+  const map = resolveLevelVisuals(levels("钻石会员", "银卡会员", "金卡会员", "深金会员"));
   eq(map.get("L0")!.family, 1, "第 1 档族");
 });
 
@@ -160,16 +160,16 @@ console.log("— 纯函数：变化摘要 —");
 
 check("describeLevelVisualChanges 只报金属族变化的等级", () => {
   const before = resolveLevelVisuals(levels("普通会员", "银卡会员", "金卡会员", "钻石会员"));
-  const after = resolveLevelVisuals(levels("普通会员", "银卡会员", "玫瑰金会员", "钻石会员"));
+  const after = resolveLevelVisuals(levels("普通会员", "银卡会员", "深金会员", "钻石会员"));
   const labels = new Map([
     ["L0", "普通会员"],
     ["L1", "银卡会员"],
-    ["L2", "玫瑰金会员"],
+    ["L2", "深金会员"],
     ["L3", "钻石会员"],
   ]);
   const changes = describeLevelVisualChanges(before, after, labels);
   eq(changes.length, 1, "变化条数");
-  ok(changes[0]!.includes("玫瑰金会员"), "变化项应含等级名");
+  ok(changes[0]!.includes("深金会员"), "变化项应含等级名");
   ok(changes[0]!.includes(levelFamilyName(before.get("L2")!.family)), "变化项应含原族名");
   ok(changes[0]!.includes(levelFamilyName(after.get("L2")!.family)), "变化项应含新族名");
 });

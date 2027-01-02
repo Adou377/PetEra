@@ -26,7 +26,7 @@ export type MemberDetail = {
   levelTotal: number;
   /** 金属族 1..5 */
   levelFamily: number;
-  /** 工艺层 1..5 */
+  /** 印记形态 1..5 */
   levelCraft: number;
   /** 族间插值比例 0..1 */
   levelMix: number;

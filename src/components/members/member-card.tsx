@@ -1,33 +1,21 @@
 "use client";
 
-import { AlertTriangle, PauseCircle, PawPrint } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { PawPrint } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getBenefitRibbon } from "./benefit-ribbon";
 import { formatMemberDate, formatMoney, moneySizeClass } from "./member-format";
-import { LevelBadge, LevelBar } from "./level-badge";
+import { LevelBadge, levelCardStyle } from "./level-badge";
 import type { MemberListItem } from "./member-list";
 import { Button } from "@/components/ui/button";
 
-/** 权益状态徽章映射：仅 getBenefitRibbon 命中的 EXPIRED / SUSPENDED 两态出现 */
-const STATUS_BADGE = {
-  danger: {
-    icon: AlertTriangle,
-    className: "border-destructive/25 bg-status-danger-surface text-destructive",
-  },
-  warning: {
-    icon: PauseCircle,
-    className: "border-warning/25 bg-status-warning-surface text-warning",
-  },
-} as const;
-
 /**
- * 会员卡片 v3.1：固定高度 160（虚拟滚动按行布局）。
+ * 会员卡片 v4（五档暖金材质卡面，全信息）。
  *
- * 纵向预算（全部固定整数、无弹性段、禁止 mt-auto）：
- *   1 边框 + 16 内边距 + 28 抬头 + 11 + 24 徽记带 + 11 + 1 分隔线 + 11
- *   + 42 数据带 + 11 内边距 + 1 边框 = 157，尾部余量 3。
- * 所有固定槽都带 shrink-0（含 1px 分隔线），否则超出部分会被 flex 悄悄压扁。
+ * 固定高度 160（虚拟滚动按行布局）：
+ *   2 边框 + 16 上内边距 + 28 抬头 + 11 + 24 徽记带 + 11 + 1 分隔线 + 11
+ *   + 42 数据带 + 11 下内边距 = 157，尾部余量 3。
+ * 卡面材质与印记写在 globals.css 的 .lv-member-card / .lv-card-1..5，
+ * 仅消费 family / craft / mix，不在渲染层重算；hover 只改边框与阴影，不做位移。
  */
 export function MemberCard({
   member,
@@ -39,17 +27,13 @@ export function MemberCard({
   onOpen: () => void;
 }) {
   const ribbon = getBenefitRibbon(member.benefitStatus);
-  const statusBadge =
-    ribbon && (ribbon.tone === "danger" || ribbon.tone === "warning")
-      ? STATUS_BADGE[ribbon.tone]
-      : null;
-  const StatusIcon = statusBadge?.icon;
   const hasPets = member.petNames.length > 0;
   const petSummary = hasPets ? member.petNames.join("、") : "未登记宠物";
   const balanceText = formatMoney(member.balance);
   const discountText = formatMoney(member.accumulatedDiscount);
   const expiresText = formatMemberDate(member.memberExpiresAt);
   const reasonId = `${member.id}-benefit-reason`;
+  const fam = Math.min(5, Math.max(1, Math.round(member.levelFamily)));
 
   const describedBy = [
     `${member.id}-phone`,
@@ -67,26 +51,20 @@ export function MemberCard({
       aria-label={`${member.name}，${member.levelLabel}${ribbon ? `，${ribbon.label}` : ""}`}
       aria-describedby={describedBy}
       className={cn(
-        "group relative flex h-full w-full flex-col overflow-hidden rounded-card border border-[rgba(58,52,46,0.13)] bg-card px-4 pt-4 pb-[11px] text-left",
-        "dark:border-[rgba(245,239,233,0.12)]",
-        "shadow-[0_1px_2px_rgba(58,52,46,0.05),0_4px_12px_-8px_rgba(58,52,46,0.20)]",
-        "dark:shadow-[0_1px_2px_rgba(0,0,0,0.45),0_6px_16px_-10px_rgba(0,0,0,0.55)]",
-        "transition-[border-color,box-shadow] duration-150 ease-out",
-        // hover 只改边框与阴影，不改背景色、不做位移（虚拟滚动固定行高内会越界抖动）
-        "hover:border-border",
-        "hover:shadow-[0_1px_2px_rgba(58,52,46,0.06),var(--shadow-card-hover)]",
-        "dark:hover:border-[rgba(245,239,233,0.18)]",
-        "dark:hover:shadow-[0_1px_2px_rgba(0,0,0,0.50),var(--shadow-card-hover)]",
-        "active:border-border active:shadow-[0_1px_1px_rgba(58,52,46,0.08)]",
+        "lv-member-card",
+        `lv-card-${fam}`,
+        "group relative flex h-full w-full flex-col px-4 pt-4 pb-[11px] text-left",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       )}
+      style={levelCardStyle(member.levelFamily, member.levelMix)}
     >
-      <LevelBar family={member.levelFamily} mix={member.levelMix} />
+      {/* 顶条 = 原 LevelBar，绝对定位不占布局 */}
+      <span className="lv-card-topbar" aria-hidden="true" />
 
       {/* 抬头槽：姓名 + 手机号 + 铭牌 */}
       <div className="flex h-7 items-baseline gap-2 shrink-0" data-card-slot="header">
         <span
-          className="min-w-0 truncate text-title font-semibold tracking-[-0.01em] text-foreground"
+          className="lv-card-name min-w-0 truncate text-title font-semibold tracking-[-0.01em]"
           title={member.name}
         >
           {member.name}
@@ -94,7 +72,7 @@ export function MemberCard({
         <span
           id={`${member.id}-phone`}
           title={member.phone}
-          className="tabular shrink-0 whitespace-nowrap text-[12px] leading-4 text-muted-foreground"
+          className="lv-card-muted tabular shrink-0 whitespace-nowrap text-[12px] leading-4"
         >
           {member.phone}
         </span>
@@ -104,8 +82,6 @@ export function MemberCard({
           family={member.levelFamily}
           craft={member.levelCraft}
           mix={member.levelMix}
-          total={member.levelTotal}
-          rank={member.levelRank}
           variant="card"
           className="ml-auto shrink-0 self-center"
         />
@@ -114,7 +90,7 @@ export function MemberCard({
       {/* 徽记带：宠物 + 权益异常标（固定 24px，出现/消失不改变行高） */}
       <div className="mt-[11px] flex h-6 items-center gap-2 shrink-0" data-card-slot="markers">
         <PawPrint
-          className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+          className="lv-card-muted h-3.5 w-3.5 shrink-0"
           aria-hidden="true"
         />
         <span
@@ -122,23 +98,22 @@ export function MemberCard({
           title={hasPets ? petSummary : undefined}
           className={cn(
             "min-w-0 flex-1 truncate text-[13px] leading-4",
-            hasPets ? "text-secondary-foreground" : "text-muted-foreground"
+            hasPets ? "lv-card-sub" : "lv-card-muted"
           )}
         >
           {petSummary}
         </span>
-        {ribbon && statusBadge && StatusIcon && (
+        {ribbon && (
           <>
-            <Badge
-              aria-describedby={member.benefitReason ? reasonId : undefined}
+            <span
               className={cn(
-                "h-6 shrink-0 gap-1 rounded-md px-2 text-caption font-medium",
-                statusBadge.className
+                "lv-status",
+                ribbon.tone === "warning" && "lv-status--warning"
               )}
+              aria-describedby={member.benefitReason ? reasonId : undefined}
             >
-              <StatusIcon className="h-3 w-3" aria-hidden="true" />
               {ribbon.label}
-            </Badge>
+            </span>
             {member.benefitReason && (
               <span id={reasonId} className="sr-only">
                 {member.benefitReason}
@@ -148,8 +123,8 @@ export function MemberCard({
         )}
       </div>
 
-      {/* 分隔线：卡片唯一的结构锚点，满 alpha、不淡出 */}
-      <div className="mt-[11px] h-px shrink-0 bg-border" data-card-slot="divider" aria-hidden="true" />
+      {/* 分隔线：卡片唯一的结构锚点，4 档为双线 */}
+      <div className="lv-card-divider" data-card-slot="divider" aria-hidden="true" />
 
       {/* 数据带：三组横向数据，列轨道固定（1fr / 90px / 70px），无到期日时列 x 不变 */}
       <div
@@ -157,19 +132,19 @@ export function MemberCard({
         data-card-slot="band"
       >
         <div
-          className="justify-self-start min-w-0 shrink-0 text-[12px] font-medium leading-4 tracking-[0.04em] text-muted-foreground"
+          className="lv-card-muted justify-self-start min-w-0 shrink-0 text-[12px] font-medium leading-4 tracking-[0.04em]"
           data-card-label="balance"
         >
           余额
         </div>
         <div
-          className="justify-self-start min-w-0 shrink-0 text-[12px] font-medium leading-4 tracking-[0.04em] text-muted-foreground"
+          className="lv-card-muted justify-self-start min-w-0 shrink-0 text-[12px] font-medium leading-4 tracking-[0.04em]"
           data-card-label="discount"
         >
           累计优惠
         </div>
         <div
-          className="justify-self-start min-w-0 shrink-0 text-[12px] font-medium leading-4 tracking-[0.04em] text-muted-foreground"
+          className="lv-card-muted justify-self-start min-w-0 shrink-0 text-[12px] font-medium leading-4 tracking-[0.04em]"
           data-card-label="expires"
         >
           到期日
@@ -179,7 +154,7 @@ export function MemberCard({
           title={balanceText}
           data-card-field="balance"
           className={cn(
-            "tabular justify-self-start min-w-0 whitespace-nowrap font-semibold tracking-[-0.02em] text-foreground",
+            "lv-card-name tabular justify-self-start min-w-0 whitespace-nowrap font-semibold tracking-[-0.02em]",
             moneySizeClass(balanceText, "cardBalance"),
             // leading 必须排在字号类之后：tailwind-merge 的 font-size 组会冲突掉先出现的
             // leading-*（Tailwind v4 语义：改字号即重置行高），顺序反了行高会被打回 1.5
@@ -193,7 +168,7 @@ export function MemberCard({
           title={discountText}
           data-card-field="discount"
           className={cn(
-            "tabular justify-self-start min-w-0 whitespace-nowrap font-medium text-foreground-soft",
+            "lv-card-sub tabular justify-self-start min-w-0 whitespace-nowrap font-medium",
             moneySizeClass(discountText, "cardDiscount"),
             "leading-[24px]"
           )}
@@ -204,7 +179,7 @@ export function MemberCard({
           id={`${member.id}-expires`}
           title={expiresText}
           data-card-field="expires"
-          className="tabular justify-self-start min-w-0 whitespace-nowrap text-[12px] font-medium leading-[24px] text-foreground-soft"
+          className="lv-card-sub tabular justify-self-start min-w-0 whitespace-nowrap text-[12px] font-medium leading-[24px]"
         >
           {expiresText}
         </div>

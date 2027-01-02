@@ -32,6 +32,9 @@
 selfcheck-dashboard.png
 scripts/.*.png
 
+# 本地输出产物（截图、评审 HTML、审计报告等，不入库）
+/output
+
 # misc
 .DS_Store
 *.pem

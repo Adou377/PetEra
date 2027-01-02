@@ -50,7 +50,7 @@
   --color-foreground-soft: var(--foreground-soft);
   --shadow-card-hover: var(--shadow-card-hover);
 
-  /* 等级铭牌金属族 token（贵金属语义固定，不随门店主题色相漂移） */
+  /* 等级铭牌金属族 token（暖金单轴语义固定，不随门店主题色相漂移） */
   --color-lv-1-lacquer: var(--lv-1-lacquer);
   --color-lv-1-frame: var(--lv-1-frame);
   --color-lv-1-text: var(--lv-1-text);
@@ -59,7 +59,6 @@
   --color-lv-2-frame: var(--lv-2-frame);
   --color-lv-2-text: var(--lv-2-text);
   --color-lv-2-hi: var(--lv-2-hi);
-  --color-lv-2-side: var(--lv-2-side);
   --color-lv-3-lacquer: var(--lv-3-lacquer);
   --color-lv-3-frame: var(--lv-3-frame);
   --color-lv-3-text: var(--lv-3-text);
@@ -167,30 +166,38 @@
   --level-normal-mark: #BDB4AA;
   /* 次级正文：比 muted-foreground 更深，用于卡片数据带的从属数值 */
   --foreground-soft: #5A544E;
-  /* 等级铭牌 · 金属族（lacquer 漆面 / frame 金属框 / text 铭文 / hi 高光）
-   * 贵金属语义固定，不参与色相派生、不进 THEME_CSS_VAR_KEYS */
-  --lv-1-lacquer: #2E2721; /* 古铜 Bronze */
-  --lv-1-frame: #8A7156;
-  --lv-1-text: #F5EADB;
-  --lv-1-hi: rgba(255, 244, 228, .22);
-  --lv-2-lacquer: #1E232A; /* 纯银 Silver */
-  --lv-2-frame: #76889B;
-  --lv-2-text: #EEF4FA;
-  --lv-2-hi: rgba(255, 244, 228, .26);
-  /* 族 2 侧高光 / 内衬：78% 才能让内衬满足非文本 UI ≥3:1（.72 时只有 2.93:1） */
-  --lv-2-side: rgba(118, 136, 155, .78);
-  --lv-3-lacquer: #241D13; /* 香槟金 Gold */
-  --lv-3-frame: #A0782C;
-  --lv-3-text: #F9EACB;
-  --lv-3-hi: rgba(255, 244, 228, .22);
-  --lv-4-lacquer: #201416; /* 玫瑰金 Rose */
-  --lv-4-frame: #BE7F78;
-  --lv-4-text: #FBE6E2;
-  --lv-4-hi: rgba(255, 244, 228, .22);
-  --lv-5-lacquer: #191628; /* 曜钻 Diamond */
-  --lv-5-frame: #7868B0;
-  --lv-5-text: #EFEAFF;
-  --lv-5-hi: rgba(255, 244, 228, .22);
+  /* 等级铭牌 · 暖金单轴（lacquer 漆面 / frame 金属框 / text 铭文 / hi 高光）
+   * 五档同骨架，只递进金属色与印记形态；不参与色相派生、不进 THEME_CSS_VAR_KEYS */
+  --lv-1-lacquer: #1C1916; /* 暖铜 Warm Copper */
+  --lv-1-frame: #8E7A63;
+  --lv-1-text: #E8DCCB;
+  --lv-1-hi: rgba(255, 244, 228, .16);
+  --lv-2-lacquer: #1C1916; /* 暖银 Warm Silver */
+  --lv-2-frame: #A69C8E;
+  --lv-2-text: #EDE7DD;
+  --lv-2-hi: rgba(255, 244, 228, .16);
+  --lv-3-lacquer: #1C1916; /* 香槟金 Champagne */
+  --lv-3-frame: #C2A05E;
+  --lv-3-text: #F4E6C8;
+  --lv-3-hi: rgba(255, 244, 228, .16);
+  --lv-4-lacquer: #1C1916; /* 深金 Deep Gold */
+  --lv-4-frame: #DEC078;
+  --lv-4-text: #F8EBD0;
+  --lv-4-hi: rgba(255, 244, 228, .16);
+  --lv-5-lacquer: #12110F; /* 黑金 Black Gold */
+  --lv-5-frame: #D2A23E;
+  --lv-5-text: #FAF0D9;
+  --lv-5-hi: rgba(255, 244, 228, .14);
+  /* 会员卡面 5 档石墨渐变（浅色主题；阶梯底色与文字色在 .lv-card-1..5 定义） */
+  --lv-card-gold-top: #1D1A17;
+  --lv-card-gold-mid: #24201B;
+  --lv-card-gold-bot: #161412;
+  /* 权益状态标记（表格行用；卡面按档在 .lv-card-1..5 定义） */
+  --lv-status-danger: #F0A79B;
+  --lv-status-warning: #E8C67E;
+  /* 表格行权益状态（浅色行底 #FFFFFF 上用深色） */
+  --lv-status-table-danger: #A3483B;
+  --lv-status-table-warning: #8A6418;
 }
 
 /* 深色主题（暖黑基底）。:root 的派生 token 会被运行时注入的 inline style 覆盖，
@@ -249,28 +256,34 @@
   --level-normal-mark: #6B6157;
   /* 次级正文：深色下比 muted-foreground 更亮 */
   --foreground-soft: #CFC4B7;
-  /* 等级铭牌 · 金属族（深色态：漆面更深、金属框更亮，保证非文本 UI ≥3:1） */
-  --lv-1-lacquer: #211C18;
+  /* 等级铭牌 · 暖金单轴（深色态：金属框提亮一档接手外边界，≥4.66:1） */
+  --lv-1-lacquer: #131110;
   --lv-1-frame: #A88D6D;
-  --lv-1-text: #F5EADB;
-  --lv-1-hi: rgba(255, 244, 228, .16);
-  --lv-2-lacquer: #14181E;
-  --lv-2-frame: #AEBECD;
-  --lv-2-text: #EEF4FA;
-  --lv-2-hi: rgba(255, 244, 228, .19);
-  --lv-2-side: rgba(174, 190, 205, .78);
-  --lv-3-lacquer: #19140D;
-  --lv-3-frame: #C99E4E;
-  --lv-3-text: #F9EACB;
-  --lv-3-hi: rgba(255, 244, 228, .16);
-  --lv-4-lacquer: #170E10;
-  --lv-4-frame: #DDA39C;
-  --lv-4-text: #FBE6E2;
-  --lv-4-hi: rgba(255, 244, 228, .16);
-  --lv-5-lacquer: #12101C;
-  --lv-5-frame: #A291D8;
-  --lv-5-text: #EFEAFF;
-  --lv-5-hi: rgba(255, 244, 228, .16);
+  --lv-1-text: #F0E4D4;
+  --lv-1-hi: rgba(255, 244, 228, .13);
+  --lv-2-lacquer: #131110;
+  --lv-2-frame: #BEB3A4;
+  --lv-2-text: #F2ECE4;
+  --lv-2-hi: rgba(255, 244, 228, .13);
+  --lv-3-lacquer: #131110;
+  --lv-3-frame: #D4B274;
+  --lv-3-text: #F8EBD0;
+  --lv-3-hi: rgba(255, 244, 228, .13);
+  --lv-4-lacquer: #131110;
+  --lv-4-frame: #E8CC8C;
+  --lv-4-text: #FBF0D6;
+  --lv-4-hi: rgba(255, 244, 228, .13);
+  --lv-5-lacquer: #100F0D;
+  --lv-5-frame: #E3B95B;
+  --lv-5-text: #FCF4E2;
+  --lv-5-hi: rgba(255, 244, 228, .13);
+  /* 会员卡面 5 档石墨光泽（深色主题；1..4 档阶梯底色在 .dark .lv-card-1..4 覆盖） */
+  --lv-card-gold-top: #161412;
+  --lv-card-gold-mid: #2B241D;
+  --lv-card-gold-bot: #141210;
+  /* 表格行权益状态（深色行底 #1E1B18 上用亮色） */
+  --lv-status-table-danger: #F0A79B;
+  --lv-status-table-warning: #E8C67E;
 }
 
 /* 宽屏（≥1024px）留白放宽，与原先 lg:px-10 保持一致 */
@@ -788,34 +801,29 @@ html[data-theme-morph="light"] .petera-theme-icon-sun {
   }
 }
 
-/* ============ 等级铭牌 v2（深漆金属铭牌） ============
- * 结构（docs/plans/会员中心UI落地spec.md §1.1 / §1.3）：
- *   外层 .lv-plaque   = 金属底；内缩 1px 的 ::before 漆面让出 1px 金属外框
- *   ::before          = 内层漆面（L3+ 与外层同切角 → 真金属斜边，不是 border+clip-path）
- *   ::after           = 顶 1px 高光
- * 颜色一律由组件以内联 CSS 变量注入（--lv-lacquer / --lv-frame / --lv-text / --lv-hi），
- * 类名必须写在本文件（静态类）：Tailwind v4 编译期扫描不到动态拼接的类名。 */
+/* ============ 等级铭牌 v3（暖金单轴 · 五档铭牌） ============
+ * 结构：外层 .lv-plaque = 1px 金属框；inset 1px 的 ::before = 深漆面 + 印记层；
+ *       ::after = 顶 1px 高光。五档几何、字号、字重全部一致，只递进金属色与印记形态。
+ * 颜色由组件以内联 CSS 变量注入（--lv-lacquer / --lv-frame / --lv-text / --lv-hi /
+ * --lv-liner / --lv-line），类名必须写在本文件（静态类）：Tailwind v4 不扫动态类名。 */
 .lv-plaque {
   position: relative;
   isolation: isolate;
   background-color: var(--lv-frame);
   color: var(--lv-text);
+  overflow: hidden;
 }
 
-/* 内层漆面 */
+/* 内层漆面 + 印记 */
 .lv-plaque::before {
   content: "";
   position: absolute;
   inset: 1px;
   z-index: -1;
-  border-radius: 4px;
+  border-radius: 3px;
   background-color: var(--lv-lacquer);
+  background-image: var(--lv-layer-mark, none);
   background-repeat: no-repeat;
-  background-image:
-    var(--lv-layer-bevel, none),
-    var(--lv-layer-groove, none),
-    var(--lv-layer-liner, none),
-    var(--lv-layer-side, none);
 }
 
 /* 顶 1px 高光 */
@@ -830,162 +838,332 @@ html[data-theme-morph="light"] .petera-theme-icon-sun {
   background-color: var(--lv-hi);
 }
 
-/* craft 2+：双线内衬（距边 3px / 5px，金属 45%；族 2 用 --lv-2-side 78%）+ 侧高光 */
-.lv-craft-2::before,
-.lv-craft-3::before,
-.lv-craft-4::before,
-.lv-craft-5::before {
-  --lv-layer-liner:
-    linear-gradient(
-      to right,
-      transparent 2px,
-      var(--lv-liner) 2px,
-      var(--lv-liner) 3px,
-      transparent 3px,
-      transparent 4px,
-      var(--lv-liner) 4px,
-      var(--lv-liner) 5px,
-      transparent 5px
-    ),
-    linear-gradient(
-      to left,
-      transparent 2px,
-      var(--lv-liner) 2px,
-      var(--lv-liner) 3px,
-      transparent 3px,
-      transparent 4px,
-      var(--lv-liner) 4px,
-      var(--lv-liner) 5px,
-      transparent 5px
-    ),
-    linear-gradient(
-      to bottom,
-      transparent 2px,
-      var(--lv-liner) 2px,
-      var(--lv-liner) 3px,
-      transparent 3px,
-      transparent 4px,
-      var(--lv-liner) 4px,
-      var(--lv-liner) 5px,
-      transparent 5px
-    ),
-    linear-gradient(
-      to top,
-      transparent 2px,
-      var(--lv-liner) 2px,
-      var(--lv-liner) 3px,
-      transparent 3px,
-      transparent 4px,
-      var(--lv-liner) 4px,
-      var(--lv-liner) 5px,
-      transparent 5px
-    );
-  --lv-layer-side:
-    linear-gradient(to right, var(--lv-hi) 0, transparent 12px),
-    linear-gradient(to left, var(--lv-hi) 0, transparent 12px);
+/* craft 1：素面暖铜，无印记 */
+.lv-craft-1::before {
+  --lv-layer-mark: none;
 }
 
-/* craft 4+：内光槽（距边 7px 的 1px 浅槽） */
-.lv-craft-4::before,
-.lv-craft-5::before {
-  --lv-layer-groove:
-    linear-gradient(
-      to right,
-      transparent 6px,
-      var(--lv-groove) 6px,
-      var(--lv-groove) 7px,
-      transparent 7px
-    ),
-    linear-gradient(
-      to left,
-      transparent 6px,
-      var(--lv-groove) 6px,
-      var(--lv-groove) 7px,
-      transparent 7px
-    ),
-    linear-gradient(
-      to bottom,
-      transparent 6px,
-      var(--lv-groove) 6px,
-      var(--lv-groove) 7px,
-      transparent 7px
-    ),
-    linear-gradient(
-      to top,
-      transparent 6px,
-      var(--lv-groove) 6px,
-      var(--lv-groove) 7px,
-      transparent 7px
-    );
+/* craft 2：底缘单线 */
+.lv-craft-2::before {
+  --lv-layer-mark: linear-gradient(
+    90deg,
+    transparent 6px,
+    var(--lv-liner) 6px,
+    var(--lv-liner) calc(100% - 6px),
+    transparent calc(100% - 6px)
+  );
+  background-size: 100% 1px;
+  background-position: 0 100%;
 }
 
-/* craft 3：右上 6px 切角（外层 6px / 内层 5.4px → 斜边金属带 ≈1px） */
-.lv-craft-3 {
-  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
-}
+/* craft 3：缎面斜向柔光 + 底缘渐隐金线 */
 .lv-craft-3::before {
-  clip-path: polygon(0 0, calc(100% - 5.4px) 0, 100% 5.4px, 100% 100%, 0 100%);
+  --lv-layer-mark:
+    linear-gradient(135deg, rgba(255, 244, 228, .07) 0%, transparent 44%, rgba(194, 160, 94, .06) 100%),
+    linear-gradient(90deg, transparent 6px, var(--lv-line) 24%, var(--lv-line) 76%, transparent calc(100% - 6px));
+  background-size: 100% 100%, 100% 1px;
+  background-position: 0 0, 0 100%;
 }
 
-/* craft 4：左下 6px 对角切角 */
-.lv-craft-4 {
-  clip-path: polygon(
-    0 0,
-    calc(100% - 6px) 0,
-    100% 6px,
-    100% 100%,
-    6px 100%,
-    0 calc(100% - 6px)
-  );
-}
+/* craft 4：完整四边内衬 + 底缘渐隐金线（与 craft 3 形成单层/双层结构差异） */
 .lv-craft-4::before {
-  clip-path: polygon(
-    0 0,
-    calc(100% - 5.4px) 0,
-    100% 5.4px,
-    100% 100%,
-    5.4px 100%,
-    0 calc(100% - 5.4px)
-  );
+  --lv-layer-mark:
+    linear-gradient(90deg, var(--lv-liner) 0 1px, transparent 1px calc(100% - 1px), var(--lv-liner) calc(100% - 1px) 100%),
+    linear-gradient(0deg, var(--lv-liner) 0 1px, transparent 1px calc(100% - 1px), var(--lv-liner) calc(100% - 1px) 100%),
+    linear-gradient(90deg, transparent 6px, var(--lv-line) 24%, var(--lv-line) 76%, transparent calc(100% - 6px));
+  background-size: 100% 100%, 100% 100%, 100% 1px;
+  background-position: 0 0, 0 0, 0 100%;
 }
 
-/* craft 5：切角放大至 8px + 45° 切面暗纹底 */
-.lv-craft-5 {
-  clip-path: polygon(
-    0 0,
-    calc(100% - 8px) 0,
-    100% 8px,
-    100% 100%,
-    8px 100%,
-    0 calc(100% - 8px)
-  );
-}
+/* craft 5：石墨拉丝 + 居中短金线；收掉内衬与底缘线，材质更贵、元素更少 */
 .lv-craft-5::before {
-  clip-path: polygon(
-    0 0,
-    calc(100% - 7.4px) 0,
-    100% 7.4px,
-    100% 100%,
-    7.4px 100%,
-    0 calc(100% - 7.4px)
-  );
-  --lv-layer-bevel: repeating-linear-gradient(
-    45deg,
-    rgba(0, 0, 0, 0.1) 0 1px,
-    transparent 1px 4px
-  );
+  --lv-layer-mark:
+    repeating-linear-gradient(90deg, rgba(255, 244, 228, .022) 0 1px, transparent 1px 3px),
+    linear-gradient(90deg, transparent 30%, var(--lv-line) 30%, var(--lv-line) 70%, transparent 70%);
+  background-size: 100% 100%, 100% 1px;
+  background-position: 0 0, 0 calc(100% - 2px);
 }
 
-/* 徽记：实心几何形，用该族金属色（对漆面 ≥3:1） */
-.lv-mark {
-  fill: var(--lv-frame);
+/* ============ 会员卡面（五档同一骨架，只映射材质） ============
+ * 固定高 160px：2 边框 + 16 上内边距 + 28 抬头 + 11 + 24 徽记带 + 11 + 1 分隔线
+ * + 11 + 42 数据带 + 11 下内边距 = 157，尾部余 3。列轨道 1fr / 90px / 70px 不变。
+ * 浅色主题走明度阶梯（白 → 浅暖银 → 浅香槟 → 深金棕 → 石墨黑金），
+ * 普通会员（仅录入、未充值）白底融入暖白页面；深色主题走金属光泽阶梯（上亮下暗渐变 +
+ * 哑光/横刷纹/缎面光带/嵌框/竖拉丝递进），黑金靠石墨光泽而非更暗封顶。
+ * 铭牌两主题恒深漆，不随卡面翻浅。 */
+.lv-member-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lv-card-edge, var(--lv-frame));
+  border-radius: 8px;
+  background-color: var(--lv-card-top);
+  background-image: linear-gradient(180deg, var(--lv-card-top), var(--lv-card-bot));
+  color: var(--lv-card-ink, #F5EFE7);
+  box-shadow: var(--lv-card-shadow, 0 1px 2px rgba(0, 0, 0, .10), 0 8px 20px -12px rgba(0, 0, 0, .35));
+  transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
 }
-.lv-mark-facet {
-  fill: var(--lv-lacquer);
+.lv-member-card:hover {
+  border-color: color-mix(in srgb, var(--lv-card-edge, var(--lv-frame)) 78%, transparent);
+  box-shadow: var(--lv-card-shadow-hover, 0 1px 2px rgba(0, 0, 0, .12), 0 10px 26px -12px rgba(0, 0, 0, .45));
+}
+.lv-member-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: var(--lv-card-mark, none);
+  background-repeat: no-repeat;
+  background-size: var(--lv-card-mark-size, 100% 100%);
+  background-position: var(--lv-card-mark-pos, 0 0);
+  pointer-events: none;
+}
+.lv-member-card::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 1px;
+  right: 1px;
+  height: 1px;
+  background: var(--lv-card-hi, rgba(255, 244, 228, .10));
+  pointer-events: none;
+}
+.lv-member-card .lv-card-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--lv-card-edge, var(--lv-frame));
+}
+.lv-member-card .lv-card-divider {
+  height: 1px;
+  flex: none;
+  margin-top: 11px;
+  background: var(--lv-card-divider, color-mix(in srgb, var(--lv-frame) 42%, transparent));
+}
+.lv-member-card .lv-card-name { color: var(--lv-card-ink, #F5EFE7); }
+.lv-member-card .lv-card-sub { color: var(--lv-card-sub, #B9AE9F); }
+.lv-member-card .lv-card-muted { color: var(--lv-card-muted, #A99E8F); }
+
+/* 1 普通：白底素面，1px 暖铜边框 + 轻投影立住轮廓（白/暖白页差 1.09:1，轮廓不可省） */
+.lv-card-1 {
+  --lv-card-top: #FFFFFF;
+  --lv-card-bot: #FFFFFF;
+  --lv-card-ink: #2E2721;
+  --lv-card-sub: #5A534C;
+  --lv-card-muted: #5A534C;
+  --lv-card-edge: #A8947D;
+  --lv-card-divider: #DDD5C9;
+  --lv-card-hi: rgba(255, 255, 255, .9);
+  --lv-card-shadow: 0 1px 2px rgba(58, 52, 46, .05), 0 4px 12px -8px rgba(58, 52, 46, .18);
+  --lv-card-shadow-hover: 0 1px 2px rgba(58, 52, 46, .08), 0 10px 26px -12px rgba(58, 52, 46, .28);
+  --lv-card-status-danger: #8B362B;
+  --lv-card-status-warning: #6E4E12;
+}
+.lv-card-1::before { --lv-card-mark: none; }
+
+/* 2 银卡：浅暖银 + 极细横纹 + 底缘单线 */
+.lv-card-2 {
+  --lv-card-top: #F1ECE4;
+  --lv-card-bot: #F1ECE4;
+  --lv-card-ink: #2E2721;
+  --lv-card-sub: #5A534C;
+  --lv-card-muted: #5A534C;
+  --lv-card-edge: #958B7E;
+  --lv-card-divider: #D6CEC2;
+  --lv-card-hi: rgba(255, 255, 255, .8);
+  --lv-card-shadow: 0 1px 2px rgba(58, 52, 46, .05), 0 4px 12px -8px rgba(58, 52, 46, .18);
+  --lv-card-shadow-hover: 0 1px 2px rgba(58, 52, 46, .08), 0 10px 26px -12px rgba(58, 52, 46, .28);
+  --lv-card-status-danger: #8B362B;
+  --lv-card-status-warning: #6E4E12;
+  --lv-card-mark:
+    repeating-linear-gradient(0deg, rgba(58, 52, 46, .016) 0 1px, transparent 1px 4px),
+    linear-gradient(90deg, transparent 20px, rgba(149, 139, 126, .65) 20px, rgba(149, 139, 126, .65) calc(100% - 20px), transparent calc(100% - 20px));
+  --lv-card-mark-size: 100% 100%, 100% 1px;
+  --lv-card-mark-pos: 0 0, 0 100%;
 }
 
-/* 序数分隔竖线 */
-.lv-divider {
-  background-color: var(--lv-2-side);
+/* 3 金卡：浅香槟 + 缎面柔光 + 底缘渐隐金线 */
+.lv-card-3 {
+  --lv-card-top: #E2D3B7;
+  --lv-card-bot: #E2D3B7;
+  --lv-card-ink: #2E2721;
+  --lv-card-sub: #5A534C;
+  --lv-card-muted: #5A534C;
+  --lv-card-edge: #9E7935;
+  --lv-card-divider: #C9B48C;
+  --lv-card-hi: rgba(255, 255, 255, .55);
+  --lv-card-shadow: 0 1px 2px rgba(58, 52, 46, .05), 0 4px 12px -8px rgba(58, 52, 46, .18);
+  --lv-card-shadow-hover: 0 1px 2px rgba(58, 52, 46, .08), 0 10px 26px -12px rgba(58, 52, 46, .28);
+  --lv-card-status-danger: #8B362B;
+  --lv-card-status-warning: #6E4E12;
+  --lv-card-mark:
+    linear-gradient(135deg, rgba(255, 255, 255, .34) 0%, transparent 46%, rgba(158, 121, 53, .08) 100%),
+    linear-gradient(90deg, transparent 20px, rgba(158, 121, 53, .85) 26%, rgba(158, 121, 53, .85) 74%, transparent calc(100% - 20px));
+  --lv-card-mark-size: 100% 100%, 100% 1px;
+  --lv-card-mark-pos: 0 0, 0 100%;
+}
+
+/* 4 钻石：深金棕 + 完整双层内框 + 双分隔线（单层 → 双层，与金卡结构性区分） */
+.lv-card-4 {
+  --lv-card-top: #54422B;
+  --lv-card-bot: #54422B;
+  --lv-card-ink: #F5EFE7;
+  --lv-card-sub: #C8BCAC;
+  --lv-card-muted: #C8BCAC;
+  --lv-card-edge: #DEC078;
+  --lv-card-divider: color-mix(in srgb, #DEC078 42%, transparent);
+  --lv-card-divider-dual: rgba(222, 192, 120, .55);
+  --lv-card-hi: rgba(255, 244, 228, .10);
+  --lv-card-shadow:
+    inset 0 0 0 4px var(--lv-card-top),
+    inset 0 0 0 5px rgba(222, 192, 120, .58),
+    0 1px 2px rgba(58, 52, 46, .12),
+    0 8px 20px -12px rgba(58, 52, 46, .35);
+  --lv-card-shadow-hover:
+    inset 0 0 0 4px var(--lv-card-top),
+    inset 0 0 0 5px rgba(222, 192, 120, .72),
+    0 1px 2px rgba(0, 0, 0, .16),
+    0 10px 26px -12px rgba(0, 0, 0, .45);
+  --lv-card-status-danger: #F5BDB2;
+  --lv-card-status-warning: #F2D694;
+  --lv-card-mark: linear-gradient(90deg, transparent 20px, #DEC078 26%, #DEC078 74%, transparent calc(100% - 20px));
+  --lv-card-mark-size: 100% 1px;
+  --lv-card-mark-pos: 0 100%;
+}
+.lv-card-4 .lv-card-divider {
+  height: 3px;
+  background: linear-gradient(180deg, var(--lv-card-divider-dual, var(--lv-card-divider)) 0 1px, transparent 1px 3px);
+}
+
+/* 5 黑金：石墨拉丝，收掉内衬，靠材质而非加元素封顶 */
+.lv-card-5 {
+  --lv-card-top: var(--lv-card-gold-top);
+  --lv-card-bot: var(--lv-card-gold-bot);
+  --lv-card-ink: #F5EFE7;
+  --lv-card-sub: #B9AE9F;
+  --lv-card-muted: #B9AE9F;
+  --lv-card-edge: #D2A23E;
+  --lv-card-divider: color-mix(in srgb, #D2A23E 45%, transparent);
+  --lv-card-hi: rgba(255, 244, 228, .10);
+  --lv-card-shadow: 0 1px 2px rgba(0, 0, 0, .10), 0 8px 20px -12px rgba(0, 0, 0, .35);
+  --lv-card-shadow-hover: 0 1px 2px rgba(0, 0, 0, .12), 0 10px 26px -12px rgba(0, 0, 0, .45);
+  --lv-card-status-danger: #F0A79B;
+  --lv-card-status-warning: #E8C67E;
+  background-image: linear-gradient(125deg, var(--lv-card-gold-top) 0%, var(--lv-card-gold-mid) 46%, var(--lv-card-gold-bot) 100%);
+  --lv-card-mark: repeating-linear-gradient(90deg, rgba(255, 244, 228, .02) 0 1px, transparent 1px 3px);
+  --lv-card-mark-size: 100% 100%;
+  --lv-card-mark-pos: 0 0;
+}
+
+/* 深色主题：金属光泽阶梯——明度只给「板材立体感」（上亮下暗渐变，平均亮度同 v3），
+ * 档位辨识靠材质光泽递进：哑光 → 横刷纹 → 缎面光带 → 双层嵌框 → 竖拉丝；
+ * 2 档横刷与 5 档竖拉丝方向互斥。渐变峰值亮度 ≤0.0422，不跳出界面表面语汇。 */
+.dark .lv-card-1,
+.dark .lv-card-2,
+.dark .lv-card-3,
+.dark .lv-card-4,
+.dark .lv-card-5 {
+  --lv-card-ink: #F5EFE7;
+  --lv-card-sub: #B9AE9F;
+  --lv-card-muted: #A99E8F;
+  --lv-card-edge: var(--lv-frame);
+  --lv-card-divider: color-mix(in srgb, var(--lv-frame) 42%, transparent);
+  --lv-card-divider-dual: var(--lv-liner);
+  --lv-card-hi: rgba(255, 244, 228, .10);
+  --lv-card-shadow: 0 1px 2px rgba(0, 0, 0, .10), 0 8px 20px -12px rgba(0, 0, 0, .35);
+  --lv-card-shadow-hover: 0 1px 2px rgba(0, 0, 0, .12), 0 10px 26px -12px rgba(0, 0, 0, .45);
+  --lv-card-status-danger: #F0A79B;
+  --lv-card-status-warning: #E8C67E;
+}
+.dark .lv-card-1 { --lv-card-top: #2B2620; --lv-card-bot: #221E1A; }
+.dark .lv-card-2 { --lv-card-top: #332C25; --lv-card-bot: #292420; }
+.dark .lv-card-3 {
+  --lv-card-top: #3D3328;
+  --lv-card-bot: #332B22;
+  --lv-card-muted: #B9AE9F;
+}
+.dark .lv-card-4 {
+  --lv-card-top: #43372A;
+  --lv-card-bot: #3A2F23;
+  --lv-card-muted: #B9AE9F;
+  --lv-card-hi: rgba(255, 244, 228, .16);
+}
+.dark .lv-card-5 {
+  --lv-card-top: var(--lv-card-gold-top);
+  --lv-card-bot: var(--lv-card-gold-bot);
+  --lv-card-divider: linear-gradient(90deg, transparent 8%, var(--lv-card-edge) 30%, var(--lv-card-edge) 70%, transparent 92%);
+  background-image: linear-gradient(125deg, var(--lv-card-gold-top) 0%, var(--lv-card-gold-mid) 48%, var(--lv-card-gold-bot) 100%);
+  --lv-card-mark: repeating-linear-gradient(90deg, rgba(255, 244, 228, .052) 0 1px, transparent 1px 3px);
+  --lv-card-mark-size: 100% 100%;
+  --lv-card-mark-pos: 0 0;
+}
+.dark .lv-card-2::before {
+  --lv-card-mark:
+    repeating-linear-gradient(0deg, rgba(255, 244, 228, .045) 0 1px, transparent 1px 3px),
+    linear-gradient(90deg, transparent 20px, var(--lv-liner) 20px, var(--lv-liner) calc(100% - 20px), transparent calc(100% - 20px));
+  --lv-card-mark-size: 100% 100%, 100% 1px;
+  --lv-card-mark-pos: 0 0, 0 100%;
+}
+.dark .lv-card-3::before {
+  --lv-card-mark:
+    linear-gradient(115deg, transparent 14%, rgba(255, 244, 228, .10) 32%, rgba(255, 244, 228, .05) 44%, transparent 62%),
+    linear-gradient(90deg, transparent 20px, rgba(212, 178, 116, .55) 26%, rgba(212, 178, 116, .55) 74%, transparent calc(100% - 20px));
+  --lv-card-mark-size: 100% 100%, 100% 1px;
+  --lv-card-mark-pos: 0 0, 0 100%;
+}
+.dark .lv-card-4::before {
+  --lv-card-mark: linear-gradient(90deg, transparent 20px, rgba(232, 204, 140, .75) 26%, rgba(232, 204, 140, .75) 74%, transparent calc(100% - 20px));
+  --lv-card-mark-size: 100% 1px;
+  --lv-card-mark-pos: 0 100%;
+}
+
+/* ============ 权益状态标记（点 + 文字，无底色无边框） ============
+ * 实心圆 = 已到期（danger），空心圆环 = 权益暂停（warning）；形态与文字双重编码。
+ * 卡面按档用 --lv-card-status-*（浅色前三档深字、后两档亮字），表格行用 --lv-status-table-*。 */
+.lv-status {
+  --lv-status-color: var(--lv-card-status-danger, var(--lv-status-danger));
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .04em;
+  line-height: 20px;
+  color: var(--lv-status-color);
+  white-space: nowrap;
+}
+.lv-status::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--lv-status-color);
+  flex: none;
+}
+.lv-status--warning {
+  --lv-status-color: var(--lv-card-status-warning, var(--lv-status-warning));
+}
+.lv-status--warning::before {
+  width: 6px;
+  height: 6px;
+  background: transparent;
+  border: 1px solid var(--lv-status-color);
+}
+.lv-status--table {
+  --lv-status-color: var(--lv-status-table-danger);
+}
+.lv-status--table.lv-status--warning {
+  --lv-status-color: var(--lv-status-table-warning);
+}
+.dark .lv-status--table {
+  --lv-status-color: var(--lv-status-table-danger);
+}
+.dark .lv-status--table.lv-status--warning {
+  --lv-status-color: var(--lv-status-table-warning);
 }
 

@@ -1,8 +1,6 @@
 "use client";
 
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { AlertTriangle, PauseCircle } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { getBenefitRibbon } from "./benefit-ribbon";
 import { formatMemberDate, formatMoney, moneySizeClass } from "./member-format";
@@ -11,18 +9,6 @@ import type { MemberListItem } from "./member-list";
 
 // 行高固定：虚拟滚动按行高精确布局（表头 sticky 由 DataTableBody 提供）
 const ROW_HEIGHT = 68;
-
-/** 权益状态徽章映射：仅 getBenefitRibbon 命中的 EXPIRED / SUSPENDED 两态出现 */
-const STATUS_BADGE = {
-  danger: {
-    icon: AlertTriangle,
-    className: "border-destructive/25 bg-status-danger-surface text-destructive",
-  },
-  warning: {
-    icon: PauseCircle,
-    className: "border-warning/25 bg-status-warning-surface text-warning",
-  },
-} as const;
 
 /**
  * 虚拟化表格视图：table 结构保留（列宽语义不变），tbody 用上下占位行
@@ -144,11 +130,6 @@ export function MemberTable({
         {items.map((row) => {
           const m = members[row.index];
           const ribbon = getBenefitRibbon(m.benefitStatus);
-          const statusBadge =
-            ribbon && (ribbon.tone === "danger" || ribbon.tone === "warning")
-              ? STATUS_BADGE[ribbon.tone]
-              : null;
-          const StatusIcon = statusBadge?.icon;
           const hasPets = m.petNames.length > 0;
           const petSummary = hasPets ? m.petNames.join("、") : "—";
           const balanceText = formatMoney(m.balance);
@@ -197,22 +178,19 @@ export function MemberTable({
                     family={m.levelFamily}
                     craft={m.levelCraft}
                     mix={m.levelMix}
-                    total={m.levelTotal}
-                    rank={m.levelRank}
                     variant="table"
                   />
-                  {ribbon && statusBadge && StatusIcon && (
+                  {ribbon && (
                     <>
-                      <Badge
-                        aria-describedby={m.benefitReason ? reasonId : undefined}
+                      <span
                         className={cn(
-                          "h-6 shrink-0 gap-1 rounded-md px-2 text-caption font-medium",
-                          statusBadge.className
+                          "lv-status lv-status--table",
+                          ribbon.tone === "warning" && "lv-status--warning"
                         )}
+                        aria-describedby={m.benefitReason ? reasonId : undefined}
                       >
-                        <StatusIcon className="h-3 w-3" aria-hidden="true" />
                         {ribbon.label}
-                      </Badge>
+                      </span>
                       {m.benefitReason && (
                         <span id={reasonId} className="sr-only">
                           {m.benefitReason}

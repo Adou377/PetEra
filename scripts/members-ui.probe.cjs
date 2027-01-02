@@ -199,12 +199,30 @@ async function launch() {
   return { session, child, logs };
 }
 
-async function login(session) {
+async function login(session, logs = []) {
   await waitFor(async () => {
     const p = await session.eval("location.pathname");
     return !!p;
   }, 40000);
   await sleep(1500);
+  console.log("· 登录前路径:", await session.eval("location.pathname").catch(() => "?"));
+  // 隔离 userData 首次启动落在 /start 入口页，点「本机使用」进入 /login
+  await session.eval(`
+    (() => {
+      const p = location.pathname.replace(/\\/$/, '');
+      if (p === '/start') {
+        const btn = [...document.querySelectorAll('button')]
+          .find((b) => (b.textContent || '').includes('数据仅存在本机'));
+        if (btn) btn.click();
+      }
+      return true;
+    })()
+  `).catch(() => {});
+  await waitFor(
+    async () => (await session.eval("document.querySelectorAll('input').length")) >= 2,
+    20000,
+    300
+  ).catch(() => {});
   await waitFor(
     async () => {
       const p = await session.eval("location.pathname");
@@ -212,7 +230,12 @@ async function login(session) {
     },
     45000,
     600
-  );
+  ).catch(async (e) => {
+    const p = await session.eval("location.pathname").catch(() => "?");
+    console.error("· 登录等待路径超时，当前:", p);
+    console.error(logs.join("").slice(-3000));
+    throw e;
+  });
   const onLogin = await session.eval(
     "location.pathname === '/login' || location.pathname === '/login/'"
   );
@@ -495,7 +518,7 @@ async function main() {
   const { session, child, logs } = await launch();
   const shotDir = path.join(ROOT, ".tmp-members-probe");
   try {
-    await login(session);
+    await login(session, logs);
     console.log("· 已登录");
     await gotoMembers(session);
 
