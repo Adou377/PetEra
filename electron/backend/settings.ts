@@ -157,7 +157,7 @@ export async function updateBillingRules(args: UpdateBillingInput, _ctx: Ctx): P
 // ============ 会员体系规则（储值即会员） ============
 
 const levelConfigSchema = z.object({
-  // key 由前端创建时生成，创建后不可修改；兼容历史 NORMAL/SILVER/GOLD/DIAMOND
+  // key 由前端创建时生成，创建后不可修改；内置 NORMAL/SILVER/GOLD/PLATINUM/BLACK_GOLD（历史 DIAMOND 已迁移重命名）
   key: z
     .string()
     .trim()

@@ -86,12 +86,13 @@ export type MemberState = {
   pets: PetRow[];
   coupons: { couponId: string; thresholdCents: number; type: "FIXED_AMOUNT" | "DISCOUNT"; valueCents: number; issuedAt: Date; expiresAt: Date }[];
 };
-// 会员等级折扣（与 src/lib/member-level.ts 内置默认四级一致）
+// 会员等级折扣（与 src/lib/member-level.ts 内置默认五级一致）
 export const LEVELS: Record<string, { service: number; product: number; boarding: number }> = {
   NORMAL: { service: 1, product: 1, boarding: 1 },
   SILVER: { service: 0.95, product: 0.98, boarding: 0.98 },
   GOLD: { service: 0.9, product: 0.95, boarding: 0.95 },
-  DIAMOND: { service: 0.85, product: 0.9, boarding: 0.9 },
+  PLATINUM: { service: 0.88, product: 0.92, boarding: 0.92 },
+  BLACK_GOLD: { service: 0.85, product: 0.9, boarding: 0.9 },
 };
 
 // ---- 已售套餐运行状态 ----

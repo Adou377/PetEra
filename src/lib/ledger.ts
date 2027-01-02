@@ -1137,7 +1137,7 @@ export type AddBalanceResult = {
 };
 
 // 充值：本金 P + 赠送金 G 计入余额；按本次本金匹配等级，有效期内只升不降并顺延，
-// 已过期按本次金额重新评级；未达银卡门槛仅加余额，不改等级 / 到期日。
+// 已过期按本次金额重新评级；未达白银门槛仅加余额，不改等级 / 到期日。
 export async function addBalance(input: {
   memberId: string;
   // 员工名册 id（老板本人操作时为空）

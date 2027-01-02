@@ -5,8 +5,10 @@
 // - 权益状态（到期 / 余额 / 全额支付）为实时派生的纯函数，不落库
 // 金额统一使用「分」整数运算
 
-// 等级 key 为普通字符串：历史值 NORMAL/SILVER/GOLD/DIAMOND 与新自定义 key 同等对待，
+// 等级 key 为普通字符串：内置五级 NORMAL/SILVER/GOLD/PLATINUM/BLACK_GOLD 与新自定义 key 同等对待，
 // 等级个数不再受固定枚举限制（内置默认配置见下方 LEVELS）。
+// 历史 key DIAMOND 已由迁移 20270102222000_member_level_black_gold 重命名为 BLACK_GOLD；
+// 历史自定义 key 走新自定义 key 同一路径（defaultLevelFor 回退为中性默认值）。
 
 // 可编辑配置项（金额为分）
 export type MemberLevelConfig = {
@@ -26,11 +28,15 @@ export type MemberLevelConfig = {
 
 export type MemberLevel = MemberLevelConfig;
 
-// 内置默认等级（设置项未配置 / 配置损坏时使用，也是旧库的初始四项）
+// 内置默认等级（设置项未配置 / 配置损坏时使用）：
+// 五级名称统一为「属性词 + 会员」：基础会员 → 白银会员 → 黄金会员 → 白金会员 → 黑金会员。
+// 数量恰好 5 档时 resolveLevelVisuals 按位次输出整数族 1..5（暖铜 → 黑金）、无族间插值，
+// 名称不参与取色，不会出现名称与金属族错配。
+// key 与档位语义一一对应：NORMAL / SILVER / GOLD / PLATINUM / BLACK_GOLD（历史 DIAMOND 已迁移重命名）。
 export const LEVELS: MemberLevel[] = [
   {
     key: "NORMAL",
-    label: "普通会员",
+    label: "基础会员",
     rechargeThreshold: 0,
     renewThreshold: 0,
     serviceDiscount: 1,
@@ -39,7 +45,7 @@ export const LEVELS: MemberLevel[] = [
   },
   {
     key: "SILVER",
-    label: "银卡会员",
+    label: "白银会员",
     rechargeThreshold: 50000,
     renewThreshold: 50000,
     serviceDiscount: 0.95,
@@ -48,7 +54,7 @@ export const LEVELS: MemberLevel[] = [
   },
   {
     key: "GOLD",
-    label: "金卡会员",
+    label: "黄金会员",
     rechargeThreshold: 200000,
     renewThreshold: 200000,
     serviceDiscount: 0.9,
@@ -56,10 +62,19 @@ export const LEVELS: MemberLevel[] = [
     boardingDiscount: 0.95,
   },
   {
-    key: "DIAMOND",
-    label: "钻石会员",
+    key: "PLATINUM",
+    label: "白金会员",
     rechargeThreshold: 500000,
     renewThreshold: 500000,
+    serviceDiscount: 0.88,
+    productDiscount: 0.92,
+    boardingDiscount: 0.92,
+  },
+  {
+    key: "BLACK_GOLD",
+    label: "黑金会员",
+    rechargeThreshold: 1000000,
+    renewThreshold: 1000000,
     serviceDiscount: 0.85,
     productDiscount: 0.9,
     boardingDiscount: 0.9,
@@ -100,7 +115,7 @@ function defaultLevelFor(key: string): MemberLevel {
 /**
  * 把 StoreSettings.memberLevelConfig（JSON 列表）解析为完整等级定义。
  * - 数量不限，按 rechargeThreshold 升序输出（评级不再依赖枚举顺序）
- * - 配置为空 / 全部非法时回退到内置默认四级
+ * - 配置为空 / 全部非法时回退到内置默认五级
  * - 已落库的 memberLevel 取值不变，配置只影响展示文案、门槛与折扣率
  */
 export function resolveLevels(raw: unknown): MemberLevel[] {

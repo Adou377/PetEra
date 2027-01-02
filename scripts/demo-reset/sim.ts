@@ -505,7 +505,8 @@ export function processRecharge(m: MemberState, ev: { date: Date; principal: num
   const p = ev.principal;
   let level = "NORMAL";
   let expires: Date | null = null;
-  if (p >= 500000) { level = "DIAMOND"; }
+  if (p >= 1000000) { level = "BLACK_GOLD"; }
+  else if (p >= 500000) { level = "PLATINUM"; }
   else if (p >= 200000) { level = "GOLD"; }
   else if (p >= 50000) { level = "SILVER"; }
   if (level !== "NORMAL") {
@@ -513,7 +514,7 @@ export function processRecharge(m: MemberState, ev: { date: Date; principal: num
     expires = new Date(base);
     expires.setMonth(expires.getMonth() + 12);
     m.memberExpiresAt = expires;
-    const rank = ["NORMAL", "SILVER", "GOLD", "DIAMOND"];
+    const rank = ["NORMAL", "SILVER", "GOLD", "PLATINUM", "BLACK_GOLD"];
     if (rank.indexOf(level) > rank.indexOf(m.level)) m.level = level;
   }
   add("balanceLog", {

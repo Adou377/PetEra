@@ -16,6 +16,7 @@ import {
   levelFamilyName,
   resolveLevelVisuals,
 } from "@/lib/member-level-visual";
+import { LEVELS } from "@/lib/member-level";
 
 let passed = 0;
 const failures: string[] = [];
@@ -130,6 +131,29 @@ check("6 档及以上出现族间插值（mix > 0），且末族 mix = 0", () =>
 });
 
 console.log("— 纯函数：材质词校正 —");
+
+check("内置默认五级：名称统一以「会员」结尾、key 与档位对应、视觉按位次 1..5", () => {
+  eq(LEVELS.length, 5, "默认等级数量");
+  eq(
+    LEVELS.map((level) => level.key).join(","),
+    "NORMAL,SILVER,GOLD,PLATINUM,BLACK_GOLD",
+    "默认等级 key 序列"
+  );
+  eq(
+    LEVELS.map((level) => level.label).join(","),
+    "基础会员,白银会员,黄金会员,白金会员,黑金会员",
+    "默认等级名称序列"
+  );
+  const map = resolveLevelVisuals(LEVELS);
+  LEVELS.forEach((level, index) => {
+    const visual = map.get(level.key);
+    ok(visual, `${level.label} 缺少视觉派生`);
+    ok(level.label.endsWith("会员"), `${level.label} 名称应以「会员」结尾`);
+    eq(visual!.family, index + 1, `${level.label} 金属族`);
+    eq(visual!.craft, index + 1, `${level.label} 印记形态`);
+    eq(visual!.mix, 0, `${level.label} 插值`);
+  });
+});
 
 check("材质词在 ±1 族邻域内时采纳（银→族 2）", () => {
   // 4 档基础派生为 [1,2,3,5]；把第 2 档改成「香槟金」→ 期望族 3（邻域内，等于基础值）

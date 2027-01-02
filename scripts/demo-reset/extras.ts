@@ -166,7 +166,7 @@ export function settleBoarding(s: StayPlan, d: Date): { boardingRowId: string } 
   const member = members.find((m) => m.id === s.memberId)!;
   const staffs = staffAvailableAt(d);
   const benefit = member.memberExpiresAt && member.memberExpiresAt > d && member.principal + member.gift > 0
-    ? ({ NORMAL: 1, SILVER: 0.98, GOLD: 0.95, DIAMOND: 0.9 } as Record<string, number>)[member.level] ?? 1
+    ? ({ NORMAL: 1, SILVER: 0.98, GOLD: 0.95, PLATINUM: 0.92, BLACK_GOLD: 0.9 } as Record<string, number>)[member.level] ?? 1
     : 1;
   const lines: LineDraft[] = [
     {

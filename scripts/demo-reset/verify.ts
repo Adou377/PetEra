@@ -58,7 +58,7 @@ async function main() {
     deltaByMember.set(l.memberId, (deltaByMember.get(l.memberId) ?? 0) + num(l.amount) + num(l.giftAmount));
   }
   let badBalance = 0;
-  const levels = { NORMAL: 0, SILVER: 0, GOLD: 0, DIAMOND: 0 };
+  const levels = { NORMAL: 0, SILVER: 0, GOLD: 0, PLATINUM: 0, BLACK_GOLD: 0 };
   let expired = 0;
   for (const m of members) {
     const delta = deltaByMember.get(m.id) ?? 0;

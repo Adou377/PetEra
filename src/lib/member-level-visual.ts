@@ -50,14 +50,17 @@ export function levelFamilyName(family: number): string {
 
 /**
  * 材质词 → 金属族（长词优先，收敛到同一暖金轴）。
- * 银→2；金/黄金/香槟金→3；深金→4；黑金/曜黑/钻石/至尊/黑钻→5。
+ * 铜→1；银/白银→2；金/黄金/香槟金→3；白金/深金→4；黑金/曜黑/钻石/至尊/黑钻→5。
  * 「玫瑰金」「红金」不再收录，避免暖金轴跳到红/紫色系；「铂金」同样不收录
  * （落到「金」→族 3），避免给低等级安上比实际更贵的材质。
+ * 内置默认五级名称（基础/白银/黄金/白金/黑金会员）仅作弱约束：恰好 5 档时按位次取族，
+ * 其余档数下材质词只在 ±1 族邻域内生效，且不得造成高低倒挂。
  */
 const MATERIAL_RULES: ReadonlyArray<{ word: string; family: number }> = [
   { word: "香槟金", family: 3 },
   { word: "黄金", family: 3 },
   { word: "深金", family: 4 },
+  { word: "白金", family: 4 },
   { word: "黑金", family: 5 },
   { word: "黑钻", family: 5 },
   { word: "曜黑", family: 5 },
@@ -65,6 +68,7 @@ const MATERIAL_RULES: ReadonlyArray<{ word: string; family: number }> = [
   { word: "至尊", family: 5 },
   { word: "银", family: 2 },
   { word: "金", family: 3 },
+  { word: "铜", family: 1 },
 ];
 
 /** 从等级名里提取材质词对应的族；无材质词返回 null */

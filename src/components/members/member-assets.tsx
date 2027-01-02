@@ -136,7 +136,7 @@ export function MemberAssets({ member }: { member: MemberDetail }) {
           <div>
             {member.memberExpiresAt
               ? `权益到期 ${new Date(member.memberExpiresAt).toLocaleDateString("zh-CN")}`
-              : "按普通会员权益展示"}
+              : `按${level.label}权益展示`}
             {member.lastRechargeAt &&
               ` · 上次充值 ${new Date(member.lastRechargeAt).toLocaleDateString("zh-CN")}`}
           </div>
